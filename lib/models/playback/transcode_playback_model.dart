@@ -62,7 +62,7 @@ class TranscodePlaybackModel extends PlaybackModel {
           body: PlaybackStartInfo(
             canSeek: true,
             itemId: item.id,
-            mediaSourceId: item.id,
+            mediaSourceId: resolvedMediaSourceId,
             playSessionId: playbackInfo?.playSessionId,
             sessionId: playbackInfo?.playSessionId,
             subtitleStreamIndex: item.streamModel?.defaultSubStreamIndex,
@@ -86,7 +86,7 @@ class TranscodePlaybackModel extends PlaybackModel {
     await ref.read(jellyApiProvider).sessionsPlayingStoppedPost(
           body: PlaybackStopInfo(
             itemId: item.id,
-            mediaSourceId: item.id,
+            mediaSourceId: resolvedMediaSourceId,
             playSessionId: playbackInfo?.playSessionId,
             positionTicks: stopPosition.toRuntimeTicks,
           ),
@@ -102,7 +102,7 @@ class TranscodePlaybackModel extends PlaybackModel {
       body: PlaybackProgressInfo(
         canSeek: true,
         itemId: item.id,
-        mediaSourceId: item.id,
+        mediaSourceId: resolvedMediaSourceId,
         playSessionId: playbackInfo?.playSessionId,
         sessionId: playbackInfo?.playSessionId,
         subtitleStreamIndex: item.streamModel?.defaultSubStreamIndex,

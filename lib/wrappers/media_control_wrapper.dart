@@ -347,7 +347,8 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     if (model == null || !(_player?.lastState.playing == true)) return;
     await _player?.pause();
     if (_isStopped) return;
-    final position = _player?.lastState.position ?? Duration.zero;
+    final playerPosition = _player?.lastState.position ?? Duration.zero;
+    final position = playerPosition > Duration.zero ? playerPosition : ref.read(mediaPlaybackProvider).position;
     playbackState.add(playbackState.value.copyWith(
       playing: false,
       updatePosition: position,
@@ -502,14 +503,20 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     final playbackModel = ref.read(playBackModel);
     if (playbackModel == null) return;
 
+    // Capture position & duration BEFORE stopping the backend, since mpv/mdk
+    // can reset their reported position to Duration.zero on stop().
+    final playbackStateSnapshot = ref.read(mediaPlaybackProvider);
+    final playerPosition = _player?.lastState.position ?? Duration.zero;
+    final position = playerPosition > Duration.zero ? playerPosition : playbackStateSnapshot.position;
+    final playerDuration = _player?.lastState.duration;
+    final totalDuration =
+        (playerDuration != null && playerDuration > Duration.zero) ? playerDuration : playbackStateSnapshot.duration;
+
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.disposed));
     unawaited(_applyWakelock(false));
 
     _player?.stop();
     ref.read(windowTitleProvider.notifier).setPlayTitle(null);
-
-    final position = _player?.lastState.position ?? Duration.zero;
-    final totalDuration = _player?.lastState.duration;
 
     ref.read(playBackModel.notifier).update((_) => null);
 
@@ -529,9 +536,37 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
     await super.stop();
 
-    // Small delay so we don't post right after playback/progress update
-    await Future.delayed(const Duration(seconds: 1));
-    await playbackModel.playbackStopped(position, totalDuration, ref);
+    try {
+      await playbackModel.playbackStopped(position, totalDuration, ref);
+    } catch (error, stackTrace) {
+      log('Failed to report playbackStopped, retrying once. Error: $error\n$stackTrace');
+      try {
+        await Future.delayed(const Duration(milliseconds: 250));
+        await playbackModel.playbackStopped(position, totalDuration, ref);
+      } catch (retryError, retryStackTrace) {
+        log('Retry failed for playbackStopped. Error: $retryError\n$retryStackTrace');
+      }
+    }
+  }
+
+  Future<void> reportCurrentProgress() async {
+    if (_isStopped) return;
+    final model = ref.read(playBackModel);
+    if (model == null) return;
+    final playback = ref.read(mediaPlaybackProvider);
+    if (playback.state == VideoPlayerState.disposed) return;
+
+    final playerPosition = _player?.lastState.position ?? Duration.zero;
+    final position = playerPosition > Duration.zero ? playerPosition : playback.position;
+    if (position <= Duration.zero && playback.lastPosition > const Duration(seconds: 5)) {
+      return;
+    }
+
+    final isPlaying = _player?.lastState.playing ?? playback.playing;
+    await _updatePositionWithRetry(model, position, isPlaying);
+    if (!_isStopped) {
+      ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(lastPosition: position));
+    }
   }
 
   Future<void> playOrPause() async {
@@ -539,7 +574,8 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     if (_isStopped) return;
     final playing = _player?.lastState.playing ?? false;
 
-    final position = _player?.lastState.position ?? Duration.zero;
+    final playerPosition = _player?.lastState.position ?? Duration.zero;
+    final position = playerPosition > Duration.zero ? playerPosition : ref.read(mediaPlaybackProvider).position;
     playbackState.add(playbackState.value.copyWith(
       playing: playing,
       updatePosition: position,
@@ -588,8 +624,13 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   @override
   Future<void> seek(Duration position) {
     _player?.seek(position);
-    if (_player?.lastState.playing == false) {
-      ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position));
+    ref.read(mediaPlaybackProvider.notifier).update(
+          (state) => state.copyWith(position: position, lastPosition: position),
+        );
+    final model = ref.read(playBackModel);
+    if (!_isStopped && model != null) {
+      final isPlaying = _player?.lastState.playing ?? ref.read(mediaPlaybackProvider).playing;
+      unawaited(_updatePositionWithRetry(model, position, isPlaying));
     }
     return super.seek(position);
   }

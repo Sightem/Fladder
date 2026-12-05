@@ -106,6 +106,9 @@ class PlaybackModel {
 
   bool get isAudioPlayback => item is AudioModel || item.type == FladderItemType.audio;
 
+  String get resolvedMediaSourceId =>
+      mediaStreams?.currentVersionStream?.id ?? playbackInfo?.mediaSources?.firstOrNull?.id ?? item.id;
+
   Duration resolvedStopPosition(Duration position, Duration? totalDuration) {
     if (!isAudioPlayback) return position;
     return totalDuration ?? item.overview.runTime ?? position;

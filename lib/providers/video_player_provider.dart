@@ -34,6 +34,10 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
 
   List<StreamSubscription> subscriptions = [];
 
+  Duration? _pendingStartPosition;
+  DateTime? _pendingStartDeadline;
+  bool _reportingProgress = false;
+
   late final mediaState = ref.read(mediaPlaybackProvider.notifier);
 
   MediaPlaybackModel get playbackState => ref.read(mediaPlaybackProvider);
@@ -107,6 +111,25 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (playbackState.playing == false) return;
     final currentState = playbackState;
     if (currentState.state == VideoPlayerState.disposed) return;
+
+    // Ignore transient 0:00 / pre-seek ticks emitted by mpv/mdk while opening a
+    // resumed stream so we don't clobber the server's resume position with 0:00.
+    if (_pendingStartPosition != null) {
+      final arrived = (event - _pendingStartPosition!).abs() <= const Duration(seconds: 10);
+      if (arrived) {
+        _pendingStartPosition = null;
+        _pendingStartDeadline = null;
+      } else if (currentState.buffering ||
+          (event < const Duration(seconds: 5) &&
+              _pendingStartDeadline != null &&
+              DateTime.now().isBefore(_pendingStartDeadline!))) {
+        return;
+      } else {
+        _pendingStartPosition = null;
+        _pendingStartDeadline = null;
+      }
+    }
+
     final currentPosition = currentState.position;
 
     if ((currentPosition - event).inSeconds.abs() < 1) return;
@@ -116,16 +139,18 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     final lastPosition = currentState.lastPosition;
     final diff = (position.inMilliseconds - lastPosition.inMilliseconds).abs();
 
-    if (diff > const Duration(seconds: 10).inMilliseconds) {
-      mediaState.update((value) => value.copyWith(
-            position: event,
-            lastPosition: position,
-          ));
-      ref.read(playBackModel)?.updatePlaybackPosition(position, playbackState.playing, ref);
-    } else {
-      mediaState.update((value) => value.copyWith(
-            position: event,
-          ));
+    mediaState.update((value) => value.copyWith(position: event));
+
+    if (diff > const Duration(seconds: 10).inMilliseconds && !_reportingProgress) {
+      _reportingProgress = true;
+      try {
+        await ref.read(playBackModel)?.updatePlaybackPosition(position, playbackState.playing, ref);
+        mediaState.update((value) => value.copyWith(lastPosition: position));
+      } catch (_) {
+        // Leave lastPosition unchanged so the next tick retries the report.
+      } finally {
+        _reportingProgress = false;
+      }
     }
   }
 
@@ -138,6 +163,14 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     final useMinimizedPlayer =
         model.item.type == FladderItemType.audio || model.mediaStreams?.videoStreams.isEmpty == true;
     final effectiveStartPosition = await model.resolvedStartPosition(startPosition);
+
+    if (effectiveStartPosition > const Duration(seconds: 5)) {
+      _pendingStartPosition = effectiveStartPosition;
+      _pendingStartDeadline = DateTime.now().add(const Duration(seconds: 10));
+    } else {
+      _pendingStartPosition = null;
+      _pendingStartDeadline = null;
+    }
 
     mediaState.update((state) => state.copyWith(
           state: useMinimizedPlayer ? VideoPlayerState.minimized : VideoPlayerState.fullScreen,
