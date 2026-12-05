@@ -44,6 +44,9 @@ class LibMPV extends BasePlayer {
   final Duration _maxRetryDuration = const Duration(minutes: 1);
   final Duration _currentRetryDuration = const Duration(seconds: 5);
   Completer<void>? _loadCompleter;
+  int _loadGeneration = 0;
+  StreamSubscription<bool>? _loadBufferingSub;
+  StreamSubscription<Duration>? _loadDurationSub;
   final List<StreamSubscription> _playerStreamSubs = [];
   double _preferredVolume = 100;
   int _crossfadeGeneration = 0;
@@ -157,18 +160,28 @@ class LibMPV extends BasePlayer {
     await _player?.setPlaylistMode(enabled ? mpv.PlaylistMode.single : mpv.PlaylistMode.none);
   }
 
+  void _cancelPendingLoad() {
+    _loadGeneration++;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _loadBufferingSub?.cancel();
+    _loadBufferingSub = null;
+    _loadDurationSub?.cancel();
+    _loadDurationSub = null;
+    _loadCompleter = null;
+  }
+
   @override
   Future<void> dispose() async {
     unawaited(_audioSession?.setActive(false));
     _fadeTimer?.cancel();
     _fadeTimer = null;
     _crossfadeGeneration++;
+    _cancelPendingLoad();
     _cancelPlayerStreams();
     _player?.stop();
     _player?.dispose();
     _player = null;
-    _retryTimer?.cancel();
-    _retryTimer = null;
   }
 
   void setState(PlayerState state) {
@@ -287,9 +300,15 @@ class LibMPV extends BasePlayer {
 
   @override
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
-    _loadCompleter = Completer<void>();
+    _fadeTimer?.cancel();
+    _fadeTimer = null;
+    _cancelPendingLoad();
+    final generation = _loadGeneration;
+    final loadCompleter = Completer<void>();
+    _loadCompleter = loadCompleter;
     _firstLoadAttempt = DateTime.now();
 
+    await _player?.setVolume(_preferredVolume);
     await setStartPosition(startPosition);
 
     if (play) {
@@ -298,14 +317,13 @@ class LibMPV extends BasePlayer {
 
     await _player?.open(mpv.Media(url), play: play);
 
-    _retryTimer?.cancel();
-    _retryTimer = null;
-    if (_player == null) return;
+    if (_player == null || generation != _loadGeneration) return;
 
     _retryTimer = RestartableTimer(
       _currentRetryDuration,
       () async {
         await Future.delayed(const Duration(milliseconds: 150));
+        if (_player == null || generation != _loadGeneration) return;
         if (DateTime.now().isAfter(_firstLoadAttempt.add(_maxRetryDuration))) {
           log("Max retry duration reached, stopping retries.");
           _retryTimer?.cancel();
@@ -314,39 +332,36 @@ class LibMPV extends BasePlayer {
           log("Retrying to load video $url");
           await setStartPosition(startPosition);
           if (play) {
-      unawaited(_audioSession?.setActive(true));
-    }
-
-    await _player?.open(mpv.Media(url), play: play);
-          _retryTimer?.reset();
+            unawaited(_audioSession?.setActive(true));
+          }
+          await _player?.open(mpv.Media(url), play: play);
+          if (generation == _loadGeneration) {
+            _retryTimer?.reset();
+          }
         }
       },
     );
 
     // Wait for the player to be ready
-    if (_loadCompleter?.isCompleted == false) {
-      StreamSubscription? subBuffering;
-      StreamSubscription? subDuration;
-
+    if (!loadCompleter.isCompleted) {
       void onReady() {
-        if (_loadCompleter?.isCompleted == true) return;
+        if (generation != _loadGeneration || loadCompleter.isCompleted) return;
         _finishedLoading();
-        subBuffering?.cancel();
-        subDuration?.cancel();
       }
 
-      subBuffering = _player?.stream.buffering.listen((event) {
+      _loadBufferingSub = _player?.stream.buffering.listen((event) {
         if (event == false && (_player?.state.duration ?? Duration.zero) > Duration.zero) {
           onReady();
         }
       });
-      subDuration = _player?.stream.duration.listen((event) {
-        if (event > Duration.zero) onReady();
+      _loadDurationSub = _player?.stream.duration.listen((event) {
+        if (event > Duration.zero && _player?.state.buffering == false) onReady();
       });
     }
 
-    _loadCompleter?.future.then(
+    loadCompleter.future.then(
       (value) async {
+        if (generation != _loadGeneration) return;
         // Backup seek in case property didn't work
         if (startPosition != Duration.zero && (_player?.state.position.inSeconds ?? 0) < startPosition.inSeconds - 5) {
           await _player?.seek(startPosition);
@@ -419,9 +434,15 @@ class LibMPV extends BasePlayer {
   }
 
   void _finishedLoading() {
-    _loadCompleter?.complete();
+    if (_loadCompleter?.isCompleted == false) {
+      _loadCompleter?.complete();
+    }
     _retryTimer?.cancel();
     _retryTimer = null;
+    _loadBufferingSub?.cancel();
+    _loadBufferingSub = null;
+    _loadDurationSub?.cancel();
+    _loadDurationSub = null;
   }
 
   @override
@@ -442,9 +463,11 @@ class LibMPV extends BasePlayer {
     if (player == null) return;
 
     _fadeTimer?.cancel();
+    _fadeTimer = null;
 
     if (!_settings.enablePlayPauseFade) {
       if (fadingIn) {
+        player.setVolume(_preferredVolume);
         player.play();
       } else {
         player.pause();
@@ -453,8 +476,9 @@ class LibMPV extends BasePlayer {
     }
 
     const stepMs = 16;
-    final steps = playPauseFadeDuration.inMilliseconds ~/ stepMs;
+    final steps = math.max(1, playPauseFadeDuration.inMilliseconds ~/ stepMs);
     final stepSize = _preferredVolume / steps;
+    var currentVolume = fadingIn ? player.state.volume.clamp(0.0, _preferredVolume) : _preferredVolume;
 
     if (fadingIn) player.play();
 
@@ -465,13 +489,13 @@ class LibMPV extends BasePlayer {
         return;
       }
       if (fadingIn) {
-        final next = (p.state.volume + stepSize).clamp(0.0, _preferredVolume);
-        p.setVolume(next);
-        if (next >= _preferredVolume) timer.cancel();
+        currentVolume = (currentVolume + stepSize).clamp(0.0, _preferredVolume);
+        p.setVolume(currentVolume);
+        if (currentVolume >= _preferredVolume) timer.cancel();
       } else {
-        final next = (p.state.volume - stepSize).clamp(0.0, 100.0);
-        p.setVolume(next);
-        if (next <= 0.0) {
+        currentVolume = (currentVolume - stepSize).clamp(0.0, 100.0);
+        p.setVolume(currentVolume);
+        if (currentVolume <= 0.0) {
           timer.cancel();
           p.pause();
         }
@@ -582,6 +606,9 @@ class LibMPV extends BasePlayer {
 
   @override
   Future<void> stop() async {
+    _fadeTimer?.cancel();
+    _fadeTimer = null;
+    _cancelPendingLoad();
     unawaited(_audioSession?.setActive(false));
     return _player?.stop();
   }

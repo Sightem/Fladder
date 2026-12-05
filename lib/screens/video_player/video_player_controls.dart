@@ -889,9 +889,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
 
   Future<void> closePlayer() async {
     clearOverlaySettings();
-    ref.read(videoPlayerProvider).stop();
+    try {
+      await ref.read(videoPlayerProvider).stop().timeout(const Duration(seconds: 2));
+    } catch (_) {}
     await WidgetsBinding.instance.endOfFrame;
-    if (context.mounted) Navigator.of(context).pop();
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> clearOverlaySettings() async {

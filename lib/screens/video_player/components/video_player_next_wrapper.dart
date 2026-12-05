@@ -10,6 +10,7 @@ import 'package:fladder/models/items/movie_model.dart';
 import 'package:fladder/models/media_playback_model.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
+import 'package:fladder/providers/pip_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
@@ -71,10 +72,15 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
   }
 
   void determineShow(MediaPlaybackModel model) {
-    final playerState = ref.watch(mediaPlaybackProvider.select((value) => value.state));
-    if (playerState != VideoPlayerState.fullScreen) {
-      showOverwrite = false;
-      show = false;
+    final isInPip = ref.read(pipStateProvider).asData?.value ?? false;
+    if (model.state != VideoPlayerState.fullScreen || isInPip) {
+      if (show || showOverwrite) {
+        setState(() {
+          showOverwrite = false;
+          show = false;
+          timerController.cancel();
+        });
+      }
       return;
     }
 
@@ -123,9 +129,11 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
 
   Future<void> closePlayer() async {
     clearOverlaySettings();
-    ref.read(videoPlayerProvider).stop();
+    try {
+      await ref.read(videoPlayerProvider).stop().timeout(const Duration(seconds: 2));
+    } catch (_) {}
     await WidgetsBinding.instance.endOfFrame;
-    if (context.mounted) Navigator.of(context).pop();
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> clearOverlaySettings() async {
