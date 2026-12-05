@@ -43,11 +43,7 @@ jobs:
         uses: dart-lang/setup-dart@v1
 
       - name: Analyze Flutter
-        uses: ValentinVignal/action-dart-analyze@v2.0
-        with:
-          emojis: false
-          fail-on: info
-          line-length: 120
+        run: flutter analyze --fatal-infos
 
       - name: Run Flutter tests
         run: flutter test
