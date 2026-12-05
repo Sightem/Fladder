@@ -25,6 +25,11 @@ on:
         options:
           - release
           - nightly
+      ios_only:
+        description: "Build only iOS IPA"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -97,6 +102,7 @@ jobs:
 
   build-android:
     needs: [fetch-info]
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.ios_only }}
     runs-on: ubuntu-latest
     outputs:
       artifact_suffix: ${{ env.ARTIFACT_SUFFIX }}
@@ -118,14 +124,18 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
         run: |
-          echo "$ENCODED_STRING" | base64 -d > android/app/keystore.jks
+          if [ -n "$ENCODED_STRING" ]; then
+            echo "$ENCODED_STRING" | base64 -d > android/app/keystore.jks
 
-          # Create the key.properties file
-          cat > android/app/key.properties <<EOF
+            # Create the key.properties file
+            cat > android/app/key.properties <<EOF
           storePassword=$RELEASE_KEYSTORE_PASSWORD
           keyPassword=$RELEASE_KEY_PASSWORD
           keyAlias=$RELEASE_KEYSTORE_ALIAS
           EOF
+          else
+            echo "No keystore secret configured; building with unsigned/debug signing fallback."
+          fi
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -186,6 +196,7 @@ jobs:
 
   build-windows:
     runs-on: windows-2022
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.ios_only }}
     needs: [fetch-info]
 
     steps:
@@ -262,6 +273,7 @@ jobs:
 
   build-macos:
     runs-on: macos-latest
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.ios_only }}
     needs: [fetch-info]
 
     steps:
@@ -302,6 +314,7 @@ jobs:
 
   build-linux:
     runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.ios_only }}
     needs: [fetch-info]
 
     steps:
@@ -365,7 +378,7 @@ jobs:
 
   build-linux-flatpak:
     runs-on: ubuntu-latest
-    if: needs.fetch-info.outputs.build_type == 'release' || needs.fetch-info.outputs.build_type == 'nightly'
+    if: (needs.fetch-info.outputs.build_type == 'release' || needs.fetch-info.outputs.build_type == 'nightly') && (github.event_name != 'workflow_dispatch' || !inputs.ios_only)
     needs: [fetch-info, build-linux]
     container:
       image: bilelmoussaoui/flatpak-github-actions:gnome-46
@@ -395,6 +408,7 @@ jobs:
 
   build-web:
     runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.ios_only }}
     needs: [fetch-info]
 
     steps:
@@ -446,7 +460,7 @@ jobs:
       - build-linux-flatpak
       - build-web
     runs-on: ubuntu-latest
-    if: needs.fetch-info.outputs.build_type == 'release' || needs.fetch-info.outputs.build_type == 'nightly'
+    if: always() && (needs.fetch-info.outputs.build_type == 'release' || needs.fetch-info.outputs.build_type == 'nightly') && needs.build-ios.result == 'success'
     permissions:
       contents: write
     steps:
@@ -524,36 +538,42 @@ jobs:
           fi
 
       - name: Download Artifacts Android
+        if: needs.build-android.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: fladder-android
           path: fladder-android
 
       - name: Move Android
+        if: needs.build-android.result == 'success'
         run: |
           mv fladder-android/${{ needs.build-android.outputs.artifact_suffix }}-armeabi-v7a.apk Fladder-Android-${{ steps.version.outputs.version }}-armeabi-v7a.apk || true
           mv fladder-android/${{ needs.build-android.outputs.artifact_suffix }}-arm64-v8a.apk Fladder-Android-${{ steps.version.outputs.version }}-arm64-v8a.apk || true
           mv fladder-android/${{ needs.build-android.outputs.artifact_suffix }}-x86_64.apk Fladder-Android-${{ steps.version.outputs.version }}-x86_64.apk || true
-          mv fladder-android/${{ needs.build-android.outputs.artifact_suffix }}.aab Fladder-Android-${{ steps.version.outputs.version }}.aab
+          mv fladder-android/${{ needs.build-android.outputs.artifact_suffix }}.aab Fladder-Android-${{ steps.version.outputs.version }}.aab || true
 
       - name: Download Windows portable artifact
+        if: needs.build-windows.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: fladder-windows-portable
           path: fladder-windows-portable
 
       - name: Compress Windows
+        if: needs.build-windows.result == 'success'
         run: |
           cd fladder-windows-portable
           zip -r ../Fladder-Windows-${{ steps.version.outputs.version }}.zip .
 
       - name: Download Windows installer artifact
+        if: needs.build-windows.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: fladder-windows-installer
           path: fladder-windows-installer
 
       - name: Rename Windows installer
+        if: needs.build-windows.result == 'success'
         run: mv fladder-windows-installer/fladder_setup.exe Fladder-Windows-${{ steps.version.outputs.version }}-Setup.exe
 
       - name: Download Artifacts iOS
@@ -566,51 +586,61 @@ jobs:
         run: mv fladder-iOS/iOS.ipa Fladder-iOS-${{ steps.version.outputs.version }}.ipa
 
       - name: Download Artifacts macOS
+        if: needs.build-macos.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: fladder-macOS
           path: fladder-macOS
 
       - name: Move macOS
+        if: needs.build-macos.result == 'success'
         run: mv fladder-macOS/macOS.dmg Fladder-macOS-${{ steps.version.outputs.version }}.dmg
 
       - name: Download Artifacts Linux
+        if: needs.build-linux.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: fladder-linux
           path: fladder-linux
 
       - name: Compress Linux
+        if: needs.build-linux.result == 'success'
         run: |
           cd fladder-linux
           zip -r ../Fladder-Linux-${{ steps.version.outputs.version }}.zip .
 
       - name: Download Artifacts Linux Flatpak
+        if: needs.build-linux-flatpak.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: fladder-linux-flatpak
           path: fladder-linux-flatpak
 
       - name: Move Linux Flatpak
+        if: needs.build-linux-flatpak.result == 'success'
         run: mv fladder-linux-flatpak/Fladder-Linux.flatpak Fladder-Linux-${{ steps.version.outputs.version }}.flatpak
 
       - name: Download Artifacts Linux AppImage
+        if: needs.build-linux.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: fladder-linux-appimage
           path: fladder-linux-appimage
 
       - name: Move Linux AppImages
+        if: needs.build-linux.result == 'success'
         run: |
           mv fladder-linux-appimage/Fladder_x86_64.AppImage Fladder-Linux-${{ steps.version.outputs.version }}.AppImage
           mv fladder-linux-appimage/Fladder_x86_64.AppImage.zsync Fladder-Linux-${{ steps.version.outputs.version }}.AppImage.zsync
       - name: Download Artifacts Web
+        if: needs.build-web.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: fladder-web
           path: fladder-web
 
       - name: Compress Web
+        if: needs.build-web.result == 'success'
         run: |
           cd fladder-web
           zip -r ../Fladder-Web-${{ steps.version.outputs.version }}.zip .
@@ -624,7 +654,7 @@ jobs:
           draft: ${{ needs.fetch-info.outputs.build_type == 'release' }}
           prerelease: ${{ needs.fetch-info.outputs.build_type == 'nightly' }}
           make_latest: ${{ needs.fetch-info.outputs.build_type == 'release' }}
-          fail_on_unmatched_files: true
+          fail_on_unmatched_files: false
           files: |
             Fladder-Android-${{ steps.version.outputs.version }}-arm64-v8a.apk
             Fladder-Android-${{ steps.version.outputs.version }}-armeabi-v7a.apk
@@ -644,6 +674,7 @@ jobs:
 
   release_play_console:
     name: Upload AAB to Google Play Console
+    if: github.repository == 'DonutWare/Fladder'
     needs:
       - fetch-info
       - create_release
@@ -672,7 +703,7 @@ jobs:
       - fetch-info
       - create_release
     runs-on: ubuntu-latest
-    if: needs.fetch-info.outputs.build_type == 'release'
+    if: needs.fetch-info.outputs.build_type == 'release' && github.repository == 'DonutWare/Fladder'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4.1.1

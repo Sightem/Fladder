@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:fvp/fvp.dart' as fvp;
@@ -23,16 +24,27 @@ class LibMDK extends BasePlayer {
 
   bool externalSubEnabled = false;
   bool _lowResourceMode = false;
+  AudioSession? _audioSession;
 
   final StreamController<PlayerState> _stateController = StreamController.broadcast();
 
   @override
   Stream<PlayerState> get stateStream => _stateController.stream;
 
+  Future<void> _setupAudioSession() async {
+    if (kIsWeb || !Platform.isIOS) return;
+    _audioSession = await AudioSession.instance;
+    await _audioSession?.configure(const AudioSessionConfiguration(
+      avAudioSessionCategory: AVAudioSessionCategory.playback,
+      avAudioSessionMode: AVAudioSessionMode.moviePlayback,
+    ));
+  }
+
   @override
   Future<void> init(VideoPlayerSettingsModel settings, {bool lowResourceMode = false}) async {
     dispose();
     _lowResourceMode = lowResourceMode;
+    await _setupAudioSession();
 
     final advancedOptions = {
       'ffmpeg.enable.all': '1',
@@ -64,6 +76,7 @@ class LibMDK extends BasePlayer {
 
   @override
   Future<void> dispose() async {
+    unawaited(_audioSession?.setActive(false));
     final oldController = _controller;
     _controller = null;
     oldController?.dispose();
@@ -88,6 +101,7 @@ class LibMDK extends BasePlayer {
     }
 
     if (play) {
+      unawaited(_audioSession?.setActive(true));
       await _controller?.play();
     }
     _controller?.setBufferRange(
@@ -143,6 +157,7 @@ class LibMDK extends BasePlayer {
 
   @override
   Future<void> play() async {
+    unawaited(_audioSession?.setActive(true));
     await _controller?.play();
     updateState();
   }

@@ -1,6 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:fladder/models/media_playback_model.dart';
 import 'package:fladder/providers/pip_provider.dart';
@@ -18,20 +20,66 @@ class PipLifecycleController extends ConsumerStatefulWidget {
 }
 
 class _PipLifecycleControllerState extends ConsumerState<PipLifecycleController> {
+  PipManager? _pipManager;
+
   @override
   void initState() {
     super.initState();
     if (pipPlatformSupported) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _applyCurrent());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _registerPipControls();
+        _applyCurrent();
+      });
     }
+  }
+
+  @override
+  void dispose() {
+    _pipManager?.setControlCallbacks();
+    _pipManager = null;
+    super.dispose();
+  }
+
+  void _registerPipControls() {
+    final manager = ref.read(pipManagerProvider);
+    _pipManager = manager;
+    manager.setControlCallbacks(
+      onSetPlaying: (playing) {
+        if (!mounted) return;
+        final player = ref.read(videoPlayerProvider);
+        if (playing) {
+          player.play();
+        } else {
+          player.pause();
+        }
+      },
+      onSkipByInterval: (delta) {
+        if (!mounted) return;
+        final playback = ref.read(mediaPlaybackProvider);
+        var target = playback.position + delta;
+        if (target < Duration.zero) {
+          target = Duration.zero;
+        }
+        if (playback.duration > Duration.zero && target > playback.duration) {
+          target = playback.duration;
+        }
+        ref.read(videoPlayerProvider).seek(target);
+      },
+      onClosedByUser: () {
+        if (!mounted) return;
+        ref.read(videoPlayerProvider).pause();
+      },
+    );
   }
 
   void _applyCurrent() {
     if (!mounted) return;
-    final state = ref.read(mediaPlaybackProvider).state;
+    final playback = ref.read(mediaPlaybackProvider);
     final autoEnter = ref.read(videoPlayerSettingsProvider).enablePictureInPicture;
     final isAudioPlayback = ref.read(playBackModel)?.isAudioPlayback ?? false;
-    _apply(state, autoEnter, isAudioPlayback: isAudioPlayback);
+    _apply(playback.state, autoEnter, isAudioPlayback: isAudioPlayback);
+    _syncPlaybackState(playback, isAudioPlayback: isAudioPlayback);
   }
 
   void _apply(
@@ -41,11 +89,28 @@ class _PipLifecycleControllerState extends ConsumerState<PipLifecycleController>
   }) {
     final manager = ref.read(pipManagerProvider);
     final autoEnterAllowed = autoEnter && !isAudioPlayback;
-    if (state == VideoPlayerState.fullScreen || state == VideoPlayerState.minimized) {
+    if ((state == VideoPlayerState.fullScreen || state == VideoPlayerState.minimized) && !isAudioPlayback) {
       manager.enable(aspectWidth: 16.0, aspectHeight: 9.0, autoEnter: autoEnterAllowed);
     } else {
       manager.disable();
     }
+  }
+
+  void _syncPlaybackState(
+    MediaPlaybackModel playback, {
+    required bool isAudioPlayback,
+  }) {
+    if (isAudioPlayback) return;
+    if (playback.state != VideoPlayerState.fullScreen && playback.state != VideoPlayerState.minimized) {
+      return;
+    }
+    final rate = ref.read(playbackRateProvider);
+    ref.read(pipManagerProvider).updatePlaybackState(
+          playing: playback.playing,
+          position: playback.position,
+          duration: playback.duration,
+          rate: rate,
+        );
   }
 
   @override
@@ -60,6 +125,7 @@ class _PipLifecycleControllerState extends ConsumerState<PipLifecycleController>
         final autoEnter = ref.read(videoPlayerSettingsProvider).enablePictureInPicture;
         final isAudioPlayback = ref.read(playBackModel)?.isAudioPlayback ?? false;
         _apply(next, autoEnter, isAudioPlayback: isAudioPlayback);
+        _syncPlaybackState(ref.read(mediaPlaybackProvider), isAudioPlayback: isAudioPlayback);
       },
     );
     ref.listen<bool>(
@@ -75,15 +141,33 @@ class _PipLifecycleControllerState extends ConsumerState<PipLifecycleController>
       playBackModel.select((value) => value?.isAudioPlayback ?? false),
       (previous, next) {
         if (previous == next) return;
-        final state = ref.read(mediaPlaybackProvider).state;
+        final playback = ref.read(mediaPlaybackProvider);
         final autoEnter = ref.read(videoPlayerSettingsProvider).enablePictureInPicture;
-        _apply(state, autoEnter, isAudioPlayback: next);
+        _apply(playback.state, autoEnter, isAudioPlayback: next);
+        _syncPlaybackState(playback, isAudioPlayback: next);
+      },
+    );
+    ref.listen<(bool, Duration, Duration)>(
+      mediaPlaybackProvider.select((v) => (v.playing, v.position, v.duration)),
+      (previous, next) {
+        if (previous == next) return;
+        final isAudioPlayback = ref.read(playBackModel)?.isAudioPlayback ?? false;
+        _syncPlaybackState(ref.read(mediaPlaybackProvider), isAudioPlayback: isAudioPlayback);
+      },
+    );
+    ref.listen<double>(
+      playbackRateProvider,
+      (previous, next) {
+        if (previous == next) return;
+        final isAudioPlayback = ref.read(playBackModel)?.isAudioPlayback ?? false;
+        _syncPlaybackState(ref.read(mediaPlaybackProvider), isAudioPlayback: isAudioPlayback);
       },
     );
 
     final inPip = ref.watch(pipStateProvider).asData?.value ?? false;
     final state = ref.watch(mediaPlaybackProvider.select((v) => v.state));
-    if (inPip && state == VideoPlayerState.minimized) {
+    final useFlutterMinimizedPipSurface = kIsWeb || !Platform.isIOS;
+    if (useFlutterMinimizedPipSurface && inPip && state == VideoPlayerState.minimized) {
       final player = ref.watch(videoPlayerProvider);
       final video = player.videoWidget(const ValueKey('pip_minimized_video'), BoxFit.contain);
       final subtitle = player.subtitleWidget(false);

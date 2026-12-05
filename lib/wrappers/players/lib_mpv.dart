@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:developer';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -65,7 +66,21 @@ class LibMPV extends BasePlayer {
 
   Future<void> setupAudioSession() async {
     _audioSession = await AudioSession.instance;
-    await _audioSession?.configure(const AudioSessionConfiguration.music());
+    if (!kIsWeb && Platform.isIOS) {
+      await _audioSession?.configure(const AudioSessionConfiguration(
+        avAudioSessionCategory: AVAudioSessionCategory.playback,
+        avAudioSessionMode: AVAudioSessionMode.moviePlayback,
+        androidAudioAttributes: AndroidAudioAttributes(
+          contentType: AndroidAudioContentType.movie,
+          flags: AndroidAudioFlags.none,
+          usage: AndroidAudioUsage.media,
+        ),
+        androidAudioFocusGainType: AndroidAudioFocusGainType.gain,
+        androidWillPauseWhenDucked: true,
+      ));
+    } else {
+      await _audioSession?.configure(const AudioSessionConfiguration.music());
+    }
   }
 
   Future<void> updateSettings(VideoPlayerSettingsModel settings) async {
@@ -100,7 +115,7 @@ class LibMPV extends BasePlayer {
         }
       });
 
-      setupAudioSession();
+      await setupAudioSession();
     }
 
     await _applyReplayGainSettings();
@@ -114,6 +129,7 @@ class LibMPV extends BasePlayer {
         libassAndroidFontName: libassFallbackFontName,
         libass: !kIsWeb && _settings.useLibass,
         bufferSize: _settings.bufferSize * 1024 * 1024,
+        iosManageAudioSession: false,
       ),
     );
     if (player.platform is mpv.NativePlayer) {
@@ -276,6 +292,10 @@ class LibMPV extends BasePlayer {
 
     await setStartPosition(startPosition);
 
+    if (play) {
+      unawaited(_audioSession?.setActive(true));
+    }
+
     await _player?.open(mpv.Media(url), play: play);
 
     _retryTimer?.cancel();
@@ -293,7 +313,11 @@ class LibMPV extends BasePlayer {
         } else {
           log("Retrying to load video $url");
           await setStartPosition(startPosition);
-          await _player?.open(mpv.Media(url), play: play);
+          if (play) {
+      unawaited(_audioSession?.setActive(true));
+    }
+
+    await _player?.open(mpv.Media(url), play: play);
           _retryTimer?.reset();
         }
       },
@@ -460,7 +484,11 @@ class LibMPV extends BasePlayer {
     pauseCount++;
     _musicPaused = true;
     setState(lastState.update(playing: false));
-    unawaited(_audioSession?.setActive(false));
+    // Keep AVAudioSession active on iOS while paused so an active PiP session
+    // isn't torn down or prevented from resuming.
+    if (kIsWeb || !Platform.isIOS) {
+      unawaited(_audioSession?.setActive(false));
+    }
     _startPlaybackFade(false);
   }
 

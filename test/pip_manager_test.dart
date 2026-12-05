@@ -8,13 +8,20 @@ class _FakePipClient implements PipClient {
   bool startResult = true;
 
   final List<PipOptionsSnapshot> setupCalls = [];
+  final List<PlaybackStateSnapshot> playbackStateCalls = [];
   int startCount = 0;
   int stopCount = 0;
   int disableAutoEnterCount = 0;
   int disposeCount = 0;
   void Function(bool isInPip)? _observer;
+  void Function(bool playing)? _onSetPlaying;
+  void Function(Duration delta)? _onSkipByInterval;
+  void Function()? _onClosedByUser;
 
   void emitState(bool isInPip) => _observer?.call(isInPip);
+  void emitSetPlaying(bool playing) => _onSetPlaying?.call(playing);
+  void emitSkipByInterval(Duration delta) => _onSkipByInterval?.call(delta);
+  void emitClosedByUser() => _onClosedByUser?.call();
 
   @override
   Future<bool> isSupported() async => supported;
@@ -48,8 +55,29 @@ class _FakePipClient implements PipClient {
   }
 
   @override
+  Future<void> updatePlaybackState({
+    required bool playing,
+    required Duration position,
+    required Duration duration,
+    required double rate,
+  }) async {
+    playbackStateCalls.add(PlaybackStateSnapshot(playing, position, duration, rate));
+  }
+
+  @override
   void registerStateChangedObserver(void Function(bool isInPip) observer) {
     _observer = observer;
+  }
+
+  @override
+  void registerControlCallbacks({
+    void Function(bool playing)? onSetPlaying,
+    void Function(Duration delta)? onSkipByInterval,
+    void Function()? onClosedByUser,
+  }) {
+    _onSetPlaying = onSetPlaying;
+    _onSkipByInterval = onSkipByInterval;
+    _onClosedByUser = onClosedByUser;
   }
 
   @override
@@ -63,6 +91,14 @@ class PipOptionsSnapshot {
   final double width;
   final double height;
   final bool autoEnter;
+}
+
+class PlaybackStateSnapshot {
+  PlaybackStateSnapshot(this.playing, this.position, this.duration, this.rate);
+  final bool playing;
+  final Duration position;
+  final Duration duration;
+  final double rate;
 }
 
 void main() {
@@ -136,6 +172,46 @@ void main() {
 
       expect(fake.disableAutoEnterCount, 1);
       expect(fake.stopCount, 1);
+    });
+
+    test('updatePlaybackState forwards state when supported', () async {
+      final fake = _FakePipClient();
+      final manager = PipManager(client: fake);
+
+      await manager.updatePlaybackState(
+        playing: true,
+        position: const Duration(seconds: 42),
+        duration: const Duration(minutes: 30),
+        rate: 1.25,
+      );
+
+      expect(fake.playbackStateCalls, hasLength(1));
+      expect(fake.playbackStateCalls.single.playing, isTrue);
+      expect(fake.playbackStateCalls.single.position, const Duration(seconds: 42));
+      expect(fake.playbackStateCalls.single.duration, const Duration(minutes: 30));
+      expect(fake.playbackStateCalls.single.rate, 1.25);
+    });
+
+    test('control callbacks are forwarded from client', () {
+      final fake = _FakePipClient();
+      final manager = PipManager(client: fake);
+      bool? lastPlaying;
+      Duration? lastSkip;
+      var closedCount = 0;
+
+      manager.setControlCallbacks(
+        onSetPlaying: (playing) => lastPlaying = playing,
+        onSkipByInterval: (delta) => lastSkip = delta,
+        onClosedByUser: () => closedCount++,
+      );
+
+      fake.emitSetPlaying(false);
+      fake.emitSkipByInterval(const Duration(seconds: 15));
+      fake.emitClosedByUser();
+
+      expect(lastPlaying, isFalse);
+      expect(lastSkip, const Duration(seconds: 15));
+      expect(closedCount, 1);
     });
 
     test('isInPip stream emits values from the observer', () async {

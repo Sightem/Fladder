@@ -1,6 +1,9 @@
 name: Flutter checks
 
 on:
+  push:
+    branches:
+      - develop
   pull_request:
     branches:
       - develop
@@ -45,3 +48,6 @@ jobs:
           emojis: false
           fail-on: info
           line-length: 120
+
+      - name: Run Flutter tests
+        run: flutter test
