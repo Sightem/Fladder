@@ -101,6 +101,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
 
   @override
   void dispose() {
+    timer.cancel();
     _deactivateSpeedBoost();
     super.dispose();
   }
@@ -762,11 +763,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
       return const SizedBox.shrink();
     }
     return Consumer(builder: (context, ref2, child) {
-      final chapters = ref.read(playBackModel.select((value) => value?.chapters)) ?? [];
-      final position = ref.read(mediaPlaybackProvider).position;
+      final chapters = ref2.watch(playBackModel.select((value) => value?.chapters)) ?? [];
+      final position = ref2.watch(mediaPlaybackProvider.select((value) => value.position));
       final enabled = chapters.nextChapter(position) != null;
       return IconButton(
-        onPressed: enabled ? () => _nextChapter(ref) : null,
+        onPressed: enabled ? () => _nextChapter(ref2) : null,
         iconSize: AdaptiveLayout.viewSizeOf(context) == ViewSize.phone ? 24 : 30,
         tooltip: context.localized.nextChapter,
         icon: const Icon(IconsaxPlusLinear.arrow_right_1),
@@ -779,10 +780,10 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
       return const SizedBox.shrink();
     }
     return Consumer(builder: (context, ref2, child) {
-      final chapters = ref.read(playBackModel.select((value) => value?.chapters));
+      final chapters = ref2.watch(playBackModel.select((value) => value?.chapters));
       final enabled = chapters?.isNotEmpty == true;
       return IconButton(
-        onPressed: enabled ? () => _previousChapter(ref) : null,
+        onPressed: enabled ? () => _previousChapter(ref2) : null,
         iconSize: AdaptiveLayout.viewSizeOf(context) == ViewSize.phone ? 24 : 30,
         tooltip: context.localized.prevChapter,
         icon: const Icon(IconsaxPlusLinear.arrow_left_3),
@@ -852,7 +853,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
 
   void _step(WidgetRef ref, int frames) {
     final mediaPlayback = ref.read(mediaPlaybackProvider);
-    final framerate = ref.read(playBackModel.select((value) => value?.mediaStreams?.videoStreams.first.frameRate));
+    final videoStreams = ref.read(playBackModel.select((value) => value?.mediaStreams?.videoStreams));
+    final framerate = videoStreams != null && videoStreams.isNotEmpty ? videoStreams.first.frameRate : null;
     if (framerate == null || framerate == 0) return;
 
     final step = ((1000000.0 / framerate) * frames).round();
