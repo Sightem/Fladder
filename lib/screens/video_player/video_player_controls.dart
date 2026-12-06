@@ -563,7 +563,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
         final playbackModel = ref.watch(playBackModel);
         final item = playbackModel?.item;
         final List<String?> details = [
-          if (AdaptiveLayout.of(context).isDesktop) item?.label(context.localized),
+          item?.label(context.localized),
           context.localized.endsAt(DateTime.now().add(Duration(
             milliseconds: (mediaPlayback.duration.inMilliseconds - mediaPlayback.position.inMilliseconds) ~/
                 ref.read(playbackRateProvider),
@@ -581,9 +581,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                     details.nonNulls.join(' - '),
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
                     maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const Spacer(),
                 if (playbackModel != null)
                   InkWell(
                     onTap: () => showVideoPlaybackInformation(context),

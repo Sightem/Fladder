@@ -364,7 +364,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                 context.localized.endsAt(currentProgram.endDate),
               ]
             : [
-                if (AdaptiveLayout.of(context).isDesktop) item?.label(context.localized),
+                item?.label(context.localized),
                 displayDuration.inMinutes < displayPosition.inMinutes
                     ? context.localized.endsAt(DateTime.now().add(Duration(
                         milliseconds: (displayDuration.inMilliseconds - displayPosition.inMilliseconds) ~/
