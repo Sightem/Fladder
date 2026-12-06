@@ -67,5 +67,5 @@ unzip -q "${ipas[0]}" -d "$work/exported"
 app="$work/exported/Payload/Runner.app"
 codesign --verify --deep --strict "$app"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" == "$bundle_id" ]]
-API_PRIVATE_KEYS_DIR="$work/private_keys" xcrun altool --upload-app --type ios -f "${ipas[0]}" \
+API_PRIVATE_KEYS_DIR="$work/private_keys" xcrun altool --upload-app --wait --type ios -f "${ipas[0]}" \
   --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
