@@ -66,7 +66,7 @@ class MovieDetails extends _$MovieDetails {
       String? seerrUrl;
 
       final seerrCreds = ref.read(userProvider)?.seerrCredentials;
-      if (seerrCreds?.isConfigured == true) {
+      if (seerrCreds?.isConfigured == true && newState.type != FladderItemType.musicVideo) {
         final tmdbId = newState.tmdbId;
         if (tmdbId != null) {
           final seerr = ref.read(seerrApiProvider);

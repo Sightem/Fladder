@@ -123,6 +123,7 @@ class MovieModel extends ItemStreamModel with MovieModelMappable {
         seerrRelated: const [],
         seerrRecommended: const [],
         providerIds: item.providerIds,
+        jellyType: item.type,
       );
     }
 
@@ -148,6 +149,7 @@ class MovieModel extends ItemStreamModel with MovieModelMappable {
       seerrRelated: const [],
       seerrRecommended: const [],
       providerIds: item.providerIds,
+      jellyType: item.type,
     );
   }
 }

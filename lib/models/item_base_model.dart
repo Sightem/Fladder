@@ -251,7 +251,7 @@ class ItemBaseModel with ItemBaseModelMappable {
       BaseItemKind.aggregatefolder =>
         FolderModel.fromBaseDto(item, ref),
       BaseItemKind.episode => EpisodeModel.fromBaseDto(item, ref),
-      BaseItemKind.movie => MovieModel.fromBaseDto(item, ref),
+      BaseItemKind.movie || BaseItemKind.musicvideo => MovieModel.fromBaseDto(item, ref),
       BaseItemKind.series => SeriesModel.fromBaseDto(item, ref),
       BaseItemKind.person => PersonModel.fromBaseDto(item, ref),
       BaseItemKind.season => SeasonModel.fromBaseDto(item, ref),
@@ -295,7 +295,8 @@ class ItemBaseModel with ItemBaseModelMappable {
   }
 
   FladderItemType get type => switch (this) {
-        MovieModel _ => FladderItemType.movie,
+        MovieModel model =>
+          model.jellyType == BaseItemKind.musicvideo ? FladderItemType.musicVideo : FladderItemType.movie,
         SeriesModel _ => FladderItemType.series,
         SeasonModel _ => FladderItemType.season,
         PhotoAlbumModel _ => FladderItemType.photoAlbum,

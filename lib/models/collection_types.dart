@@ -19,6 +19,7 @@ extension CollectionTypeExtension on CollectionType? {
   bool get videos {
     switch (this) {
       case CollectionType.movies:
+      case CollectionType.musicvideos:
       case CollectionType.tvshows:
       case CollectionType.folders:
       case CollectionType.homevideos:
@@ -31,6 +32,7 @@ extension CollectionTypeExtension on CollectionType? {
   bool get supportsExtras {
     switch (this) {
       case CollectionType.movies:
+      case CollectionType.musicvideos:
       case CollectionType.tvshows:
         return true;
       default:
@@ -41,6 +43,7 @@ extension CollectionTypeExtension on CollectionType? {
   bool get hasSubtitles {
     switch (this) {
       case CollectionType.movies:
+      case CollectionType.musicvideos:
       case CollectionType.tvshows:
         return true;
       default:
@@ -73,6 +76,8 @@ extension CollectionTypeExtension on CollectionType? {
         return {FladderItemType.musicAlbum};
       case CollectionType.movies:
         return {FladderItemType.movie};
+      case CollectionType.musicvideos:
+        return {FladderItemType.musicVideo};
       case CollectionType.tvshows:
         return {FladderItemType.series};
       case CollectionType.homevideos:
@@ -96,6 +101,7 @@ extension CollectionTypeExtension on CollectionType? {
   IconData getIconType(bool outlined) {
     switch (this) {
       case CollectionType.music:
+      case CollectionType.musicvideos:
         return outlined ? IconsaxPlusLinear.music_square : IconsaxPlusBold.music_square;
       case CollectionType.movies:
         return outlined ? IconsaxPlusLinear.video_horizontal : IconsaxPlusBold.video_horizontal;
@@ -122,7 +128,7 @@ extension CollectionTypeExtension on CollectionType? {
         CollectionType.music => const LibraryFilterModel(
             recursive: true,
           ),
-        CollectionType.movies => const LibraryFilterModel(
+        CollectionType.movies || CollectionType.musicvideos => const LibraryFilterModel(
             recursive: true,
           ),
         CollectionType.tvshows => const LibraryFilterModel(
