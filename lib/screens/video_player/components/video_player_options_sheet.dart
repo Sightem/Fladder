@@ -17,6 +17,7 @@ import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/audio_enhancement_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/sleep_timer_provider.dart';
+import 'package:fladder/providers/smart_rewind_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/collections/add_to_collection.dart';
@@ -183,6 +184,14 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
                 );
               },
             ),
+          SpacedListTile(
+            title: const Text("What did they say?"),
+            content: const Text("-10s + temp subs"),
+            onTap: () {
+              Navigator.of(context).pop();
+              ref.read(smartRewindProvider.notifier).trigger();
+            },
+          ),
           SpacedListTile(
             title: const Text("Sleep timer"),
             content: Text(sleepTimer.fullLabel),

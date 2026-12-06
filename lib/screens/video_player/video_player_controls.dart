@@ -23,6 +23,7 @@ import 'package:fladder/providers/pip_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/sleep_timer_provider.dart';
+import 'package:fladder/providers/smart_rewind_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/shared/default_title_bar.dart';
@@ -152,6 +153,12 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
         toggleOverlay(value: true);
       }
     });
+    ref.listen<Duration>(
+      mediaPlaybackProvider.select((value) => value.position),
+      (previous, next) {
+        ref.read(smartRewindProvider.notifier).onPositionChanged(next, ref.read(playBackModel)?.item.id);
+      },
+    );
 
     return MediaQuery(
       data: _stableMediaQuery(context),
@@ -456,6 +463,33 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                           ],
                         ),
                       ),
+                    Consumer(
+                      builder: (context, ref, _) {
+                        final tempSubs = ref.watch(smartRewindProvider.select((v) => v.tempSubtitlesActive));
+                        if (!tempSubs) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: ActionChip(
+                            avatar: const Icon(IconsaxPlusLinear.subtitle, size: 16),
+                            label: const Text('Temp subs'),
+                            onPressed: () {
+                              resetTimer();
+                              ref.read(smartRewindProvider.notifier).clear();
+                            },
+                          ),
+                        );
+                      },
+                    ),
+                    Tooltip(
+                      message: 'What did they say? (-10s + temp subs)',
+                      child: IconButton(
+                        onPressed: () {
+                          resetTimer();
+                          unawaited(ref.read(smartRewindProvider.notifier).trigger());
+                        },
+                        icon: const Icon(IconsaxPlusLinear.message_question),
+                      ),
+                    ),
                     Consumer(
                       builder: (context, ref, _) {
                         final sleepTimer = ref.watch(sleepTimerProvider);
@@ -1031,6 +1065,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     timer.cancel();
     _unlockHintTimer.cancel();
     ref.read(videoPlayerLockedProvider.notifier).state = false;
+    ref.read(smartRewindProvider.notifier).clear();
   }
 
   Future<void> disableFullScreen() async {
