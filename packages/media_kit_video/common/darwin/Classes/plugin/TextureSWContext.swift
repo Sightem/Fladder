@@ -1,3 +1,4 @@
+import Accelerate
 import CoreGraphics
 import CoreVideo
 import Foundation
@@ -23,6 +24,14 @@ final class TextureSWContext {
     guard CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &pool) == kCVReturnSuccess,
           let pool = pool else { return nil }
     self.pool = pool
+  }
+
+  static func setOpaqueAlpha(_ base: UnsafeMutableRawPointer, width: Int, height: Int, rowBytes: Int) -> Bool {
+    var source = vImage_Buffer(data: base, height: vImagePixelCount(height), width: vImagePixelCount(width),
+                               rowBytes: rowBytes)
+    var destination = source
+    return vImageOverwriteChannelsWithScalar_ARGB8888(255, &source, &destination, 0x1,
+                                                      vImage_Flags(kvImageNoFlags)) == kvImageNoError
   }
 
   func nextBuffer() -> CVPixelBuffer? {

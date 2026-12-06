@@ -90,9 +90,16 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
 
     var dimensions = (Int32(size.width), Int32(size.height))
     var stride = CVPixelBufferGetBytesPerRow(buffer)
+    #if os(iOS)
+      // mpv 0.36 needs zimg to composite subtitles onto a target with alpha.
+      // The iOS build omits zimg, so render opaque video into the same byte layout.
+      let pixelFormat = "bgr0"
+    #else
+      let pixelFormat = "bgra"
+    #endif
     let status = withUnsafeMutablePointer(to: &dimensions) { sizePtr in
       withUnsafeMutablePointer(to: &stride) { stridePtr in
-        "bgra".withCString { format in
+        pixelFormat.withCString { format in
           var params = [
             mpv_render_param(type: MPV_RENDER_PARAM_SW_SIZE, data: UnsafeMutableRawPointer(sizePtr)),
             mpv_render_param(type: MPV_RENDER_PARAM_SW_FORMAT, data: UnsafeMutableRawPointer(mutating: format)),
@@ -105,8 +112,12 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
       }
     }
 
-    if status >= 0 {
-      completedFrame = buffer
-    }
+    guard status >= 0 else { return }
+    #if os(iOS)
+      // mpv leaves the fourth byte of BGR0 undefined. Flutter and PiP read it as alpha.
+      guard TextureSWContext.setOpaqueAlpha(base, width: Int(dimensions.0), height: Int(dimensions.1),
+                                            rowBytes: stride) else { return }
+    #endif
+    completedFrame = buffer
   }
 }

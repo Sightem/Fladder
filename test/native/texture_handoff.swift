@@ -35,7 +35,20 @@ private final class PausableRenderer: NSObject, ResizableTextureProtocol {
 
 @main
 private struct TextureHandoffTest {
+  static func checkOpaqueSubtitledFrame() {
+    // Two pixels per row and four padding bytes, as with a padded CVPixelBuffer.
+    let row: [UInt8] = [1, 2, 3, 0, 4, 5, 6, 127, 7, 8, 9, 10]
+    var frame = row + row
+    frame.withUnsafeMutableBytes { bytes in
+      precondition(TextureSWContext.setOpaqueAlpha(bytes.baseAddress!, width: 2, height: 2, rowBytes: row.count))
+    }
+    let expected: [UInt8] = [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 10]
+    precondition(frame == expected + expected)
+  }
+
   static func main() {
+    checkOpaqueSubtitledFrame()
+
     let size = CGSize(width: 64, height: 32)
     let renderer = PausableRenderer(size: size)
     let texture = SafeResizableTexture(renderer)
