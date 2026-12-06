@@ -29,6 +29,7 @@ import 'package:fladder/screens/video_player/components/video_player_chapters.da
 import 'package:fladder/screens/video_player/components/video_player_quality_controls.dart';
 import 'package:fladder/screens/video_player/components/video_player_queue.dart';
 import 'package:fladder/screens/video_player/components/video_player_sleep_timer_dialog.dart';
+import 'package:fladder/screens/video_player/components/video_player_subtitle_search_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_player_sync_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_subtitle_controls.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
@@ -159,7 +160,10 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
           SpacedListTile(
             title: Text(context.localized.subtitles),
             content: Text(currentMediaStreams?.currentSubStream?.label(context) ?? context.localized.off),
-            onTap: currentMediaStreams?.subStreams.isNotEmpty == true ? () => showSubSelection(context) : null,
+            onTap: (currentMediaStreams?.subStreams.isNotEmpty == true ||
+                    ref.watch(playBackModel) is! OfflinePlaybackModel)
+                ? () => showSubSelection(context)
+                : null,
           ),
           if (isLibMpv && currentMediaStreams?.subStreams.isNotEmpty == true)
             SpacedListTile(
@@ -546,6 +550,16 @@ Future<void> showSubSelection(BuildContext context) {
               children: [
                 Text(context.localized.subtitle),
                 const Spacer(),
+                if (playbackModel is! OfflinePlaybackModel)
+                  IconButton.outlined(
+                    tooltip: 'Search & download subtitles',
+                    onPressed: () {
+                      Navigator.pop(context);
+                      showSubtitleSearchDialog(context);
+                    },
+                    icon: const Icon(IconsaxPlusLinear.search_normal_1),
+                  ),
+                const SizedBox(width: 6),
                 if (player.backend == PlayerOptions.libMPV || player.backend == PlayerOptions.libMDK)
                   IconButton.outlined(
                       onPressed: () {
