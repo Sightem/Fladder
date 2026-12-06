@@ -106,6 +106,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   String? _vDragSide;
   double? _vDragStartValue;
   double? _vDragLastValue;
+  double _vDragPendingDelta = 0.0;
+  bool _vDragEnded = false;
   int _vDragGeneration = 0;
 
   int? _lastSelectedSubtitleIndex;
@@ -264,35 +266,34 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                               child: SafeArea(
                                 top: true,
                                 bottom: false,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: initInputDevice == InputDevice.pointer ? null : () => toggleOverlay(),
-                                  onDoubleTapDown: initInputDevice == InputDevice.touch ? _handleDoubleTapDown : null,
-                                  onDoubleTap: initInputDevice == InputDevice.pointer
-                                      ? () => fullScreenHelper.toggleFullScreen(ref)
-                                      : _handleDoubleTapSeek,
-                                  onLongPressStart: initInputDevice == InputDevice.touch ? _handleLongPressStart : null,
-                                  onLongPressEnd: initInputDevice == InputDevice.touch ? _handleLongPressEnd : null,
-                                  //better play/pause handling on Desktop (works with dragging on click)
-                                  onHorizontalDragDown:
-                                      initInputDevice == InputDevice.pointer ? (details) => player.playOrPause() : null,
-                                  child: initInputDevice == InputDevice.touch &&
-                                          ref.watch(videoPlayerSettingsProvider.select((v) => v.enableEdgeGestures))
-                                      ? GestureDetector(
-                                          dragStartBehavior: DragStartBehavior.down,
-                                          onVerticalDragStart: _handleVerticalDragStart,
-                                          onVerticalDragUpdate: _handleVerticalDragUpdate,
-                                          onVerticalDragEnd: _handleVerticalDragEnd,
-                                          onVerticalDragCancel: _handleVerticalDragCancel,
-                                          child: Row(
-                                            children: [
-                                              Expanded(flex: 15, child: Container(color: Colors.transparent)),
-                                              const Spacer(flex: 70),
-                                              Expanded(flex: 15, child: Container(color: Colors.transparent)),
-                                            ],
-                                          ),
-                                        )
-                                      : null,
+                                left: false,
+                                right: false,
+                                child: Consumer(
+                                  builder: (context, ref, _) {
+                                    final enableEdgeGestures = initInputDevice == InputDevice.touch &&
+                                        ref.watch(videoPlayerSettingsProvider.select((v) => v.enableEdgeGestures));
+                                    return GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: initInputDevice == InputDevice.pointer ? null : () => toggleOverlay(),
+                                      onDoubleTapDown:
+                                          initInputDevice == InputDevice.touch ? _handleDoubleTapDown : null,
+                                      onDoubleTap: initInputDevice == InputDevice.pointer
+                                          ? () => fullScreenHelper.toggleFullScreen(ref)
+                                          : _handleDoubleTapSeek,
+                                      onLongPressStart:
+                                          initInputDevice == InputDevice.touch ? _handleLongPressStart : null,
+                                      onLongPressEnd:
+                                          initInputDevice == InputDevice.touch ? _handleLongPressEnd : null,
+                                      onVerticalDragStart: enableEdgeGestures ? _handleVerticalDragStart : null,
+                                      onVerticalDragUpdate: enableEdgeGestures ? _handleVerticalDragUpdate : null,
+                                      onVerticalDragEnd: enableEdgeGestures ? _handleVerticalDragEnd : null,
+                                      onVerticalDragCancel: enableEdgeGestures ? _handleVerticalDragCancel : null,
+                                      //better play/pause handling on Desktop (works with dragging on click)
+                                      onHorizontalDragDown: initInputDevice == InputDevice.pointer
+                                          ? (details) => player.playOrPause()
+                                          : null,
+                                    );
+                                  },
                                 ),
                               ),
                             ),
@@ -1771,34 +1772,68 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
       return;
     }
 
-    // Only the two edge strips participate in vertical drags.
     final isLeft = x < size.width / 2;
     final isBrightness = settings.reverseEdgeGestures ? !isLeft : isLeft;
     final generation = ++_vDragGeneration;
 
     _vDragSide = isBrightness ? 'brightness' : 'volume';
+    _vDragStartValue = null;
+    _vDragLastValue = null;
+    _vDragPendingDelta = 0.0;
+    _vDragEnded = false;
 
+    double initialValue;
     if (isBrightness) {
-      _vDragStartValue = settings.screenBrightness ?? 1.0;
-    } else {
-      final currentVolume = ({TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform))
-          ? (await VolumeController.instance.getVolume())
-          : settings.volume / 100;
+      final currentBrightness = await getAppScreenBrightness();
       if (!mounted || generation != _vDragGeneration) return;
-      _vDragStartValue = currentVolume;
+      initialValue = (currentBrightness ?? settings.screenBrightness ?? 0.5).clamp(0.0, 1.0).toDouble();
+    } else {
+      double? currentVolume;
+      if (!kIsWeb && {TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform)) {
+        try {
+          currentVolume = await VolumeController.instance.getVolume();
+        } catch (_) {
+          currentVolume = null;
+        }
+      }
+      if (!mounted || generation != _vDragGeneration) return;
+      initialValue = (currentVolume ?? (settings.internalVolume / 100)).clamp(0.0, 1.0).toDouble();
     }
-    _vDragLastValue = _vDragStartValue;
+
+    _vDragStartValue = initialValue;
+    _vDragLastValue = initialValue;
+
+    if (_vDragPendingDelta != 0.0) {
+      final pending = _vDragPendingDelta;
+      _vDragPendingDelta = 0.0;
+      _applyVerticalDragDelta(pending);
+    }
+
+    if (_vDragEnded) {
+      _handleVerticalDragCancel();
+    }
   }
 
   void _handleVerticalDragUpdate(DragUpdateDetails details) {
-    if (_vDragSide == null || _vDragStartValue == null || details.primaryDelta == null) return;
+    if (_vDragSide == null || details.primaryDelta == null) return;
 
     final screenHeight = MediaQuery.sizeOf(context).height;
-    // Slide up to increase, down to decrease.
-    // details.delta.dy is positive when sliding down.
-    final delta = -details.primaryDelta! / (screenHeight * 0.7); // 70% of screen height for full range
-    final newValue = (_vDragLastValue! + delta).clamp(0.0, 1.0);
+    if (screenHeight <= 0) return;
+    // Slide up to increase, down to decrease (details.primaryDelta is positive when sliding down).
+    final travelHeight = math.min(screenHeight * 0.65, 320.0);
+    final delta = -details.primaryDelta! / travelHeight;
 
+    if (_vDragStartValue == null || _vDragLastValue == null) {
+      _vDragPendingDelta += delta;
+      return;
+    }
+
+    _applyVerticalDragDelta(delta);
+  }
+
+  void _applyVerticalDragDelta(double delta) {
+    if (_vDragSide == null || _vDragLastValue == null) return;
+    final newValue = (_vDragLastValue! + delta).clamp(0.0, 1.0).toDouble();
     if (newValue == _vDragLastValue) return;
     _vDragLastValue = newValue;
 
@@ -1810,6 +1845,10 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   }
 
   void _handleVerticalDragEnd(DragEndDetails details) {
+    if (_vDragSide != null && _vDragStartValue == null && _vDragPendingDelta != 0.0) {
+      _vDragEnded = true;
+      return;
+    }
     _handleVerticalDragCancel();
   }
 
@@ -1818,6 +1857,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     _vDragSide = null;
     _vDragStartValue = null;
     _vDragLastValue = null;
+    _vDragPendingDelta = 0.0;
+    _vDragEnded = false;
   }
 
   void _toggleSubtitles() {

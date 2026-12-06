@@ -19,6 +19,7 @@ class _VideoPlayerVolumeIndicatorState extends ConsumerState<VideoPlayerVolumeIn
 
   bool showIndicator = false;
   late final timer = RestartableTimer(const Duration(seconds: 1), () {
+    if (!mounted) return;
     setState(() {
       showIndicator = false;
     });
@@ -61,6 +62,7 @@ class _VideoPlayerVolumeIndicatorState extends ConsumerState<VideoPlayerVolumeIn
                 children: [
                   Icon(
                     volumeIcon(currentVolume),
+                    color: Colors.white,
                   ),
                   Text(
                     context.localized.volumeIndicator(currentVolume.round()),

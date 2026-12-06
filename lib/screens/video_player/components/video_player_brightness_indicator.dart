@@ -20,6 +20,7 @@ class _VideoPlayerBrightnessIndicatorState extends ConsumerState<VideoPlayerBrig
 
   bool showIndicator = false;
   late final timer = RestartableTimer(const Duration(seconds: 1), () {
+    if (!mounted) return;
     setState(() {
       showIndicator = false;
     });
@@ -63,6 +64,7 @@ class _VideoPlayerBrightnessIndicatorState extends ConsumerState<VideoPlayerBrig
                 children: [
                   const Icon(
                     IconsaxPlusLinear.sun_1,
+                    color: Colors.white,
                   ),
                   Text(
                     context.localized.brightnessIndicator((currentBrightness * 100).round()),

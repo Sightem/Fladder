@@ -1,7 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fladder/localization_delegates.dart';
 import 'package:fladder/models/item_base_model.dart';
@@ -11,6 +16,8 @@ import 'package:fladder/models/media_playback_model.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/providers/connectivity_provider.dart';
 import 'package:fladder/providers/pip_provider.dart';
+import 'package:fladder/providers/settings/video_player_settings_provider.dart';
+import 'package:fladder/providers/shared_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/video_player/components/video_player_next_wrapper.dart';
 import 'package:fladder/screens/video_player/components/video_progress_bar.dart';
@@ -74,16 +81,61 @@ final videoItem = PlaybackModel(
   bitRateOptions: {Bitrate.original: true},
 );
 
-Future<void> pumpPlayer(WidgetTester tester, Size size, {double sideInset = 0, VoidCallback? onBuild}) async {
+class _FakeScreenBrightnessPlatform extends ScreenBrightnessPlatform {
+  double currentApplicationBrightness;
+  final List<double> setCalls = [];
+
+  _FakeScreenBrightnessPlatform(this.currentApplicationBrightness);
+
+  @override
+  Future<double> get application async => currentApplicationBrightness;
+
+  @override
+  Future<double> get system async => currentApplicationBrightness;
+
+  @override
+  Future<void> setApplicationScreenBrightness(double brightness) async {
+    currentApplicationBrightness = brightness;
+    setCalls.add(brightness);
+  }
+
+  @override
+  Future<void> resetApplicationScreenBrightness() async {}
+}
+
+Future<void> pumpPlayer(
+  WidgetTester tester,
+  Size size, {
+  double sideInset = 0,
+  VoidCallback? onBuild,
+  bool wrapInScaleDetector = false,
+  SharedPreferences? prefs,
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
   tester.view.padding = FakeViewPadding(left: sideInset, right: sideInset);
   tester.view.viewPadding = tester.view.padding;
 
+  Widget playerBody = VideoPlayerNextWrapper(
+    video: const ColoredBox(key: videoKey, color: Colors.black, child: SizedBox.expand()),
+    controlsBuilder: (nextUpVisible) {
+      onBuild?.call();
+      return DesktopControls(nextUpVisible: nextUpVisible);
+    },
+  );
+  if (wrapInScaleDetector) {
+    playerBody = GestureDetector(
+      onScaleUpdate: (_) {},
+      onScaleEnd: (_) {},
+      child: playerBody,
+    );
+  }
+
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (prefs != null) sharedPreferencesProvider.overrideWithValue(prefs),
         mediaPlaybackProvider.overrideWith(
           (ref) => MediaPlaybackModel(
             duration: const Duration(minutes: 5),
@@ -112,13 +164,7 @@ Future<void> pumpPlayer(WidgetTester tester, Size size, {double sideInset = 0, V
               topBarHeight: 0,
               statusBarHeight: 0,
             ),
-            child: VideoPlayerNextWrapper(
-              video: const ColoredBox(key: videoKey, color: Colors.black, child: SizedBox.expand()),
-              controlsBuilder: (nextUpVisible) {
-                onBuild?.call();
-                return DesktopControls(nextUpVisible: nextUpVisible);
-              },
-            ),
+            child: playerBody,
           ),
         ),
       ),
@@ -244,6 +290,112 @@ void main() {
     }
     expect(find.text('00:20'), findsOneWidget);
     expect(builds - initialBuilds, 0);
+    await tester.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('vertical drag on left controls brightness and right controls volume across full halves', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+
+    final originalBrightnessPlatform = ScreenBrightnessPlatform.instance;
+    final fakeBrightness = _FakeScreenBrightnessPlatform(0.4);
+    ScreenBrightnessPlatform.instance = fakeBrightness;
+    addTearDown(() => ScreenBrightnessPlatform.instance = originalBrightnessPlatform);
+
+    double fakeSystemVolume = 0.4;
+    final volumeSetCalls = <double>[];
+    const volumeChannel = MethodChannel('com.kurenai7968.volume_controller.method');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(volumeChannel, (call) async {
+      if (call.method == 'getVolume') {
+        return fakeSystemVolume;
+      }
+      if (call.method == 'setVolume') {
+        final args = call.arguments as Map;
+        fakeSystemVolume = (args['volume'] as num).toDouble();
+        volumeSetCalls.add(fakeSystemVolume);
+        return null;
+      }
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(volumeChannel, null));
+
+    await pumpPlayer(
+      tester,
+      const Size(852, 393),
+      sideInset: 59,
+      wrapInScaleDetector: true,
+      prefs: prefs,
+    );
+
+    // Wait for controls to auto-hide, then verify mid-left and mid-right drags work even inside ScaleGestureDetector.
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+
+    final scope = ProviderScope.containerOf(tester.element(find.byType(DesktopControls)));
+
+    // 1. Drag UP on left side (x = 25% of width, previously dead inside the 70% Spacer).
+    await tester.dragFrom(const Offset(852 * 0.25, 250), const Offset(0, -100));
+    await tester.pumpAndSettle();
+    final increasedBrightness = scope.read(videoPlayerSettingsProvider).screenBrightness;
+    expect(increasedBrightness, isNotNull);
+    expect(increasedBrightness!, greaterThan(0.55));
+    expect(fakeBrightness.setCalls, isNotEmpty);
+
+    // 2. Drag DOWN on left side (x = 20pt, inside landscape SafeArea inset).
+    await tester.dragFrom(const Offset(20, 120), const Offset(0, 120));
+    await tester.pumpAndSettle();
+    expect(scope.read(videoPlayerSettingsProvider).screenBrightness!, lessThan(increasedBrightness));
+
+    // 3. Drag UP on right side (x = 75% of width) -> increases volume.
+    await tester.dragFrom(const Offset(852 * 0.75, 250), const Offset(0, -100));
+    await tester.pumpAndSettle();
+    expect(scope.read(videoPlayerSettingsProvider).internalVolume, greaterThan(55));
+    expect(volumeSetCalls, isNotEmpty);
+    expect(fakeSystemVolume, greaterThan(0.55));
+
+    // 4. Drag DOWN on right side (x = 830pt, inside landscape SafeArea inset) -> decreases volume.
+    final beforeDown = fakeSystemVolume;
+    await tester.dragFrom(const Offset(830, 120), const Offset(0, 100));
+    await tester.pumpAndSettle();
+    expect(fakeSystemVolume, lessThan(beforeDown));
+
+    // 5. Reverse edge gestures swaps left -> volume and right -> brightness.
+    scope.read(videoPlayerSettingsProvider.notifier).setReverseEdgeGestures(true);
+    await tester.pump();
+    final volBeforeSwap = fakeSystemVolume;
+    await tester.dragFrom(const Offset(852 * 0.25, 250), const Offset(0, -80));
+    await tester.pumpAndSettle();
+    expect(fakeSystemVolume, greaterThan(volBeforeSwap));
+
+    // 6. Top 10% safety margin ignores vertical drags (Notification/Control Center zone).
+    final brightBeforeTop = scope.read(videoPlayerSettingsProvider).screenBrightness;
+    await tester.dragFrom(const Offset(852 * 0.75, 10), const Offset(0, 120));
+    await tester.pumpAndSettle();
+    expect(scope.read(videoPlayerSettingsProvider).screenBrightness, brightBeforeTop);
+
+    // 7. Quick flick while getVolume() is still pending still applies accumulated delta.
+    scope.read(videoPlayerSettingsProvider.notifier).setReverseEdgeGestures(false);
+    await tester.pump();
+    final volumeCompleter = Completer<double>();
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(volumeChannel, (call) async {
+      if (call.method == 'getVolume') return volumeCompleter.future;
+      if (call.method == 'setVolume') {
+        final args = call.arguments as Map;
+        fakeSystemVolume = (args['volume'] as num).toDouble();
+        volumeSetCalls.add(fakeSystemVolume);
+        return null;
+      }
+      return null;
+    });
+    final gesture = await tester.startGesture(const Offset(852 * 0.75, 250));
+    await gesture.moveBy(const Offset(0, -60));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    volumeCompleter.complete(0.3);
+    await tester.pumpAndSettle();
+    expect(fakeSystemVolume, greaterThan(0.4));
+
     await tester.pumpWidget(const SizedBox());
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

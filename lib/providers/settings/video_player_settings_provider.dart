@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
@@ -51,7 +52,10 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     if (!oldState.playerSame(value)) {
       ref.read(videoPlayerProvider.notifier).init();
     }
-    ref.read(videoPlayerProvider.notifier).applySettingsChanged(value);
+    if (oldState.enableReplayGain != value.enableReplayGain ||
+        oldState.replayGainVolumeLevel != value.replayGainVolumeLevel) {
+      ref.read(videoPlayerProvider.notifier).applySettingsChanged(value);
+    }
   }
 
   void setScreenBrightness(double? value) async {
@@ -98,7 +102,7 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     if (!kIsWeb && {TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform)) {
       ref.read(videoPlayerProvider).setVolume(100);
       VolumeController.instance.showSystemUI = false;
-      VolumeController.instance.setVolume(clamped / 100);
+      unawaited(VolumeController.instance.setVolume(clamped / 100).catchError((_) {}));
       log("Setting system volume to $clamped");
     } else {
       ref.read(videoPlayerProvider).setVolume(clamped);
