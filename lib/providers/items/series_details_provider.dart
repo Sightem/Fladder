@@ -14,6 +14,7 @@ import 'package:fladder/models/items/series_model.dart';
 import 'package:fladder/models/items/special_feature_model.dart';
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/providers/api_provider.dart';
+import 'package:fladder/providers/connectivity_provider.dart';
 import 'package:fladder/providers/related_provider.dart';
 import 'package:fladder/providers/seerr_api_provider.dart';
 import 'package:fladder/providers/service_provider.dart';
@@ -41,7 +42,7 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
       }
       SeriesModel? newState;
       final response = await api.usersUserIdItemsItemIdGet(itemId: seriesModel.id);
-      if (response.body == null) return null;
+      if (!mounted || response.body == null) return null;
       newState = (response.bodyOrThrow as SeriesModel).copyWith(
         related: state?.related ?? const [],
         seerrRelated: state?.seerrRelated ?? const [],
@@ -68,6 +69,7 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
           ItemFields.candownload,
         ],
       );
+      if (!mounted) return response;
 
       final newEpisodes = EpisodeModel.episodesFromDto(
         episodes.body?.items,
@@ -82,6 +84,7 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
         log("Failed to get special features for series id ${seriesModel.id} due to $e",
             level: logging.Level.WARNING.value, error: e, stackTrace: s);
       }
+      if (!mounted) return response;
 
       final episodesCanDownload = newEpisodes.any((episode) => episode.canDownload == true);
 
@@ -111,35 +114,55 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
         availableEpisodes: newEpisodes,
       );
 
-      final related = await ref.read(relatedUtilityProvider).relatedContent(seriesModel.id);
+      // Commit Jellyfin seasons/episodes immediately so downstream related/Seerr errors cannot discard them.
+      state = newState;
+
+      List<ItemBaseModel> relatedItems = newState.related;
+      try {
+        final related = await ref.read(relatedUtilityProvider).relatedContent(seriesModel.id);
+        if (related.body != null) {
+          relatedItems = related.body!;
+        }
+      } catch (e) {
+        log("Error fetching related series for ${seriesModel.id}: $e");
+      }
+      if (!mounted) return response;
+
       List<SeerrDashboardPosterModel> seerrRelated = const [];
       List<SeerrDashboardPosterModel> seerrRecommended = const [];
 
       String? seerrUrl;
 
       final seerrCreds = ref.read(userProvider)?.seerrCredentials;
-      if (SeerrHelpers.isConfigured(seerrCreds)) {
+      final isOffline = ref.read(offlineStateProvider);
+      if (SeerrHelpers.isConfigured(seerrCreds) && !isOffline) {
         final tmdbId = newState.tmdbId;
         if (tmdbId != null) {
-          final seerr = ref.read(seerrApiProvider);
-          seerrRelated = await seerr.discoverRelatedSeries(tmdbId: tmdbId);
-          seerrRecommended = await seerr.discoverRecommendedSeries(tmdbId: tmdbId);
-          final seerrPoster = await seerr.fetchDashboardPosterFromIds(
-            tmdbId: tmdbId,
-            mediaType: SeerrMediaType.tvshow,
-          );
-          final status = seerrPoster?.mediaInfo?.mediaStatus;
-          if (status != null && status != SeerrMediaStatus.unknown) {
-            seerrUrl = SeerrHelpers.buildWebUrl(seerrCreds, 'tv/$tmdbId');
+          try {
+            final seerr = ref.read(seerrApiProvider);
+            seerrRelated = await seerr.discoverRelatedSeries(tmdbId: tmdbId);
+            seerrRecommended = await seerr.discoverRecommendedSeries(tmdbId: tmdbId);
+            final seerrPoster = await seerr.fetchDashboardPosterFromIds(
+              tmdbId: tmdbId,
+              mediaType: SeerrMediaType.tvshow,
+            );
+            final status = seerrPoster?.mediaInfo?.mediaStatus;
+            if (status != null && status != SeerrMediaStatus.unknown) {
+              seerrUrl = SeerrHelpers.buildWebUrl(seerrCreds, 'tv/$tmdbId');
+            }
+          } catch (e) {
+            log("Error fetching Seerr details for series ${seriesModel.id}: $e");
           }
         }
       }
+      if (!mounted) return response;
 
-      state = newState.copyWith(
-        related: related.body,
+      final current = state ?? newState;
+      state = current.copyWith(
+        related: relatedItems,
         seerrRelated: seerrRelated,
         seerrRecommended: seerrRecommended,
-        overview: newState.overview.copyWith(
+        overview: current.overview.copyWith(
           seerrUrl: seerrUrl,
         ),
       );
@@ -152,15 +175,15 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
 
   void updateEpisodeInfo(EpisodeModel episode) {
     final index = state?.availableEpisodes?.indexWhere((e) => e.id == episode.id);
+    if (index == null || index < 0) return;
 
     final newList = state?.availableEpisodes?.toList() ?? [];
-    newList[index ?? 0] = episode;
+    if (index >= newList.length) return;
+    newList[index] = episode;
 
-    if (index != null) {
-      state = state?.copyWith(
-        availableEpisodes: newList,
-      );
-    }
+    state = state?.copyWith(
+      availableEpisodes: newList,
+    );
   }
 
   void setCurrentEpisode(EpisodeModel? episodeModel) {

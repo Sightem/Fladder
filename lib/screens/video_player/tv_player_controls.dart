@@ -631,24 +631,45 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   }
 
   void minimizePlayer(BuildContext context) {
+    if (_isClosing) return;
+    final route = ModalRoute.of(context);
     clearOverlaySettings();
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.minimized));
-    Navigator.of(context).pop();
+    if (route != null && route.isActive) {
+      final navigator = route.navigator ?? Navigator.of(context);
+      if (route.isCurrent) {
+        navigator.pop();
+      } else {
+        navigator.removeRoute(route);
+      }
+    }
   }
 
   void resetTimer() => timer.reset();
 
+  bool _isClosing = false;
+
   Future<void> closePlayer() async {
+    if (_isClosing) return;
+    _isClosing = true;
+    final route = ModalRoute.of(context);
     clearOverlaySettings();
-    try {
-      await ref.read(videoPlayerProvider).stop().timeout(const Duration(seconds: 2));
-    } catch (_) {}
+    unawaited(ref.read(videoPlayerProvider).stop().catchError((_) {}));
     await WidgetsBinding.instance.endOfFrame;
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted || route == null || !route.isActive) return;
+    final navigator = route.navigator ?? Navigator.of(context);
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
   }
 
   Future<void> clearOverlaySettings() async {
     toggleOverlay(value: true);
+    _currentSystemUiMode = SystemUiMode.edgeToEdge;
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     if (initInputDevice != InputDevice.pointer) {
       resetAppScreenBrightness();
     } else {

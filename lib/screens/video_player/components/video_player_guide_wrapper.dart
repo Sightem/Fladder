@@ -32,9 +32,16 @@ class _VideoPlayerGuideWrapperState extends State<VideoPlayerGuideWrapper> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: animDuration,
-      color: guideVisible ? Theme.of(context).colorScheme.surface : Colors.transparent,
+    return PopScope(
+      canPop: !guideVisible,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && guideVisible) {
+          setState(() => guideVisible = false);
+        }
+      },
+      child: AnimatedContainer(
+        duration: animDuration,
+        color: guideVisible ? Theme.of(context).colorScheme.surface : Colors.transparent,
       child: Stack(
         children: [
           Align(
@@ -86,6 +93,7 @@ class _VideoPlayerGuideWrapperState extends State<VideoPlayerGuideWrapper> {
               ),
             ),
         ],
+      ),
       ),
     );
   }

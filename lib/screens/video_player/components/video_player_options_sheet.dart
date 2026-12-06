@@ -27,6 +27,7 @@ import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/collections/add_to_collection.dart';
 import 'package:fladder/screens/metadata/info_screen.dart';
 import 'package:fladder/screens/playlists/add_to_playlists.dart';
+import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/screens/video_player/components/video_player_audio_enhancement_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_player_bookmarks_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_player_chapters.dart';
@@ -53,20 +54,25 @@ import 'package:fladder/widgets/shared/spaced_list_tile.dart';
 import 'package:fladder/wrappers/pip_manager.dart';
 
 Future<bool> enterPlayerPip(BuildContext context, WidgetRef ref) async {
-  final started = await ref.read(pipManagerProvider).enter();
+  bool started = false;
+  try {
+    started = await ref.read(pipManagerProvider).enter();
+  } catch (_) {
+    started = false;
+  }
   if (!started && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.localized.pictureInPictureNotSupported)),
-    );
+    FladderSnack.show(context.localized.pictureInPictureNotSupported, context: context);
   }
   return started;
 }
 
 Future<void> showVideoPlayerOptions(BuildContext context, Function() minimizePlayer) {
+  final parentContext = context;
   return showBottomSheetPill(
     context: context,
-    content: (context, scrollController) {
+    content: (sheetContext, scrollController) {
       return VideoOptions(
+        parentContext: parentContext,
         controller: scrollController,
         minimizePlayer: minimizePlayer,
       );
@@ -75,9 +81,15 @@ Future<void> showVideoPlayerOptions(BuildContext context, Function() minimizePla
 }
 
 class VideoOptions extends ConsumerStatefulWidget {
+  final BuildContext? parentContext;
   final ScrollController controller;
   final Function() minimizePlayer;
-  const VideoOptions({required this.controller, required this.minimizePlayer, super.key});
+  const VideoOptions({
+    this.parentContext,
+    required this.controller,
+    required this.minimizePlayer,
+    super.key,
+  });
 
   @override
   ConsumerState<ConsumerStatefulWidget> createState() => _VideoOptionsMobileState();
@@ -106,6 +118,12 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
       return parts.isEmpty ? '0 ms' : parts.join(' • ');
     }();
 
+    BuildContext dialogHostContext() {
+      final parent = widget.parentContext;
+      if (parent != null && parent.mounted) return parent;
+      return context;
+    }
+
     Widget mainPage() {
       return ListView(
         key: const Key("mainPage"),
@@ -118,18 +136,16 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
                 children: [
-                  Column(
-                    mainAxisSize: MainAxisSize.max,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        currentItem?.title ?? "",
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                    ],
+                  Expanded(
+                    child: Text(
+                      currentItem?.title ?? "",
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
                   ),
-                  const Spacer(),
-                  const Opacity(opacity: 0.1, child: Icon(Icons.info_outline_rounded))
+                  const SizedBox(width: 8),
+                  const Opacity(opacity: 0.35, child: Icon(Icons.info_outline_rounded))
                 ],
               ),
             ),
@@ -213,12 +229,16 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
                     "${chapters.length}",
               ),
               onTap: () {
+                final host = dialogHostContext();
+                final player = ref.read(videoPlayerProvider);
+                final currentPosition = ref.read(mediaPlaybackProvider).position;
                 Navigator.of(context).pop();
+                if (!host.mounted) return;
                 showPlayerChapterDialogue(
-                  context,
+                  host,
                   chapters: chapters,
-                  currentPosition: ref.read(mediaPlaybackProvider).position,
-                  onChapterTapped: (chapter) => ref.read(videoPlayerProvider).seek(chapter.startPosition),
+                  currentPosition: currentPosition,
+                  onChapterTapped: (chapter) => player.seek(chapter.startPosition),
                 );
               },
             ),
@@ -240,16 +260,20 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
               return count > 0 ? '$count' : 'None';
             }()),
             onTap: () {
+              final host = dialogHostContext();
               Navigator.of(context).pop();
-              showVideoBookmarksDialog(context);
+              if (!host.mounted) return;
+              showVideoBookmarksDialog(host);
             },
           ),
           SpacedListTile(
             title: const Text("Sleep timer"),
             content: Text(sleepTimer.fullLabel),
             onTap: () {
+              final host = dialogHostContext();
               Navigator.of(context).pop();
-              showSleepTimerDialog(context);
+              if (!host.mounted) return;
+              showSleepTimerDialog(host);
             },
           ),
           if (isLibMpv)
@@ -257,8 +281,10 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
               title: const Text("Picture & filters"),
               content: Text(ref.watch(videoPictureProvider).summaryLabel),
               onTap: () {
+                final host = dialogHostContext();
                 Navigator.of(context).pop();
-                showVideoPictureDialog(context);
+                if (!host.mounted) return;
+                showVideoPictureDialog(host);
               },
             ),
           if (isLibMpv)
@@ -266,8 +292,10 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
               title: const Text("Audio enhancement"),
               content: Text(audioEnhancement.summaryLabel),
               onTap: () {
+                final host = dialogHostContext();
                 Navigator.of(context).pop();
-                showAudioEnhancementDialog(context);
+                if (!host.mounted) return;
+                showAudioEnhancementDialog(host);
               },
             ),
           if (isLibMpv)
@@ -275,8 +303,10 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
               title: const Text("Audio & subtitle sync"),
               content: Text(syncSummary),
               onTap: () {
+                final host = dialogHostContext();
                 Navigator.of(context).pop();
-                showAudioSubtitleSyncDialog(context);
+                if (!host.mounted) return;
+                showAudioSubtitleSyncDialog(host);
               },
             ),
           if (isLibMpv)
@@ -368,8 +398,10 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
             ),
           ListTile(
             onTap: () {
+              final host = dialogHostContext();
               Navigator.of(context).pop();
-              showPlaybackSpeed(context);
+              if (!host.mounted) return;
+              showPlaybackSpeed(host);
             },
             title: Row(
               mainAxisSize: MainAxisSize.min,
@@ -397,8 +429,10 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
                 ],
               ),
               onTap: () {
+                final host = dialogHostContext();
                 Navigator.of(context).pop();
-                openQualityOptions(context);
+                if (!host.mounted) return;
+                openQualityOptions(host);
               },
             )
         ],

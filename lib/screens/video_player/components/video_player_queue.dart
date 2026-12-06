@@ -20,14 +20,14 @@ typedef QueueSectionReorderCallback = Future<void> Function(
   int newIndex,
 );
 
-void showFullScreenItemQueue(
+Future<void> showFullScreenItemQueue(
   BuildContext context, {
   required List<ItemBaseModel> items,
   QueueSectionReorderCallback? onSectionReorder,
   Function(ItemBaseModel itemStreamModel)? playSelected,
   ItemBaseModel? currentItem,
 }) {
-  showDialog(
+  return showDialog<void>(
     useSafeArea: false,
     useRootNavigator: true,
     context: context,

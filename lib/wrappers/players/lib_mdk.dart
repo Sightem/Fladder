@@ -74,17 +74,45 @@ class LibMDK extends BasePlayer {
     );
   }
 
+  VoidCallback? _controllerListener;
+
+  void _disposeControllerSafely(VideoPlayerController? controller) {
+    if (controller == null) return;
+    final listener = _controllerListener;
+    _controllerListener = null;
+    if (listener != null) {
+      try {
+        controller.removeListener(listener);
+      } catch (_) {}
+    }
+    unawaited(controller.pause().catchError((_) {}));
+    var disposed = false;
+    void disposeOnce() {
+      if (disposed) return;
+      disposed = true;
+      try {
+        controller.dispose();
+      } catch (_) {}
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => disposeOnce());
+    WidgetsBinding.instance.scheduleFrame();
+    Timer(const Duration(milliseconds: 250), disposeOnce);
+  }
+
   @override
   Future<void> dispose() async {
     unawaited(_audioSession?.setActive(false));
     final oldController = _controller;
     _controller = null;
-    oldController?.dispose();
+    _disposeControllerSafely(oldController);
   }
 
   @override
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
-    _controller?.dispose();
+    final oldController = _controller;
+    _controller = null;
+    _disposeControllerSafely(oldController);
 
     final validUrl = isValidUrl(url);
     if (validUrl != null) {
@@ -94,7 +122,8 @@ class LibMDK extends BasePlayer {
     }
 
     await _controller?.initialize();
-    _controller?.addListener(() => updateState());
+    _controllerListener = () => updateState();
+    _controller?.addListener(_controllerListener!);
 
     if (startPosition != Duration.zero) {
       await _controller?.seekTo(startPosition);

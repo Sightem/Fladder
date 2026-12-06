@@ -89,15 +89,19 @@ class SmartRewindNotifier extends StateNotifier<SmartRewindState> {
         preferredLanguage: preferredLang,
       );
       if (candidate != null) {
-        final newModel = await model.setSubtitle(candidate, player);
-        if (newModel != null) {
-          ref.read(playBackModel.notifier).update((_) => newModel);
-          await ref.read(playbackModelHelper).shouldReload(newModel);
-          state = SmartRewindState(
-            tempSubtitlesActive: true,
-            itemId: model.item.id,
-            restoreAt: restoreAt,
-          );
+        try {
+          final newModel = await model.setSubtitle(candidate, player);
+          if (newModel != null) {
+            ref.read(playBackModel.notifier).update((_) => newModel);
+            await ref.read(playbackModelHelper).shouldReload(newModel);
+            state = SmartRewindState(
+              tempSubtitlesActive: true,
+              itemId: model.item.id,
+              restoreAt: restoreAt,
+            );
+          }
+        } catch (_) {
+          // Proceed with the rewind seek even if subtitle toggling fails.
         }
       }
     } else if (state.tempSubtitlesActive && state.itemId == model.item.id) {
@@ -132,6 +136,9 @@ class SmartRewindNotifier extends StateNotifier<SmartRewindState> {
     }
   }
 
+  /// Immediately restores subtitles back to off and clears the temporary subtitle pill.
+  Future<void> restoreNow() => _restoreSubtitlesOff();
+
   Future<void> _restoreSubtitlesOff() async {
     if (_restoring || !state.tempSubtitlesActive) return;
     _restoring = true;
@@ -146,6 +153,8 @@ class SmartRewindNotifier extends StateNotifier<SmartRewindState> {
         ref.read(playBackModel.notifier).update((_) => newModel);
         await ref.read(playbackModelHelper).shouldReload(newModel);
       }
+    } catch (_) {
+      // Ignore subtitle restore failures during teardown/network loss.
     } finally {
       _restoring = false;
     }

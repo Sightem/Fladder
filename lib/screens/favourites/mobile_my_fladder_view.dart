@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:auto_route/auto_route.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:fladder/models/items/images_models.dart';
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/favourites_provider.dart';
@@ -36,6 +39,8 @@ class MobileMyFladderView extends ConsumerStatefulWidget {
 }
 
 class _MobileMyFladderViewState extends ConsumerState<MobileMyFladderView> {
+  bool _openingBookmark = false;
+
   @override
   void initState() {
     super.initState();
@@ -50,6 +55,7 @@ class _MobileMyFladderViewState extends ConsumerState<MobileMyFladderView> {
 
   Future<void> _refresh() async {
     await ref.read(favouritesProvider.notifier).fetchFavourites();
+    if (!mounted) return;
     if (SeerrHelpers.isConfigured(ref.read(userProvider)?.seerrCredentials)) {
       await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
     }
@@ -60,39 +66,41 @@ class _MobileMyFladderViewState extends ConsumerState<MobileMyFladderView> {
     if (AppleHig.isApplePlatform(context)) {
       await showCupertinoModalPopup<void>(
         context: context,
-        builder: (popupContext) => CupertinoActionSheet(
-          title: Text(ref.read(userProvider)?.name ?? 'Profile'),
-          actions: [
-            CupertinoActionSheetAction(
-              onPressed: () {
-                Navigator.of(popupContext).pop();
-                context.router.push(const SettingsRoute());
-              },
-              child: Text(context.localized.settings),
+        builder: (popupContext) => FladderDarkScope(
+          child: CupertinoActionSheet(
+            title: Text(ref.read(userProvider)?.name ?? 'Profile'),
+            actions: [
+              CupertinoActionSheetAction(
+                onPressed: () {
+                  Navigator.of(popupContext).pop();
+                  context.router.push(const SettingsRoute());
+                },
+                child: Text(context.localized.settings),
+              ),
+              CupertinoActionSheetAction(
+                onPressed: () {
+                  Navigator.of(popupContext).pop();
+                  context.router.push(const LockRoute());
+                },
+                child: const Text('Lock Profile'),
+              ),
+              CupertinoActionSheetAction(
+                isDestructiveAction: true,
+                onPressed: () async {
+                  Navigator.of(popupContext).pop();
+                  await ref.read(userProvider.notifier).logoutUser();
+                  if (context.mounted) {
+                    context.router.replaceAll([LoginRoute()]);
+                  }
+                },
+                child: const Text('Switch Profile'),
+              ),
+            ],
+            cancelButton: CupertinoActionSheetAction(
+              isDefaultAction: true,
+              onPressed: () => Navigator.of(popupContext).pop(),
+              child: const Text('Cancel'),
             ),
-            CupertinoActionSheetAction(
-              onPressed: () {
-                Navigator.of(popupContext).pop();
-                context.router.push(const LockRoute());
-              },
-              child: const Text('Lock Profile'),
-            ),
-            CupertinoActionSheetAction(
-              isDestructiveAction: true,
-              onPressed: () async {
-                Navigator.of(popupContext).pop();
-                await ref.read(userProvider.notifier).logoutUser();
-                if (context.mounted) {
-                  context.router.replaceAll([LoginRoute()]);
-                }
-              },
-              child: const Text('Switch Profile'),
-            ),
-          ],
-          cancelButton: CupertinoActionSheetAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.of(popupContext).pop(),
-            child: const Text('Cancel'),
           ),
         ),
       );
@@ -103,38 +111,50 @@ class _MobileMyFladderViewState extends ConsumerState<MobileMyFladderView> {
       context: context,
       backgroundColor: FladderPalette.surface1,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FladderSheetHeader(title: ref.read(userProvider)?.name ?? 'Profile'),
-            ListTile(
-              leading: const Icon(LucideIcons.settings, color: FladderPalette.textPrimary),
-              title: Text(context.localized.settings),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                context.router.push(const SettingsRoute());
-              },
-            ),
-            ListTile(
-              leading: const Icon(LucideIcons.users, color: FladderPalette.textPrimary),
-              title: const Text('Switch Profile'),
-              onTap: () async {
-                Navigator.of(sheetContext).pop();
-                await ref.read(userProvider.notifier).logoutUser();
-                if (context.mounted) {
-                  context.router.replaceAll([LoginRoute()]);
-                }
-              },
-            ),
-            const SizedBox(height: 12),
-          ],
+      builder: (sheetContext) => FladderDarkScope(
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FladderSheetHeader(title: ref.read(userProvider)?.name ?? 'Profile'),
+              ListTile(
+                leading: const Icon(LucideIcons.settings, color: FladderPalette.textPrimary),
+                title: Text(context.localized.settings),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  context.router.push(const SettingsRoute());
+                },
+              ),
+              ListTile(
+                leading: const Icon(LucideIcons.lock, color: FladderPalette.textPrimary),
+                title: const Text('Lock Profile'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  context.router.push(const LockRoute());
+                },
+              ),
+              ListTile(
+                leading: const Icon(LucideIcons.users, color: FladderPalette.textPrimary),
+                title: const Text('Switch Profile'),
+                onTap: () async {
+                  Navigator.of(sheetContext).pop();
+                  await ref.read(userProvider.notifier).logoutUser();
+                  if (context.mounted) {
+                    context.router.replaceAll([LoginRoute()]);
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
         ),
       ),
     );
   }
 
   Future<void> _openBookmark(BuildContext context, String itemId, VideoBookmark bookmark) async {
+    if (_openingBookmark) return;
+    _openingBookmark = true;
     AppleHig.lightHaptic();
     try {
       final resp = await ref.read(jellyApiProvider).usersUserIdItemsItemIdGet(itemId: itemId);
@@ -150,6 +170,8 @@ class _MobileMyFladderViewState extends ConsumerState<MobileMyFladderView> {
       if (context.mounted) {
         FladderSnack.show('Could not start playback for bookmark', context: context);
       }
+    } finally {
+      _openingBookmark = false;
     }
   }
 
@@ -177,28 +199,30 @@ class _MobileMyFladderViewState extends ConsumerState<MobileMyFladderView> {
     final totalSeerrBadge = pendingReqCount + processingReqCount + openIssueCount;
 
     final syncedCount = syncState.items.length;
-    final topInset = MediaQuery.paddingOf(context).top;
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final topInset = mediaPadding.top;
+    final bottomInset = mediaPadding.bottom;
+    final hLeft = 16 + mediaPadding.left;
+    final hRight = 16 + mediaPadding.right;
     final controller = AdaptiveLayout.scrollOf(context, HomeTabs.favorites);
+    final isApple = AppleHig.isApplePlatform(context);
 
-    return Container(
-      color: FladderPalette.canvas,
-      child: CustomScrollView(
-        controller: controller,
-        physics: AppleHig.scrollPhysics(context),
-        slivers: [
-          SliverToBoxAdapter(child: SizedBox(height: topInset + 8)),
-          if (AppleHig.isApplePlatform(context)) CupertinoSliverRefreshControl(onRefresh: _refresh),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 12, 16),
-              child: Row(
-                children: [
-                  GestureDetector(
+    final scrollView = CustomScrollView(
+      controller: controller,
+      physics: AppleHig.scrollPhysics(context),
+      slivers: [
+        SliverToBoxAdapter(child: SizedBox(height: topInset + 8)),
+        if (isApple) CupertinoSliverRefreshControl(onRefresh: _refresh),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20 + mediaPadding.left, 4, 12 + mediaPadding.right, 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
                     onTap: () => _openProfileSwitcher(context),
                     behavior: HitTestBehavior.opaque,
                     child: Row(
-                      mainAxisSize: MainAxisSize.min,
                       children: [
                         SizedBox(
                           width: 32,
@@ -210,176 +234,218 @@ class _MobileMyFladderViewState extends ConsumerState<MobileMyFladderView> {
                           ),
                         ),
                         const SizedBox(width: 10),
-                        Text(
-                          user?.name ?? 'My Fladder',
-                          style: AppleHig.titleStyle(context, size: 22),
+                        Flexible(
+                          child: Text(
+                            user?.name ?? 'My Fladder',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppleHig.titleStyle(context, size: 22),
+                          ),
                         ),
                         const SizedBox(width: 4),
                         const Icon(LucideIcons.chevronDown, size: 18, color: FladderPalette.textSecondary),
                       ],
                     ),
                   ),
-                  const Spacer(),
-                  if (seerrConfigured)
-                    FladderCircularIconButton(
-                      icon: LucideIcons.bell,
-                      tooltip: 'Seerr Requests & Issues',
-                      showBadgeDot: totalSeerrBadge > 0,
-                      onTap: () => showSeerrRequestsDashboardSheet(context: context),
-                    ),
+                ),
+                if (seerrConfigured)
                   FladderCircularIconButton(
-                    icon: LucideIcons.menu,
-                    tooltip: context.localized.settings,
-                    onTap: () => context.router.push(const SettingsRoute()),
+                    icon: LucideIcons.bell,
+                    tooltip: 'Seerr Requests & Issues',
+                    showBadgeDot: totalSeerrBadge > 0,
+                    onTap: () => showSeerrRequestsDashboardSheet(context: context),
                   ),
+                FladderCircularIconButton(
+                  icon: LucideIcons.menu,
+                  tooltip: context.localized.settings,
+                  onTap: () => context.router.push(const SettingsRoute()),
+                ),
+              ],
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 0),
+            child: Column(
+              children: [
+                if (canDownload) ...[
+                  _HubActionRowCard(
+                    icon: LucideIcons.download,
+                    title: 'Downloads & Smart Sync',
+                    subtitle: syncedCount > 0
+                        ? '$syncedCount ${syncedCount == 1 ? 'item' : 'items'} ready offline'
+                        : 'Manage offline downloads & smart sync',
+                    onTap: () => context.router.push(const SyncedRoute()),
+                  ),
+                  const SizedBox(height: 10),
                 ],
-              ),
+                if (seerrConfigured)
+                  _HubActionRowCard(
+                    icon: LucideIcons.sparkles,
+                    title: 'Seerr Requests & Issues',
+                    subtitle: [
+                      '$pendingReqCount Pending',
+                      '$processingReqCount Downloading',
+                      '$openIssueCount ${openIssueCount == 1 ? 'Issue' : 'Issues'}',
+                    ].join(' • '),
+                    badgeCount: totalSeerrBadge,
+                    onTap: () => showSeerrRequestsDashboardSheet(context: context),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        if (allBookmarks.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 12),
+              child: Text("Bookmarks You've Saved", style: AppleHig.sectionHeaderStyle(context)),
             ),
           ),
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                children: [
-                  if (canDownload) ...[
-                    _HubActionRowCard(
-                      icon: LucideIcons.download,
-                      title: 'Downloads & Smart Sync',
-                      subtitle: syncedCount > 0
-                          ? '$syncedCount ${syncedCount == 1 ? 'item' : 'items'} ready offline'
-                          : 'Manage offline downloads & smart sync',
-                      onTap: () => context.router.push(const SyncedRoute()),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  if (seerrConfigured)
-                    _HubActionRowCard(
-                      icon: LucideIcons.sparkles,
-                      title: 'Seerr Requests & Issues',
-                      subtitle: [
-                        '$pendingReqCount Pending',
-                        '$processingReqCount Downloading',
-                        '$openIssueCount ${openIssueCount == 1 ? 'Issue' : 'Issues'}',
-                      ].join(' • '),
-                      badgeCount: totalSeerrBadge,
-                      onTap: () => showSeerrRequestsDashboardSheet(context: context),
-                    ),
-                ],
+            child: SizedBox(
+              height: 152,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                physics: AppleHig.scrollPhysics(context),
+                padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 0),
+                itemCount: allBookmarks.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                itemBuilder: (context, index) {
+                  final (itemId, bm) = allBookmarks[index];
+                  return _BookmarkCard(
+                    bookmark: bm,
+                    onTap: () => _openBookmark(context, itemId, bm),
+                  );
+                },
               ),
             ),
           ),
           const SliverToBoxAdapter(child: SizedBox(height: 24)),
-          if (allBookmarks.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Text("Bookmarks You've Saved", style: AppleHig.sectionHeaderStyle(context)),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: 152,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  physics: AppleHig.scrollPhysics(context),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: allBookmarks.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 12),
-                  itemBuilder: (context, index) {
-                    final (itemId, bm) = allBookmarks[index];
-                    return _BookmarkCard(
-                      bookmark: bm,
-                      onTap: () => _openBookmark(context, itemId, bm),
-                    );
-                  },
-                ),
-              ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
-          ],
-          if (watchlistItems.isNotEmpty || allFavItems.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: _MyListSectionHeader(
-                title: 'My List & Watchlist',
-                onSeeAll: () => context.router.push(LibrarySearchRoute(favourites: true)),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: 166,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  physics: AppleHig.scrollPhysics(context),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: watchlistItems.length + allFavItems.take(8).length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (context, index) {
-                    if (index < allFavItems.take(8).length) {
-                      final item = allFavItems[index];
-                      return _HubPosterTile(
-                        image: item.getPosters?.primary ?? item.bannerImage,
-                        title: item.name,
-                        onTap: () => item.navigateTo(context),
-                      );
-                    }
-                    final poster = watchlistItems[index - allFavItems.take(8).length];
-                    return _HubPosterTile(
-                      image: poster.images.primary,
-                      title: poster.title,
-                      showSeerrBadge: poster.mediaStatus != SeerrMediaStatus.available,
-                      onTap: () {
-                        final localModel = poster.itemBaseModel;
-                        if (poster.jellyfinItemId != null &&
-                            poster.mediaStatus == SeerrMediaStatus.available &&
-                            localModel != null) {
-                          localModel.navigateTo(context);
-                        } else {
-                          context.router.push(
-                            SeerrDetailsRoute(
-                              mediaType: poster.type.name,
-                              tmdbId: poster.tmdbId,
-                              poster: poster,
-                            ),
-                          );
-                        }
-                      },
-                    );
-                  },
-                ),
-              ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
-          ],
-          if (allFavItems.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: _MyListSectionHeader(
-                title: "Shows & Movies You've Liked",
-                onSeeAll: () => context.router.push(LibrarySearchRoute(favourites: true)),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: 166,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  physics: AppleHig.scrollPhysics(context),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: allFavItems.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (context, index) {
-                    final item = allFavItems[index];
-                    return _HubPosterTile(
-                      image: item.getPosters?.primary ?? item.bannerImage,
-                      title: item.name,
-                      onTap: () => item.navigateTo(context),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ],
-          SliverToBoxAdapter(child: SizedBox(height: bottomInset + 108)),
         ],
+        if (watchlistItems.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 10),
+              child: Text('Seerr Watchlist', style: AppleHig.sectionHeaderStyle(context)),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 166,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                physics: AppleHig.scrollPhysics(context),
+                padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 0),
+                itemCount: watchlistItems.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (context, index) {
+                  final poster = watchlistItems[index];
+                  return _HubPosterTile(
+                    image: poster.images.primary,
+                    title: poster.title,
+                    showSeerrBadge: poster.mediaStatus != SeerrMediaStatus.available,
+                    onTap: () {
+                      final localModel = poster.itemBaseModel;
+                      if (poster.jellyfinItemId != null &&
+                          poster.mediaStatus == SeerrMediaStatus.available &&
+                          localModel != null) {
+                        localModel.navigateTo(context);
+                      } else {
+                        context.router.push(
+                          SeerrDetailsRoute(
+                            mediaType: poster.type.name,
+                            tmdbId: poster.tmdbId,
+                            poster: poster,
+                          ),
+                        );
+                      }
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
+        if (allFavItems.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: _MyListSectionHeader(
+              title: "Shows & Movies You've Liked",
+              horizontalLeft: hLeft,
+              horizontalRight: hRight,
+              onSeeAll: () => context.router.push(LibrarySearchRoute(favourites: true)),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 166,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                physics: AppleHig.scrollPhysics(context),
+                padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 0),
+                itemCount: allFavItems.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (context, index) {
+                  final item = allFavItems[index];
+                  return _HubPosterTile(
+                    image: item.getPosters?.primary ?? item.bannerImage,
+                    title: item.name,
+                    onTap: () => item.navigateTo(context),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+        if (allBookmarks.isEmpty && watchlistItems.isEmpty && allFavItems.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(hLeft, 24, hRight, 24),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+                decoration: BoxDecoration(
+                  color: FladderPalette.surface1,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: FladderPalette.borderHairline),
+                ),
+                child: Column(
+                  children: [
+                    const Icon(LucideIcons.heart, size: 32, color: FladderPalette.textMuted),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Your list is empty',
+                      textAlign: TextAlign.center,
+                      style: AppleHig.titleStyle(context, size: 17, weight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Favorite shows, movies, or save video bookmarks to quickly jump back in here.',
+                      textAlign: TextAlign.center,
+                      style: AppleHig.metaStyle(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        SliverToBoxAdapter(child: SizedBox(height: bottomInset + 108)),
+      ],
+    );
+
+    return FladderDarkScope(
+      child: Container(
+        color: FladderPalette.canvas,
+        child: isApple
+            ? scrollView
+            : RefreshIndicator(
+                onRefresh: _refresh,
+                color: FladderPalette.textPrimary,
+                backgroundColor: FladderPalette.surface2,
+                child: scrollView,
+              ),
       ),
     );
   }
@@ -520,11 +586,21 @@ class _BookmarkCard extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   if (bookmark.imageUrl != null && bookmark.imageUrl!.isNotEmpty)
-                    CachedNetworkImage(
-                      imageUrl: bookmark.imageUrl!,
-                      cacheManager: CustomCacheManager.instance,
-                      fit: BoxFit.cover,
-                    )
+                    if (bookmark.imageUrl!.startsWith('http://') || bookmark.imageUrl!.startsWith('https://'))
+                      CachedNetworkImage(
+                        imageUrl: bookmark.imageUrl!,
+                        cacheManager: CustomCacheManager.instance,
+                        fit: BoxFit.cover,
+                        errorWidget: (_, _, _) => Container(color: FladderPalette.surface2),
+                      )
+                    else if (!kIsWeb)
+                      Image.file(
+                        File(bookmark.imageUrl!),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(color: FladderPalette.surface2),
+                      )
+                    else
+                      Container(color: FladderPalette.surface2)
                   else
                     Container(color: FladderPalette.surface2),
                   Positioned(
@@ -585,16 +661,20 @@ class _BookmarkCard extends StatelessWidget {
 class _MyListSectionHeader extends StatelessWidget {
   final String title;
   final VoidCallback onSeeAll;
+  final double horizontalLeft;
+  final double horizontalRight;
 
   const _MyListSectionHeader({
     required this.title,
     required this.onSeeAll,
+    this.horizontalLeft = 16,
+    this.horizontalRight = 16,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      padding: EdgeInsets.fromLTRB(horizontalLeft, 0, horizontalRight, 10),
       child: Row(
         children: [
           Expanded(
@@ -629,7 +709,7 @@ class _MyListSectionHeader extends StatelessWidget {
 }
 
 class _HubPosterTile extends StatelessWidget {
-  final dynamic image;
+  final ImageData? image;
   final String title;
   final bool showSeerrBadge;
   final VoidCallback onTap;

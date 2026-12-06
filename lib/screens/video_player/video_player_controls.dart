@@ -32,6 +32,7 @@ import 'package:fladder/screens/shared/default_title_bar.dart';
 import 'package:fladder/screens/shared/media/components/item_logo.dart';
 import 'package:fladder/screens/video_player/components/video_playback_information.dart';
 import 'package:fladder/screens/video_player/components/video_player_brightness_indicator.dart';
+import 'package:fladder/screens/video_player/components/video_player_chapters.dart';
 import 'package:fladder/screens/video_player/components/video_player_controls_extras.dart';
 import 'package:fladder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:fladder/screens/video_player/components/video_player_quality_controls.dart';
@@ -90,6 +91,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
 
   bool _speedBoostActive = false;
   double? _originalSpeed;
+  bool _isClosing = false;
 
   Offset? _doubleTapPosition;
 
@@ -509,7 +511,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                               GestureDetector(
                                 onTap: () {
                                   resetTimer();
-                                  ref.read(smartRewindProvider.notifier).clear();
+                                  unawaited(ref.read(smartRewindProvider.notifier).restoreNow());
                                 },
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -622,7 +624,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                 onTap: () {
                   AppleHig.lightHaptic();
                   resetTimer();
-                  seekBack(ref);
+                  seekBack(ref, seconds: skipBackSecs);
                 },
               ),
               const SizedBox(width: 44),
@@ -654,7 +656,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                 onTap: () {
                   AppleHig.lightHaptic();
                   resetTimer();
-                  seekForward(ref);
+                  seekForward(ref, seconds: skipForwardSecs);
                 },
               ),
             ],
@@ -873,24 +875,44 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                     ),
                     utilityBtn(
                       icon: LucideIcons.listVideo,
-                      label: 'Episodes',
-                      tooltip: 'Episodes & Queue',
-                      onPressed: () {
+                      label: (ref.watch(playBackModel.select((v) => v?.queue.length ?? 0))) > 1
+                          ? 'Episodes'
+                          : (ref.watch(playBackModel.select((v) => v?.chapters?.isNotEmpty ?? false)))
+                              ? 'Chapters'
+                              : 'Queue',
+                      tooltip: 'Episodes & Chapters',
+                      onPressed: () async {
                         AppleHig.selectionHaptic();
                         resetTimer();
                         final pb = ref.read(playBackModel);
-                        if (pb != null && pb.queue.isNotEmpty) {
-                          ref.read(videoPlayerProvider).pause();
-                          showFullScreenItemQueue(
+                        if (pb != null && pb.queue.length > 1) {
+                          final wasPlayingBeforeQueue = ref.read(mediaPlaybackProvider).playing;
+                          var selectedItem = false;
+                          if (wasPlayingBeforeQueue) {
+                            await ref.read(videoPlayerProvider).pause();
+                          }
+                          if (!context.mounted) return;
+                          await showFullScreenItemQueue(
                             context,
                             items: pb.queue,
                             currentItem: pb.item,
                             playSelected: (selected) async {
-                              await ref.read(videoPlayerProvider.notifier).playAudioQueueItem(selected);
+                              selectedItem = true;
+                              await ref.read(playbackModelHelper).loadNewVideo(selected);
                             },
                           );
+                          if (!selectedItem && wasPlayingBeforeQueue && mounted) {
+                            await ref.read(videoPlayerProvider).play();
+                          }
+                        } else if (pb != null && (pb.chapters?.isNotEmpty ?? false)) {
+                          showPlayerChapterDialogue(
+                            context,
+                            chapters: pb.chapters!,
+                            currentPosition: ref.read(mediaPlaybackProvider).position,
+                            onChapterTapped: (chapter) => ref.read(videoPlayerProvider).seek(chapter.startPosition),
+                          );
                         } else {
-                          showVideoPlayerOptions(context, () => minimizePlayer(context));
+                          await showVideoPlayerOptions(context, () => minimizePlayer(context));
                         }
                       },
                     ),
@@ -987,7 +1009,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                             label: const Text('Temp subs'),
                             onPressed: () {
                               resetTimer();
-                              ref.read(smartRewindProvider.notifier).clear();
+                              unawaited(ref.read(smartRewindProvider.notifier).restoreNow());
                             },
                           ),
                         );
@@ -1564,24 +1586,44 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   }
 
   void minimizePlayer(BuildContext context) {
+    if (_isClosing) return;
+    final route = ModalRoute.of(context);
     clearOverlaySettings();
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.minimized));
-    Navigator.of(context).pop();
+    if (route != null && route.isActive) {
+      final navigator = route.navigator ?? Navigator.of(context);
+      if (route.isCurrent) {
+        navigator.pop();
+      } else {
+        navigator.removeRoute(route);
+      }
+    }
   }
 
   void resetTimer() => timer.reset();
 
   Future<void> closePlayer() async {
+    if (_isClosing) return;
+    _isClosing = true;
+    final route = ModalRoute.of(context);
     clearOverlaySettings();
-    try {
-      await ref.read(videoPlayerProvider).stop().timeout(const Duration(seconds: 2));
-    } catch (_) {}
+    // Kick off stop immediately without blocking the player pop on network I/O
+    // (which left a black disposed screen and caused double-taps to pop HomeRoute).
+    unawaited(ref.read(videoPlayerProvider).stop().catchError((_) {}));
     await WidgetsBinding.instance.endOfFrame;
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted || route == null || !route.isActive) return;
+    final navigator = route.navigator ?? Navigator.of(context);
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
   }
 
   Future<void> clearOverlaySettings() async {
     toggleOverlay(value: true);
+    _currentSystemUiMode = SystemUiMode.edgeToEdge;
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     if (initInputDevice != InputDevice.pointer) {
       resetAppScreenBrightness();
     } else {
@@ -1596,6 +1638,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     _unlockHintTimer.cancel();
     ref.read(videoPlayerLockedProvider.notifier).state = false;
     ref.read(playerOrientationOverrideProvider.notifier).state = null;
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     ref.read(smartRewindProvider.notifier).clear();
   }
 
@@ -1941,15 +1984,17 @@ class _MobileSkipCircleButton extends StatelessWidget {
             alignment: Alignment.center,
             children: [
               Icon(icon, size: 36, color: FladderPalette.textPrimary),
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  '$seconds',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    color: FladderPalette.textPrimary,
-                    fontFeatures: AppleHig.tabularNumbers,
+              IgnorePointer(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '$seconds',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: FladderPalette.textPrimary,
+                      fontFeatures: AppleHig.tabularNumbers,
+                    ),
                   ),
                 ),
               ),

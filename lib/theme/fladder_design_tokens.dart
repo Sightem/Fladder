@@ -6,6 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:fladder/util/themes_data.dart';
+
 /// Cohesive dark-first monochrome palette + single Netflix-inspired accent (`#E50914`),
 /// tailored for Apple HIG clarity and native iOS ergonomics.
 abstract final class FladderPalette {
@@ -21,7 +24,7 @@ abstract final class FladderPalette {
 
   static const Color textPrimary = Color(0xFFFFFFFF);
   static const Color textSecondary = Color(0xFFA1A1AA);
-  static const Color textMuted = Color(0xFF71717A);
+  static const Color textMuted = Color(0xFF8E8E93);
 
   /// Single restrained brand accent used strictly for progress bars, active
   /// indicators, selected checkboxes, and notification badges.
@@ -81,6 +84,22 @@ abstract final class AppleHig {
   static bool get isAppleTarget =>
       !kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS);
 
+  /// True for handheld phone devices in BOTH portrait and landscape (`shortestSide < 600`),
+  /// preventing iPhones from morphing into tablet/desktop layouts when rotating or closing video.
+  static bool isPhoneLayout(BuildContext context) {
+    final adaptive = AdaptiveLayout.maybeOf(context)?.data;
+    if (adaptive == null) {
+      return MediaQuery.sizeOf(context).shortestSide < 600;
+    }
+    if (adaptive.isDesktop ||
+        kIsWeb ||
+        adaptive.viewSize == ViewSize.television ||
+        adaptive.inputDevice == InputDevice.dPad) {
+      return adaptive.viewSize == ViewSize.phone;
+    }
+    return MediaQuery.sizeOf(context).shortestSide < 600;
+  }
+
   static ScrollPhysics scrollPhysics(BuildContext context) {
     return isApplePlatform(context)
         ? const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics())
@@ -129,6 +148,33 @@ abstract final class AppleHig {
       fontWeight: FontWeight.w500,
       color: color,
       fontFeatures: tabularNumbers,
+    );
+  }
+}
+
+/// Ensures dark-surface mobile views and modal sheets always inherit a dark Material/Cupertino
+/// theme and light status-bar icons, even when the user's app ThemeMode is set to Light or System.
+class FladderDarkScope extends StatelessWidget {
+  final Widget child;
+
+  const FladderDarkScope({required this.child, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final darkTheme = ThemesData.maybeOf(context)?.dark ??
+        ThemeData.dark(useMaterial3: true).copyWith(
+          colorScheme: FladderPalette.monochromeDarkScheme,
+          scaffoldBackgroundColor: FladderPalette.canvas,
+        );
+    return Theme(
+      data: darkTheme,
+      child: CupertinoTheme(
+        data: MaterialBasedCupertinoThemeData(materialTheme: darkTheme),
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light,
+          child: child,
+        ),
+      ),
     );
   }
 }
@@ -185,42 +231,53 @@ class FladderLiquidGlass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final decoration = BoxDecoration(
+    final effectiveShadows = boxShadow ??
+        const [
+          BoxShadow(
+            color: Color(0x88000000),
+            blurRadius: 24,
+            offset: Offset(0, 10),
+          ),
+        ];
+
+    final innerDecoration = BoxDecoration(
       color: fillColor ?? FladderPalette.glassFill,
       borderRadius: borderRadius,
       border: Border.all(
         color: borderColor ?? FladderPalette.borderSubtle,
         width: 0.75,
       ),
-      boxShadow: boxShadow ??
-          const [
-            BoxShadow(
-              color: Color(0x88000000),
-              blurRadius: 24,
-              offset: Offset(0, 10),
-            ),
-          ],
     );
 
     final content = Container(
       padding: padding,
-      decoration: decoration,
+      decoration: innerDecoration,
       child: child,
     );
 
-    if (!enableBlur) {
-      return ClipRRect(
-        borderRadius: borderRadius,
-        child: content,
-      );
+    final clipped = enableBlur
+        ? ClipRRect(
+            borderRadius: borderRadius,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+              child: content,
+            ),
+          )
+        : ClipRRect(
+            borderRadius: borderRadius,
+            child: content,
+          );
+
+    if (effectiveShadows.isEmpty) {
+      return clipped;
     }
 
-    return ClipRRect(
-      borderRadius: borderRadius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-        child: content,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        boxShadow: effectiveShadows,
       ),
+      child: clipped,
     );
   }
 }
@@ -255,50 +312,53 @@ class FladderCircularIconButton extends StatelessWidget {
     final button = Semantics(
       button: true,
       label: tooltip,
-      child: InkWell(
-        onTap: onTap == null
-            ? null
-            : () {
-                AppleHig.lightHaptic();
-                onTap!();
-              },
-        borderRadius: BorderRadius.circular(22),
-        child: SizedBox(
-          width: 44,
-          height: 44,
-          child: Center(
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: visualSize,
-                  height: visualSize,
-                  decoration: BoxDecoration(
-                    color: backgroundColor ?? Colors.transparent,
-                    shape: BoxShape.circle,
-                    border: borderColor != null ? Border.all(color: borderColor!, width: 1) : null,
-                  ),
-                  child: Icon(
-                    icon,
-                    size: iconSize,
-                    color: iconColor ?? FladderPalette.textPrimary,
-                  ),
-                ),
-                if (showBadgeDot)
-                  Positioned(
-                    right: backgroundColor != null ? 0 : -1,
-                    top: backgroundColor != null ? 0 : -1,
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: FladderPalette.accent,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: FladderPalette.canvas, width: 1.5),
-                      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap == null
+              ? null
+              : () {
+                  AppleHig.lightHaptic();
+                  onTap!();
+                },
+          borderRadius: BorderRadius.circular(22),
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: visualSize,
+                    height: visualSize,
+                    decoration: BoxDecoration(
+                      color: backgroundColor ?? Colors.transparent,
+                      shape: BoxShape.circle,
+                      border: borderColor != null ? Border.all(color: borderColor!, width: 1) : null,
+                    ),
+                    child: Icon(
+                      icon,
+                      size: iconSize,
+                      color: iconColor ?? FladderPalette.textPrimary,
                     ),
                   ),
-              ],
+                  if (showBadgeDot)
+                    Positioned(
+                      right: backgroundColor != null ? 0 : -1,
+                      top: backgroundColor != null ? 0 : -1,
+                      child: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: FladderPalette.accent,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: FladderPalette.canvas, width: 1.5),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -306,7 +366,7 @@ class FladderCircularIconButton extends StatelessWidget {
     );
 
     if (tooltip != null && tooltip!.isNotEmpty) {
-      return Tooltip(message: tooltip!, child: button);
+      return Tooltip(message: tooltip!, excludeFromSemantics: true, child: button);
     }
     return button;
   }

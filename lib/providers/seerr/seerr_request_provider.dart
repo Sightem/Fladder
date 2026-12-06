@@ -22,7 +22,7 @@ class SeerrRequest extends _$SeerrRequest {
   }
 
   Future<void> initialize(SeerrDashboardPosterModel poster) async {
-    state = state.copyWith(poster: poster);
+    state = SeerrRequestModel(poster: poster);
 
     final currentUserBody = await ref.read(seerrUserProvider.notifier).refreshUser();
     if (!ref.mounted) return;
@@ -202,7 +202,7 @@ class SeerrRequest extends _$SeerrRequest {
     }
   }
 
-  Future<ApiResult<SeerrMediaRequest?>?> submitRequest() async {
+  Future<ApiResult<SeerrMediaRequest?>?> submitRequest({List<int>? seasonsOverride}) async {
     final poster = state.poster;
     if (poster == null) return null;
 
@@ -226,7 +226,7 @@ class SeerrRequest extends _$SeerrRequest {
         profileId: profileId,
         rootFolder: rootFolder,
         tags: tags,
-        seasons: state.selectedSeasonNumbers,
+        seasons: seasonsOverride ?? state.selectedSeasonNumbers,
       ))
           .apiResult;
     } else {

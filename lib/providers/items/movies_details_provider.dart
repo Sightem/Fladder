@@ -2,7 +2,6 @@ import 'dart:developer';
 
 import 'package:chopper/chopper.dart';
 import 'package:logging/logging.dart' as logging;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -12,12 +11,14 @@ import 'package:fladder/models/items/movie_model.dart';
 import 'package:fladder/models/items/special_feature_model.dart';
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/providers/api_provider.dart';
+import 'package:fladder/providers/connectivity_provider.dart';
 import 'package:fladder/providers/related_provider.dart';
 import 'package:fladder/providers/seerr_api_provider.dart';
 import 'package:fladder/providers/service_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/util/item_base_model/item_base_model_extensions.dart';
+import 'package:fladder/util/seerr_helpers.dart';
 
 part 'movies_details_provider.g.dart';
 
@@ -56,9 +57,25 @@ class MovieDetails extends _$MovieDetails {
             level: logging.Level.WARNING.value, error: e, stackTrace: s);
       }
 
-      final related = await ref.read(relatedUtilityProvider).relatedContent(item.id);
+      List<ItemBaseModel> relatedItems = newState.related;
+      try {
+        final related = await ref.read(relatedUtilityProvider).relatedContent(item.id);
+        if (related.body != null) {
+          relatedItems = related.body!;
+        }
+      } catch (e) {
+        log("Error fetching related movies for ${item.id}: $e");
+      }
+      if (!ref.mounted) return null;
+
       final List<SpecialFeatureModel> specialFeatureModel =
           SpecialFeatureModel.specialFeaturesFromDto(specialFeatures, ref).toList();
+
+      newState = newState.copyWith(
+        related: relatedItems,
+        specialFeatures: specialFeatureModel,
+      );
+      state = newState;
 
       List<SeerrDashboardPosterModel> seerrRelated = const [];
       List<SeerrDashboardPosterModel> seerrRecommended = const [];
@@ -66,34 +83,39 @@ class MovieDetails extends _$MovieDetails {
       String? seerrUrl;
 
       final seerrCreds = ref.read(userProvider)?.seerrCredentials;
-      if (seerrCreds?.isConfigured == true && newState.type != FladderItemType.musicVideo) {
+      final isOffline = ref.read(offlineStateProvider);
+      if (SeerrHelpers.isConfigured(seerrCreds) && !isOffline && newState.type != FladderItemType.musicVideo) {
         final tmdbId = newState.tmdbId;
         if (tmdbId != null) {
-          final seerr = ref.read(seerrApiProvider);
-          seerrRelated = await seerr.discoverRelatedMovies(tmdbId: tmdbId);
-          seerrRecommended = await seerr.discoverRecommendedMovies(tmdbId: tmdbId);
-          final seerrPoster = await seerr.fetchDashboardPosterFromIds(
-            tmdbId: tmdbId,
-            mediaType: SeerrMediaType.movie,
-          );
-          final status = seerrPoster?.mediaInfo?.mediaStatus;
-          if (status != SeerrMediaStatus.unknown) {
-            final seerrServerUrl = ref.read(userProvider.select((value) => value?.seerrCredentials?.serverUrl));
-            seerrUrl = '${seerrServerUrl}movie/$tmdbId';
+          try {
+            final seerr = ref.read(seerrApiProvider);
+            seerrRelated = await seerr.discoverRelatedMovies(tmdbId: tmdbId);
+            seerrRecommended = await seerr.discoverRecommendedMovies(tmdbId: tmdbId);
+            final seerrPoster = await seerr.fetchDashboardPosterFromIds(
+              tmdbId: tmdbId,
+              mediaType: SeerrMediaType.movie,
+            );
+            final status = seerrPoster?.mediaInfo?.mediaStatus;
+            if (status != null && status != SeerrMediaStatus.unknown) {
+              seerrUrl = SeerrHelpers.buildWebUrl(seerrCreds, 'movie/$tmdbId');
+            }
+          } catch (e) {
+            log("Error fetching Seerr details for movie ${item.id}: $e");
           }
         }
       }
 
       if (!ref.mounted) return null;
-      state = newState.copyWith(
-          related: related.body,
+      final current = state ?? newState;
+      state = current.copyWith(
+          related: relatedItems,
           seerrRelated: seerrRelated,
           seerrRecommended: seerrRecommended,
-          overview: state?.overview.copyWith(
+          overview: current.overview.copyWith(
             seerrUrl: seerrUrl,
           ),
           specialFeatures: specialFeatureModel);
-      return null;
+      return response;
     } catch (e) {
       return null;
     }

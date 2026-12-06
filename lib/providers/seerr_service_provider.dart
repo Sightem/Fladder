@@ -409,6 +409,8 @@ class SeerrService {
     required int tmdbId,
     String? language,
   }) async {
+    final isOffline = ref.read(offlineStateProvider);
+    if (isOffline) return [];
     final response = await _api.getMovieSimilar(tmdbId, language: language);
     final results = response.body?.results ?? const <SeerrDiscoverItem>[];
     return results.map(_posterFromDiscoverItem).whereType<SeerrDashboardPosterModel>().toList(growable: false);

@@ -33,6 +33,7 @@ import 'package:fladder/screens/home_screen.dart';
 import 'package:fladder/screens/shared/media/poster_row.dart';
 import 'package:fladder/screens/shared/nested_scaffold.dart';
 import 'package:fladder/screens/shared/nested_sliver_appbar.dart';
+import 'package:fladder/theme/fladder_design_tokens.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/continue_row_merge.dart';
 import 'package:fladder/util/focus_provider.dart';
@@ -117,6 +118,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     _refreshing = true;
     try {
       await ref.read(userProvider.notifier).updateInformation();
+      if (!mounted) return;
       await ref.read(dashboardProvider.notifier).refreshDashboard();
     } finally {
       _refreshing = false;
@@ -181,14 +183,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     final viewSize = AdaptiveLayout.viewSizeOf(context);
 
-    if (viewSize == ViewSize.phone) {
-      return MobileHomeView(
+    if (AppleHig.isPhoneLayout(context)) {
+      final homeView = MobileHomeView(
         dashboardData: dashboardData,
         homeCarouselItems: homeCarouselItems,
         combinedItems: combinedItems,
         visibleSections: visibleSections,
         homeSettings: homeSettings,
         onRefresh: _refreshHome,
+      );
+      if (AppleHig.isApplePlatform(context)) {
+        return homeView;
+      }
+      return PullToRefresh(
+        refreshKey: _refreshIndicatorKey,
+        refreshOnStart: false,
+        contextRefresh: false,
+        onRefresh: _refreshHome,
+        child: (_) => homeView,
       );
     }
 

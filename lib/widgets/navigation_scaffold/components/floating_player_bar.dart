@@ -38,30 +38,37 @@ class _CurrentlyPlayingBarState extends ConsumerState<FloatingPlayerBar> {
   bool showExpandButton = false;
 
   Future<void> openFullScreenPlayer() async {
+    final isDesktop = (AdaptiveLayout.maybeOf(context)?.data.isDesktop ?? false) || kIsWeb;
+    final rootNav = Navigator.of(context, rootNavigator: true);
+    final refreshState = RefreshState.maybeOf(context);
+    final videoPlayer = ref.read(videoPlayerProvider);
     setState(() => showExpandButton = false);
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.fullScreen));
     final item = ref.read(playBackModel.select((value) => value?.item));
     if (item is AudioModel) {
-      if (context.mounted) {
+      if (mounted) {
         await context.refreshData();
       }
       return;
     }
-    await Navigator.of(context, rootNavigator: true).push(
+    await rootNav.push(
       MaterialPageRoute(
         builder: (context) {
           return const VideoPlayer();
         },
       ),
     );
-    if (AdaptiveLayout.of(context).isDesktop || kIsWeb) {
+    await videoPlayer.waitForPendingStop();
+    if (isDesktop) {
       final fullScreen = await windowManager.isFullScreen();
       if (fullScreen) {
         await windowManager.setFullScreen(false);
       }
     }
-    if (context.mounted) {
+    if (mounted) {
       await context.refreshData();
+    } else {
+      await refreshState?.refresh();
     }
   }
 

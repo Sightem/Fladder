@@ -3,7 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'package:fladder/theme/fladder_design_tokens.dart';
+import 'package:fladder/util/router_extension.dart';
 import 'package:fladder/widgets/navigation_scaffold/components/settings_user_icon.dart';
 
 class NestedSliverAppBar extends ConsumerWidget {
@@ -19,6 +22,9 @@ class NestedSliverAppBar extends ConsumerWidget {
             surfaceColor.withValues(alpha: 0.8),
           ),
         );
+    final hasDrawer = Scaffold.maybeOf(parent)?.hasDrawer ?? false;
+    final canPop = context.router.canPop();
+
     return SliverAppBar(
       automaticallyImplyLeading: false,
       elevation: 0,
@@ -46,17 +52,26 @@ class NestedSliverAppBar extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 12,
                 children: [
-                  AspectRatio(
-                    aspectRatio: 1.0,
-                    child: IconButton.filledTonal(
-                      style: buttonStyle,
-                      onPressed: () => Scaffold.of(parent).openDrawer(),
-                      icon: const Icon(IconsaxPlusLinear.menu),
-                      padding: EdgeInsets.zero,
+                  if (hasDrawer)
+                    AspectRatio(
+                      aspectRatio: 1.0,
+                      child: IconButton.filledTonal(
+                        style: buttonStyle,
+                        onPressed: () => Scaffold.of(parent).openDrawer(),
+                        icon: const Icon(IconsaxPlusLinear.menu),
+                        padding: EdgeInsets.zero,
+                      ),
+                    )
+                  else if (canPop)
+                    FladderCircularIconButton(
+                      icon: LucideIcons.chevronLeft,
+                      tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                      backgroundColor: FladderPalette.glassButtonFill,
+                      borderColor: FladderPalette.borderHairline,
+                      onTap: () => context.router.popBack(),
                     ),
-                  ),
                   const Spacer(),
-                  const SettingsUserIcon()
+                  if (hasDrawer) const SettingsUserIcon(),
                 ],
               ),
             ),

@@ -60,28 +60,53 @@ class _HideOnScrollState extends ConsumerState<HideOnScroll> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       scrollController.removeListener(_onScroll);
+      if (oldWidget.controller == null) {
+        scrollController.dispose();
+      }
       scrollController = widget.controller ?? ScrollController();
       scrollController.addListener(_onScroll);
+      isVisible = true;
+      _isInitialized = false;
+      _lastOffset = 0.0;
+      _accumulatedDelta = 0.0;
+    } else if (oldWidget.forceHide && !widget.forceHide) {
+      isVisible = true;
+      _isInitialized = false;
+      _accumulatedDelta = 0.0;
     }
   }
 
   void _onScroll() {
-    if (!scrollController.hasClients) return;
+    if (scrollController.positions.length != 1) return;
 
-    if (!_isInitialized) {
-      _lastOffset = scrollController.position.pixels;
-      _isInitialized = true;
+    final position = scrollController.position;
+
+    if (!widget.canHide || position.maxScrollExtent <= position.minScrollExtent) {
+      if (!isVisible) {
+        setState(() => isVisible = true);
+      }
+      _lastOffset = position.pixels;
+      _accumulatedDelta = 0.0;
+      return;
     }
 
-    if (!widget.canHide) {
-      if (!isVisible) {
+    final currentOffset = position.pixels;
+    if (!_isInitialized) {
+      _lastOffset = currentOffset;
+      _isInitialized = true;
+      return;
+    }
+
+    // Never hide on iOS overscroll / pull-to-refresh rebound.
+    if (position.outOfRange) {
+      _lastOffset = currentOffset;
+      _accumulatedDelta = 0.0;
+      if (currentOffset <= position.minScrollExtent && !isVisible) {
         setState(() => isVisible = true);
       }
       return;
     }
 
-    final position = scrollController.position;
-    final currentOffset = position.pixels;
     final delta = currentOffset - _lastOffset;
     _lastOffset = currentOffset;
 

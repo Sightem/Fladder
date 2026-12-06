@@ -37,6 +37,7 @@ import 'package:fladder/util/seerr_helpers.dart';
 import 'package:fladder/util/widget_extensions.dart';
 import 'package:fladder/widgets/shared/item_actions.dart';
 import 'package:fladder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:fladder/widgets/shared/pull_to_refresh.dart';
 import 'package:fladder/widgets/shared/selectable_icon_button.dart';
 
 class MovieDetailScreen extends ConsumerStatefulWidget {
@@ -55,10 +56,23 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone) {
+      if (AppleHig.isPhoneLayout(context)) {
         ref.read(providerInstance.notifier).fetchDetails(widget.item);
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant MovieDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.id != widget.item.id) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (AppleHig.isPhoneLayout(context)) {
+          ref.read(providerInstance.notifier).fetchDetails(widget.item);
+        }
+      });
+    }
   }
 
   @override
@@ -67,7 +81,7 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
     final seerrCreds = ref.watch(userProvider.select((u) => u?.seerrCredentials));
     final seerrConfigured = SeerrHelpers.isConfigured(seerrCreds);
     final isOffline = ref.watch(offlineStateProvider);
-    final seerrUser = seerrConfigured ? ref.watch(seerrUserProvider) : null;
+    final seerrUser = (seerrConfigured && !isOffline) ? ref.watch(seerrUserProvider) : null;
     final canReportIssue = seerrConfigured &&
         !isOffline &&
         details != null &&
@@ -97,17 +111,33 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
     final wrapAlignment =
         AdaptiveLayout.viewSizeOf(context) != ViewSize.phone ? WrapAlignment.start : WrapAlignment.center;
 
-    if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone) {
-      if (details == null) {
-        return const Scaffold(
-          backgroundColor: FladderPalette.canvas,
-          body: Center(child: FladderAdaptiveSpinner(radius: 14)),
-        );
-      }
-      return MobileMovieDetailView(
-        details: details,
+    if (AppleHig.isPhoneLayout(context)) {
+      return PullToRefresh(
+        refreshOnStart: false,
+        contextRefresh: true,
+        serverUpdateItemId: widget.item.id,
         onRefresh: () async => await ref.read(providerInstance.notifier).fetchDetails(widget.item),
-        extraActions: extraActions,
+        child: (_) => details == null
+            ? FladderDarkScope(
+                child: Scaffold(
+                  backgroundColor: FladderPalette.canvas,
+                  appBar: AppBar(
+                    backgroundColor: Colors.transparent,
+                    elevation: 0,
+                    leading: BackButton(
+                      color: FladderPalette.textPrimary,
+                      onPressed: () => context.router.popBack(),
+                    ),
+                  ),
+                  body: const Center(child: FladderAdaptiveSpinner(radius: 14)),
+                ),
+              )
+            : MobileMovieDetailView(
+                key: ValueKey(details.id),
+                details: details,
+                onRefresh: () async => await ref.read(providerInstance.notifier).fetchDetails(widget.item),
+                extraActions: extraActions,
+              ),
       );
     }
 

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/library_filters_model.dart';
@@ -11,12 +12,14 @@ import 'package:fladder/models/items/audio_model.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/settings/home_settings_model.dart';
 import 'package:fladder/providers/connectivity_provider.dart';
+import 'package:fladder/providers/dashboard_mode_provider.dart';
 import 'package:fladder/providers/library_filters_provider.dart';
 import 'package:fladder/providers/music_dashboard_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/providers/views_provider.dart';
+import 'package:fladder/providers/window_title_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
 import 'package:fladder/screens/dashboard/music_playlist_row.dart';
 import 'package:fladder/screens/home_screen.dart';
@@ -25,6 +28,7 @@ import 'package:fladder/screens/shared/media/poster_row.dart';
 import 'package:fladder/screens/shared/media/track_list.dart';
 import 'package:fladder/screens/shared/nested_scaffold.dart';
 import 'package:fladder/screens/shared/nested_sliver_appbar.dart';
+import 'package:fladder/theme/fladder_design_tokens.dart';
 import 'package:fladder/theme.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/focus_provider.dart';
@@ -139,7 +143,39 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               const DefaultSliverTopBadding(),
-              if (viewSize == ViewSize.phone)
+              if (AppleHig.isPhoneLayout(context))
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      20 + MediaQuery.paddingOf(context).left,
+                      MediaQuery.paddingOf(context).top + 10,
+                      20 + MediaQuery.paddingOf(context).right,
+                      12,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            context.localized.musicDashboard,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        FladderPillChip(
+                          label: context.localized.dashboard,
+                          leadingIcon: IconsaxPlusLinear.home_1,
+                          onTap: () {
+                            ref.read(musicDashboardModeProvider.notifier).state = false;
+                            ref.read(windowTitleProvider.notifier).refreshTitle();
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else if (viewSize == ViewSize.phone)
                 NestedSliverAppBar(
                   route: LibrarySearchRoute(),
                   parent: context,

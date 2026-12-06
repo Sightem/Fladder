@@ -49,20 +49,31 @@ class NavigationScaffold extends ConsumerStatefulWidget {
 
 class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
   final GlobalKey<ScaffoldState> _key = GlobalKey();
+  StackRouter? _attachedRouter;
 
   int get currentIndex =>
       widget.destinations.indexWhere((element) => element.route?.routeName == widget.currentRouteName);
   String get currentLocation => widget.currentRouteName ?? "Nothing";
 
+  void _handleRouterChange() {
+    _key.currentState?.closeDrawer();
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((value) {
+      if (!mounted) return;
       ref.read(viewsProvider.notifier).fetchViews();
-      context.router.addListener(() {
-        _key.currentState?.closeDrawer();
-      });
+      _attachedRouter = context.router;
+      _attachedRouter?.addListener(_handleRouterChange);
     });
+  }
+
+  @override
+  void dispose() {
+    _attachedRouter?.removeListener(_handleRouterChange);
+    super.dispose();
   }
 
   @override
@@ -100,7 +111,9 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
     final isLibrarySubRoute = widget.currentRouteName == LibrarySearchRoute.name &&
         topRouteArgs is LibrarySearchRouteArgs &&
         (topRouteArgs.parentId != null ||
-            topRouteArgs.favourites == true ||
+            topRouteArgs.favourites != null ||
+            (topRouteArgs.types?.isNotEmpty ?? false) ||
+            (topRouteArgs.itemFilters?.isNotEmpty ?? false) ||
             (topRouteArgs.genres?.isNotEmpty ?? false) ||
             (topRouteArgs.studios?.isNotEmpty ?? false) ||
             (topRouteArgs.tags?.isNotEmpty ?? false) ||
@@ -110,8 +123,17 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
     final calculatedBottomViewPadding =
         showPlayerBar ? floatingPlayerHeight(context) + bottomViewPadding : bottomViewPadding;
 
-    final currentTab =
-        HomeTabs.values.elementAtOrNull(currentIndex.clamp(0, HomeTabs.values.length - 1)) ?? HomeTabs.dashboard;
+    final currentTab = switch (widget.currentRouteName) {
+      DashboardRoute.name => HomeTabs.dashboard,
+      SeerrRoute.name => HomeTabs.seerr,
+      LibraryRoute.name => HomeTabs.library,
+      LibrarySearchRoute.name => HomeTabs.search,
+      FavouritesRoute.name => HomeTabs.favorites,
+      SyncedRoute.name => HomeTabs.sync,
+      _ => HomeTabs.dashboard,
+    };
+
+    final isPhoneLayout = AppleHig.isPhoneLayout(context);
 
     final fullScreenChildRoute = fullScreenRoutes.contains(context.router.current.name);
 
@@ -139,7 +161,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
         resizeToAvoidBottomInset: false,
         extendBody: true,
         floatingActionButton: !showAudioFullScreen &&
-                AdaptiveLayout.viewSizeOf(scaffoldContext) != ViewSize.phone &&
+                !isPhoneLayout &&
                 AdaptiveLayout.layoutModeOf(scaffoldContext) == LayoutMode.single &&
                 isHomeScreen
             ? widget.destinations.elementAtOrNull(currentIndex)?.floatingActionButton?.normal
@@ -148,8 +170,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
         bottomNavigationBar: AdaptiveLayout.viewSizeOf(scaffoldContext) == ViewSize.television
             ? SizedBox(height: calculatedBottomViewPadding)
             : AnimatedVisibility(
-                visible: !showAudioFullScreen &&
-                    (isHomeScreen && AdaptiveLayout.viewSizeOf(scaffoldContext) == ViewSize.phone),
+                visible: !showAudioFullScreen && (isHomeScreen && isPhoneLayout),
                 hiddenHeight: calculatedBottomViewPadding,
                 duration: const Duration(milliseconds: 250),
                 child: HideOnScroll(
@@ -177,7 +198,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
                                   if (selected) {
                                     AppleHig.selectionHaptic();
                                     final controller = AdaptiveLayout.scrollOf(scaffoldContext, currentTab);
-                                    if (controller.hasClients && controller.offset > 0) {
+                                    if (controller.positions.length == 1 && controller.offset > 0) {
                                       controller.animateTo(
                                         0,
                                         duration: const Duration(milliseconds: 300),
@@ -207,15 +228,18 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
                                         child: iconWidget,
                                       ),
                                       const SizedBox(height: 3),
-                                      Text(
-                                        destination.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                                          color: selected ? activeColor : inactiveColor,
-                                          letterSpacing: -0.1,
+                                      MediaQuery.withClampedTextScaling(
+                                        maxScaleFactor: 1.15,
+                                        child: Text(
+                                          destination.label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                                            color: selected ? activeColor : inactiveColor,
+                                            letterSpacing: -0.1,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -254,7 +278,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
               )
             : null,
       );
-      if (drawer == null || AdaptiveLayout.viewSizeOf(scaffoldContext) == ViewSize.phone) return scaffold;
+      if (drawer == null || isPhoneLayout) return scaffold;
       return DrawerPeek(
         drawer: drawer,
         canPeek: () => _key.currentState?.isDrawerOpen == false,

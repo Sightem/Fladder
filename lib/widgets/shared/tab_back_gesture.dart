@@ -32,9 +32,16 @@ class _TabBackGestureState extends State<TabBackGesture>
 
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
+    _commitStart = null;
     final accepts = super.handleStartBackGesture(backEvent);
     if (accepts) _edge = backEvent.swipeEdge;
     return accepts;
+  }
+
+  @override
+  void handleCancelBackGesture() {
+    _commitStart = null;
+    super.handleCancelBackGesture();
   }
 
   @override
@@ -43,9 +50,12 @@ class _TabBackGestureState extends State<TabBackGesture>
     unawaited(
       backProgress.animateTo(1).then((_) {
         if (!mounted) return;
-        widget.onBack();
-        _commitStart = null;
-        backProgress.value = 0;
+        try {
+          widget.onBack();
+        } finally {
+          _commitStart = null;
+          backProgress.value = 0;
+        }
       }),
     );
   }

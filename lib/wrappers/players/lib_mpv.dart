@@ -113,7 +113,7 @@ class LibMPV extends BasePlayer {
   Future<void> init(VideoPlayerSettingsModel settings, {bool lowResourceMode = false}) async {
     _settings = settings;
     _lowResourceMode = lowResourceMode;
-    dispose();
+    await dispose();
 
     mpv.MediaKit.ensureInitialized();
 
@@ -200,9 +200,15 @@ class LibMPV extends BasePlayer {
     _crossfadeGeneration++;
     _cancelPendingLoad();
     _cancelPlayerStreams();
-    _player?.stop();
-    _player?.dispose();
+    final oldPlayer = _player;
     _player = null;
+    _controller = null;
+    try {
+      await oldPlayer?.stop();
+    } catch (_) {}
+    try {
+      await oldPlayer?.dispose();
+    } catch (_) {}
   }
 
   void setState(PlayerState state) {

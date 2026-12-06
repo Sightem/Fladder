@@ -47,13 +47,14 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
 
   Future<void> updateWidget() async {
     Future.microtask(() async {
+      if (!mounted) return;
       if (widget.item != null) {
         setState(() {
           currentWidget = widget.item!.detailScreenWidget;
         });
       } else {
         final response = await ref.read(itemDetailsProvider.notifier).fetchDetails(widget.id);
-        if (context.mounted) {
+        if (mounted && context.mounted) {
           if (response != null) {
             setState(() {
               currentWidget = response.detailScreenWidget;

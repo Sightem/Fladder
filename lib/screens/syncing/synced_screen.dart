@@ -11,6 +11,7 @@ import 'package:fladder/screens/home_screen.dart';
 import 'package:fladder/screens/shared/nested_scaffold.dart';
 import 'package:fladder/screens/shared/nested_sliver_appbar.dart';
 import 'package:fladder/screens/syncing/sync_list_item.dart';
+import 'package:fladder/theme/fladder_design_tokens.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/focus_provider.dart';
 import 'package:fladder/util/localization_helper.dart';
@@ -41,7 +42,7 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           controller: AdaptiveLayout.scrollOf(context, HomeTabs.sync),
           slivers: [
-            if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone)
+            if (AppleHig.isPhoneLayout(context))
               NestedSliverAppBar(
                 parent: context,
                 route: LibrarySearchRoute(),
@@ -95,19 +96,26 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
               ),
             ] else ...[
               SliverFillRemaining(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      context.localized.noItemsSynced,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(width: 16),
-                    const Icon(
-                      IconsaxPlusLinear.cloud_cross,
-                    )
-                  ],
+                hasScrollBody: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          context.localized.noItemsSynced,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      const Icon(
+                        IconsaxPlusLinear.cloud_cross,
+                      )
+                    ],
+                  ),
                 ),
               )
             ],

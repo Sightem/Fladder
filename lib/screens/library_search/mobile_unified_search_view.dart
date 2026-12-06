@@ -17,9 +17,11 @@ import 'package:fladder/providers/seerr_dashboard_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/providers/views_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
+import 'package:fladder/screens/home_screen.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_request_popup.dart';
 import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/theme/fladder_design_tokens.dart';
+import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/fladder_image.dart';
 import 'package:fladder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:fladder/util/item_base_model/play_item_helpers.dart';
@@ -55,8 +57,24 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialQuery ?? '');
-    if (_controller.text.trim().isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _runSearch(_controller.text.trim()));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_controller.text.trim().isNotEmpty) {
+        _runSearch(_controller.text.trim());
+      } else if (SeerrHelpers.isConfigured(ref.read(userProvider)?.seerrCredentials) &&
+          ref.read(seerrDashboardProvider).trending.isEmpty) {
+        ref.read(seerrDashboardProvider.notifier).fetchDashboard();
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant MobileUnifiedSearchView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialQuery != widget.initialQuery && widget.initialQuery != null) {
+      final nextQuery = widget.initialQuery!.trim();
+      _controller.text = nextQuery;
+      _onQueryChanged(nextQuery);
     }
   }
 
@@ -72,6 +90,7 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
     _debounce?.cancel();
     final trimmed = value.trim();
     if (trimmed.isEmpty) {
+      ++_searchGeneration;
       setState(() {
         _loading = false;
         _libraryResults = const [];
@@ -85,7 +104,24 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
     });
   }
 
+  void _onSubmitted(String value) {
+    _debounce?.cancel();
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      ++_searchGeneration;
+      setState(() {
+        _loading = false;
+        _libraryResults = const [];
+        _seerrResults = const [];
+      });
+      return;
+    }
+    setState(() => _loading = true);
+    _runSearch(trimmed);
+  }
+
   Future<void> _runSearch(String query) async {
+    if (!mounted) return;
     final generation = ++_searchGeneration;
     final seerrConfigured = SeerrHelpers.isConfigured(ref.read(userProvider)?.seerrCredentials);
 
@@ -167,43 +203,58 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
     final seerrDashboard = seerrConfigured ? ref.watch(seerrDashboardProvider) : null;
     final views = ref.watch(viewsProvider).dashboardViews;
 
-    final topInset = MediaQuery.paddingOf(context).top;
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final topInset = mediaPadding.top;
+    final bottomInset = mediaPadding.bottom;
+    final hLeft = 16 + mediaPadding.left;
+    final hRight = 16 + mediaPadding.right;
     final query = _controller.text.trim();
 
-    final libraryTmdbIds = <int>{};
+    SeerrMediaType? mediaTypeForItem(ItemBaseModel item) {
+      if (item is MovieModel) return SeerrMediaType.movie;
+      if (item is SeriesModel) return SeerrMediaType.tvshow;
+      return null;
+    }
+
+    final libraryTmdbKeys = <(SeerrMediaType, int)>{};
     final libraryItemIds = <String>{};
-    final seerrByTmdb = <int, SeerrDashboardPosterModel>{};
+    final seerrByKey = <(SeerrMediaType, int), SeerrDashboardPosterModel>{};
     for (final s in _seerrResults) {
-      seerrByTmdb[s.tmdbId] = s;
+      seerrByKey[(s.type, s.tmdbId)] = s;
     }
     for (final item in _libraryResults) {
       libraryItemIds.add(item.id);
-      if (item.tmdbId != null) libraryTmdbIds.add(item.tmdbId!);
+      final mediaType = mediaTypeForItem(item);
+      if (mediaType != null && item.tmdbId != null) {
+        libraryTmdbKeys.add((mediaType, item.tmdbId!));
+      }
     }
 
     final deduplicatedSeerr = _seerrResults.where((poster) {
-      final inLibByTmdb = libraryTmdbIds.contains(poster.tmdbId);
+      final inLibByTmdb = libraryTmdbKeys.contains((poster.type, poster.tmdbId));
       final inLibById = poster.jellyfinItemId != null && libraryItemIds.contains(poster.jellyfinItemId);
       return !(inLibByTmdb || inLibById);
     }).toList();
 
-    final showLibrary = _scope == _SearchScope.all || _scope == _SearchScope.library;
-    final showSeerr = seerrConfigured && (_scope == _SearchScope.all || _scope == _SearchScope.seerr);
+    final effectiveScope = (!seerrConfigured && _scope == _SearchScope.seerr) ? _SearchScope.all : _scope;
+    final showLibrary = effectiveScope == _SearchScope.all || effectiveScope == _SearchScope.library;
+    final showSeerr = seerrConfigured && (effectiveScope == _SearchScope.all || effectiveScope == _SearchScope.seerr);
 
     final trendingSeerr = seerrDashboard?.trending ?? const <SeerrDashboardPosterModel>[];
     final recentLibrary = views.expand((v) => v.recentlyAdded).take(12).toList();
 
-    return Container(
+    return FladderDarkScope(
+      child: Container(
       color: FladderPalette.canvas,
       child: CustomScrollView(
+        controller: AdaptiveLayout.scrollOf(context, HomeTabs.search),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         physics: AppleHig.scrollPhysics(context),
         slivers: [
           SliverToBoxAdapter(child: SizedBox(height: topInset + 10)),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              padding: EdgeInsets.fromLTRB(hLeft, 4, hRight, 12),
               child: Container(
                 height: 44,
                 decoration: BoxDecoration(
@@ -221,7 +272,7 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
                         controller: _controller,
                         focusNode: _focusNode,
                         onChanged: _onQueryChanged,
-                        onSubmitted: (val) => _runSearch(val.trim()),
+                        onSubmitted: _onSubmitted,
                         textInputAction: TextInputAction.search,
                         cursorColor: FladderPalette.accent,
                         style: const TextStyle(
@@ -268,32 +319,31 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
             ),
           ),
           SliverToBoxAdapter(
-            child: SizedBox(
-              height: 36,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 2),
+              child: Row(
                 children: [
                   FladderPillChip(
                     label: 'All',
-                    selected: _scope == _SearchScope.all,
+                    selected: effectiveScope == _SearchScope.all,
                     onTap: () => setState(() => _scope = _SearchScope.all),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   ),
                   const SizedBox(width: 8),
                   FladderPillChip(
                     label: query.isNotEmpty ? 'In Library (${_libraryResults.length})' : 'In Library',
-                    selected: _scope == _SearchScope.library,
+                    selected: effectiveScope == _SearchScope.library,
                     onTap: () => setState(() => _scope = _SearchScope.library),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   ),
                   if (seerrConfigured) ...[
                     const SizedBox(width: 8),
                     FladderPillChip(
                       label: query.isNotEmpty ? 'Request via Seerr (${deduplicatedSeerr.length})' : 'Request via Seerr',
-                      selected: _scope == _SearchScope.seerr,
+                      selected: effectiveScope == _SearchScope.seerr,
                       onTap: () => setState(() => _scope = _SearchScope.seerr),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                     ),
                   ],
                 ],
@@ -305,7 +355,7 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
             if (showLibrary && recentLibrary.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 12),
                   child: Text('Top Picks in Your Library', style: AppleHig.sectionHeaderStyle(context)),
                 ),
               ),
@@ -315,6 +365,7 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
                 itemBuilder: (context, index) => _LibrarySearchRow(
                   item: recentLibrary[index],
                   matchedSeerr: null,
+                  onSeerrMutated: null,
                 ),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 22)),
@@ -322,7 +373,7 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
             if (showSeerr && trendingSeerr.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 12),
                   child: Text('Trending to Request on Seerr', style: AppleHig.sectionHeaderStyle(context)),
                 ),
               ),
@@ -332,7 +383,11 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
                 itemBuilder: (context, index) => _SeerrSearchRow(
                   poster: trendingSeerr[index],
                   downloadPercent: _downloadPercent(trendingSeerr[index]),
-                  onMutated: () {},
+                  onMutated: () {
+                    if (mounted) {
+                      ref.read(seerrDashboardProvider.notifier).fetchDashboard();
+                    }
+                  },
                 ),
               ),
             ],
@@ -340,7 +395,7 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
             if (showLibrary && _libraryResults.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 12),
                   child: Text('In Your Library', style: AppleHig.sectionHeaderStyle(context)),
                 ),
               ),
@@ -349,22 +404,28 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
                 separatorBuilder: (_, _) => const SizedBox(height: 12),
                 itemBuilder: (context, index) {
                   final item = _libraryResults[index];
-                  final matched = item.tmdbId != null ? seerrByTmdb[item.tmdbId!] : null;
-                  return _LibrarySearchRow(item: item, matchedSeerr: matched);
+                  final mediaType = mediaTypeForItem(item);
+                  final matched =
+                      (mediaType != null && item.tmdbId != null) ? seerrByKey[(mediaType, item.tmdbId!)] : null;
+                  return _LibrarySearchRow(
+                    item: item,
+                    matchedSeerr: matched,
+                    onSeerrMutated: () => _runSearch(query),
+                  );
                 },
               ),
               if (showSeerr && deduplicatedSeerr.isNotEmpty)
-                const SliverToBoxAdapter(
+                SliverToBoxAdapter(
                   child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-                    child: Divider(height: 1, color: FladderPalette.borderHairline),
+                    padding: EdgeInsets.fromLTRB(hLeft, 18, hRight, 18),
+                    child: const Divider(height: 1, color: FladderPalette.borderHairline),
                   ),
                 ),
             ],
             if (showSeerr && deduplicatedSeerr.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 12),
                   child: Text('Discover & Request on Seerr', style: AppleHig.sectionHeaderStyle(context)),
                 ),
               ),
@@ -410,6 +471,7 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
           SliverToBoxAdapter(child: SizedBox(height: bottomInset + 108)),
         ],
       ),
+    ),
     );
   }
 }
@@ -417,10 +479,12 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
 class _LibrarySearchRow extends ConsumerWidget {
   final ItemBaseModel item;
   final SeerrDashboardPosterModel? matchedSeerr;
+  final VoidCallback? onSeerrMutated;
 
   const _LibrarySearchRow({
     required this.item,
     required this.matchedSeerr,
+    this.onSeerrMutated,
   });
 
   String _metaLine() {
@@ -442,10 +506,12 @@ class _LibrarySearchRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ImageData? thumb = item.images?.backDrop?.firstOrNull ?? item.bannerImage ?? item.getPosters?.primary;
-    final bool isPartialOnSeerr = matchedSeerr?.mediaStatus == SeerrMediaStatus.partiallyAvailable;
+    final bool isPartialOnSeerr =
+        item is SeriesModel && matchedSeerr?.mediaStatus == SeerrMediaStatus.partiallyAvailable;
+    final mediaPadding = MediaQuery.paddingOf(context);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.fromLTRB(16 + mediaPadding.left, 0, 16 + mediaPadding.right, 0),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -490,21 +556,30 @@ class _LibrarySearchRow extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                       style: AppleHig.metaStyle(size: 12.5),
                     ),
-                    if (isPartialOnSeerr) ...[
+                    if (isPartialOnSeerr && matchedSeerr != null) ...[
                       const SizedBox(height: 5),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: FladderPalette.surface3,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: FladderPalette.borderHairline),
-                        ),
-                        child: const Text(
-                          'More seasons on Seerr',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFFE4E4E7),
+                      GestureDetector(
+                        onTap: () async {
+                          AppleHig.lightHaptic();
+                          await openSeerrRequestPopup(context, matchedSeerr!);
+                          if (context.mounted) {
+                            onSeerrMutated?.call();
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: FladderPalette.surface3,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: FladderPalette.borderSubtle),
+                          ),
+                          child: const Text(
+                            '+ More seasons on Seerr',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFFE4E4E7),
+                            ),
                           ),
                         ),
                       ),
@@ -513,15 +588,18 @@ class _LibrarySearchRow extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              FladderCircularIconButton(
-                icon: LucideIcons.play,
-                tooltip: 'Play ${item.name}',
-                visualSize: 34,
-                iconSize: 14,
-                backgroundColor: Colors.transparent,
-                borderColor: FladderPalette.borderStrong,
-                onTap: () => item.play(context, ref),
-              ),
+              if (item.playAble)
+                FladderCircularIconButton(
+                  icon: LucideIcons.play,
+                  tooltip: 'Play ${item.name}',
+                  visualSize: 34,
+                  iconSize: 14,
+                  backgroundColor: Colors.transparent,
+                  borderColor: FladderPalette.borderStrong,
+                  onTap: () => item.play(context, ref),
+                )
+              else
+                const Icon(LucideIcons.chevronRight, size: 18, color: FladderPalette.textMuted),
             ],
           ),
         ),
@@ -604,6 +682,18 @@ class _SeerrSearchRow extends ConsumerWidget {
         bright: true,
         onTap: () => _openDetails(context),
       );
+    } else if (poster.mediaStatus == SeerrMediaStatus.available) {
+      trailing = _ActionStatusPill(
+        label: 'Available',
+        bright: false,
+        onTap: () => _openDetails(context),
+      );
+    } else if (poster.mediaStatus == SeerrMediaStatus.blacklisted) {
+      trailing = _ActionStatusPill(
+        label: 'Blacklisted',
+        bright: false,
+        onTap: () => _openDetails(context),
+      );
     } else if (poster.mediaStatus == SeerrMediaStatus.pending || poster.mediaStatus == SeerrMediaStatus.processing) {
       trailing = _ActionStatusPill(
         label: poster.mediaStatus == SeerrMediaStatus.pending ? 'Pending' : 'Processing',
@@ -617,13 +707,16 @@ class _SeerrSearchRow extends ConsumerWidget {
         onTap: () async {
           AppleHig.lightHaptic();
           await openSeerrRequestPopup(context, poster);
-          onMutated();
+          if (context.mounted) {
+            onMutated();
+          }
         },
       );
     }
 
+    final mediaPadding = MediaQuery.paddingOf(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.fromLTRB(16 + mediaPadding.left, 0, 16 + mediaPadding.right, 0),
       child: Material(
         color: Colors.transparent,
         child: InkWell(

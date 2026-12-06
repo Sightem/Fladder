@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:fladder/models/api_result.dart';
 import 'package:fladder/theme.dart';
+import 'package:fladder/theme/fladder_design_tokens.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/localization_helper.dart';
 
@@ -257,10 +258,11 @@ class _NotificationOverlayWidgetState extends State<_NotificationOverlayWidget> 
   @override
   Widget build(BuildContext context) {
     final viewSize = AdaptiveLayout.viewSizeOf(context);
+    final isPhone = AppleHig.isPhoneLayout(context);
     final inputDevice = AdaptiveLayout.inputDeviceOf(context);
     final screenSize = MediaQuery.of(context).size;
 
-    final positioning = _getPositioning(viewSize, screenSize);
+    final positioning = _getPositioning(isPhone ? ViewSize.phone : viewSize, screenSize);
 
     _slideAnimation = Tween<Offset>(
       begin: positioning.slideOffset,
@@ -292,6 +294,7 @@ class _NotificationOverlayWidgetState extends State<_NotificationOverlayWidget> 
                   maxWidth: positioning.maxWidth ?? double.infinity,
                 ),
                 child: _NotificationCard(
+                  notificationId: widget.id,
                   message: widget.message,
                   onDismiss: widget.onDismiss,
                   actionLabel: widget.actionLabel,
@@ -392,6 +395,7 @@ class _NotificationPositioning {
 }
 
 class _NotificationCard extends StatelessWidget {
+  final int notificationId;
   final String message;
   final VoidCallback onDismiss;
   final String? actionLabel;
@@ -400,6 +404,7 @@ class _NotificationCard extends StatelessWidget {
   final bool showActionInline;
 
   const _NotificationCard({
+    required this.notificationId,
     required this.message,
     required this.onDismiss,
     this.actionLabel,
@@ -412,34 +417,35 @@ class _NotificationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasAction = actionLabel != null && onActionPressed != null;
     final showAction = hasAction && showActionInline;
-    final viewSize = AdaptiveLayout.viewSizeOf(context);
-    final isPhone = viewSize == ViewSize.phone;
+    final isPhone = AppleHig.isPhoneLayout(context);
 
     final dismissDirection = isPhone ? DismissDirection.vertical : DismissDirection.horizontal;
 
     final radius = FladderTheme.defaultShape.borderRadius;
 
-    final backgroundColor = Theme.of(context).colorScheme.primary;
-    final foregroundColor = Theme.of(context).colorScheme.onPrimary;
+    final colorScheme = Theme.of(context).colorScheme;
+    final backgroundColor = colorScheme.surfaceContainerHigh;
+    final foregroundColor = colorScheme.onSurface;
 
     return Dismissible(
-      key: ValueKey(message),
+      key: ValueKey(notificationId),
       direction: dismissDirection,
       onDismissed: (_) => onDismiss(),
       child: Container(
         decoration: BoxDecoration(
           color: backgroundColor,
           borderRadius: radius,
+          border: Border.all(color: colorScheme.outlineVariant, width: 1),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withAlpha(75),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
+              color: Colors.black.withAlpha(110),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
             ),
           ],
         ),
         child: Padding(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
           child: Row(
             mainAxisSize: isPhone ? MainAxisSize.max : MainAxisSize.min,
             spacing: 12,
@@ -466,6 +472,10 @@ class _NotificationCard extends StatelessWidget {
                 ),
               if (showAction)
                 FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colorScheme.primary,
+                    foregroundColor: colorScheme.onPrimary,
+                  ),
                   onPressed: () {
                     onActionPressed!();
                     onDismiss();

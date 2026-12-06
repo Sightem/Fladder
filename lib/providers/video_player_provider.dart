@@ -158,6 +158,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   }
 
   Future<bool> loadPlaybackItem(PlaybackModel model, Duration startPosition) async {
+    await state.waitForPendingStop();
     ref.read(playBackModel)?.dispose();
     await state.stop(keepMediaSession: true);
     ref.read(playbackRateProvider.notifier).state = 1.0;
@@ -193,47 +194,60 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     PlaybackModel? newPlaybackModel = model;
 
     if (media != null) {
-      ref.read(playBackModel.notifier).update((state) => newPlaybackModel);
-      await state.loadVideo(model, effectiveStartPosition, true);
-      await state.setVolume(ref.read(videoPlayerSettingsProvider).volume);
+      try {
+        ref.read(playBackModel.notifier).update((state) => newPlaybackModel);
+        await state.loadVideo(model, effectiveStartPosition, true);
+        await state.setVolume(ref.read(videoPlayerSettingsProvider).volume);
 
-      final seriesPref = ref.read(seriesTrackMemoryProvider.notifier).preferenceFor(model.item);
-      final canSwitchTracksInline = newPlaybackModel is! TranscodePlaybackModel;
-      final preferredAudio = canSwitchTracksInline ? seriesPref?.matchAudio(model.audioStreams ?? const []) : null;
-      final preferredSub = canSwitchTracksInline ? seriesPref?.matchSubtitle(model.subStreams ?? const []) : null;
+        final seriesPref = ref.read(seriesTrackMemoryProvider.notifier).preferenceFor(model.item);
+        final canSwitchTracksInline = newPlaybackModel is! TranscodePlaybackModel;
+        final preferredAudio = canSwitchTracksInline ? seriesPref?.matchAudio(model.audioStreams ?? const []) : null;
+        final preferredSub = canSwitchTracksInline ? seriesPref?.matchSubtitle(model.subStreams ?? const []) : null;
 
-      if (preferredAudio != null) {
-        final updated = await newPlaybackModel.setAudio(preferredAudio, state);
-        if (updated != null) {
-          newPlaybackModel = updated;
-          ref.read(playBackModel.notifier).update((_) => newPlaybackModel);
+        if (preferredAudio != null) {
+          final updated = await newPlaybackModel.setAudio(preferredAudio, state);
+          if (updated != null) {
+            newPlaybackModel = updated;
+            ref.read(playBackModel.notifier).update((_) => newPlaybackModel);
+          }
+        } else {
+          await state.setAudioTrack(null, model);
         }
-      } else {
-        await state.setAudioTrack(null, model);
-      }
 
-      if (preferredSub != null) {
-        final updated = await newPlaybackModel.setSubtitle(preferredSub, state);
-        if (updated != null) {
-          newPlaybackModel = updated;
-          ref.read(playBackModel.notifier).update((_) => newPlaybackModel);
+        if (preferredSub != null) {
+          final updated = await newPlaybackModel.setSubtitle(preferredSub, state);
+          if (updated != null) {
+            newPlaybackModel = updated;
+            ref.read(playBackModel.notifier).update((_) => newPlaybackModel);
+          }
+        } else {
+          await state.setSubtitleTrack(null, model);
         }
-      } else {
-        await state.setSubtitleTrack(null, model);
+
+        ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(
+              state: useMinimizedPlayer ? VideoPlayerState.minimized : VideoPlayerState.fullScreen,
+              buffering: true,
+              errorPlaying: false,
+              skippedSegments: {},
+            ));
+
+        await state.play();
+        return true;
+      } catch (_) {
+        mediaState.update((state) => state.copyWith(
+              state: VideoPlayerState.disposed,
+              buffering: false,
+              errorPlaying: true,
+            ));
+        return false;
       }
-
-      ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(
-            state: useMinimizedPlayer ? VideoPlayerState.minimized : VideoPlayerState.fullScreen,
-            buffering: true,
-            errorPlaying: false,
-            skippedSegments: {},
-          ));
-
-      await state.play();
-      return true;
     }
 
-    mediaState.update((state) => state.copyWith(errorPlaying: true));
+    mediaState.update((state) => state.copyWith(
+          state: VideoPlayerState.disposed,
+          buffering: false,
+          errorPlaying: true,
+        ));
     return false;
   }
 

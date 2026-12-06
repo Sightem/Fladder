@@ -17,7 +17,6 @@ import 'package:fladder/screens/shared/global_hotkeys.dart';
 import 'package:fladder/screens/shared/user_icon.dart';
 import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/theme/fladder_design_tokens.dart';
-import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/string_extensions.dart';
 import 'package:fladder/widgets/keyboard/slide_in_keyboard.dart';
@@ -29,6 +28,7 @@ import 'package:fladder/widgets/shared/modal_bottom_sheet.dart';
 enum HomeTabs {
   dashboard,
   library,
+  search,
   favorites,
   seerr,
   sync;
@@ -38,6 +38,7 @@ enum HomeTabs {
   IconData get icon => switch (this) {
         HomeTabs.dashboard => IconsaxPlusLinear.home_1,
         HomeTabs.library => IconsaxPlusLinear.book,
+        HomeTabs.search => IconsaxPlusLinear.search_normal_1,
         HomeTabs.favorites => IconsaxPlusLinear.heart,
         HomeTabs.seerr => IconsaxPlusLinear.discover_1,
         HomeTabs.sync => IconsaxPlusLinear.cloud,
@@ -46,6 +47,7 @@ enum HomeTabs {
   IconData get selectedIcon => switch (this) {
         HomeTabs.dashboard => IconsaxPlusBold.home_1,
         HomeTabs.library => IconsaxPlusBold.book,
+        HomeTabs.search => IconsaxPlusBold.search_normal_1,
         HomeTabs.favorites => IconsaxPlusBold.heart,
         HomeTabs.seerr => IconsaxPlusBold.discover,
         HomeTabs.sync => IconsaxPlusBold.cloud,
@@ -55,19 +57,22 @@ enum HomeTabs {
     final route = switch (this) {
       HomeTabs.dashboard => const DashboardRoute(),
       HomeTabs.library => const LibraryRoute(),
+      HomeTabs.search => LibrarySearchRoute(),
       HomeTabs.favorites => const FavouritesRoute(),
       HomeTabs.seerr => const SeerrRoute(),
       HomeTabs.sync => const SyncedRoute(),
     };
-    context.router
-        .innerRouterOf<StackRouter>(HomeRoute.name)
-        ?.popUntil((page) => page.settings.name == DashboardRoute.name || page.settings.name == route.routeName);
+    context.router.innerRouterOf<StackRouter>(HomeRoute.name)?.popUntil(
+          (page) =>
+              page.isFirst || page.settings.name == DashboardRoute.name || page.settings.name == route.routeName,
+        );
     return context.router.navigate(route);
   }
 
   String label(BuildContext context) => switch (this) {
         HomeTabs.dashboard => context.localized.dashboard,
         HomeTabs.library => context.localized.library(0),
+        HomeTabs.search => context.localized.search,
         HomeTabs.favorites => context.localized.favorites,
         HomeTabs.seerr => 'Seerr',
         HomeTabs.sync => context.localized.sync,
@@ -75,8 +80,15 @@ enum HomeTabs {
 }
 
 @RoutePage()
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  final HeroController _heroController = HeroController();
 
   Future<void> _showDashboardSwitcher(BuildContext context, WidgetRef ref) async {
     void switchDashboard(PageRouteInfo route) {
@@ -120,20 +132,23 @@ class HomeScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final canDownload = ref.watch(showSyncButtonProviderProvider);
     final isMusicDashboardMode = ref.watch(musicDashboardModeProvider);
     final currentUser = ref.watch(userProvider);
     final seerrAuthenticated = ref.watch(
       userProvider.select((user) => user?.seerrCredentials?.isConfigured ?? false),
     );
-    final isPhone = AdaptiveLayout.viewSizeOf(context) == ViewSize.phone;
+    final isPhone = AppleHig.isPhoneLayout(context);
 
     void navigateTab(PageRouteInfo route) {
       AppleHig.selectionHaptic();
-      context.router
-          .innerRouterOf<StackRouter>(HomeRoute.name)
-          ?.popUntil((page) => page.settings.name == DashboardRoute.name || page.settings.name == route.routeName);
+      context.router.innerRouterOf<StackRouter>(HomeRoute.name)?.popUntil(
+            (page) =>
+                page.isFirst ||
+                page.settings.name == DashboardRoute.name ||
+                (route.routeName != LibrarySearchRoute.name && page.settings.name == route.routeName),
+          );
       context.router.navigate(route);
     }
 
@@ -274,6 +289,8 @@ class HomeScreen extends ConsumerWidget {
                       action: () => e.navigate(context),
                     );
                   }
+                case HomeTabs.search:
+                  return null;
                 case HomeTabs.library:
                   if (!isMusicDashboardMode) {
                     return DestinationModel(
@@ -299,7 +316,7 @@ class HomeScreen extends ConsumerWidget {
       child: GlobalHotkeys(
         enabledHotkeys: GlobalHotKeys.values.toSet(),
         child: HeroControllerScope(
-          controller: HeroController(),
+          controller: _heroController,
           child: AutoRouter(
             builder: (context, child) {
               return CustomKeyboardWrapper(

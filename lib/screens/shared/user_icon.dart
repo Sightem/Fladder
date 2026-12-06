@@ -15,10 +15,12 @@ class UserIcon extends ConsumerWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final double cornerRadius;
+  final bool enableHero;
   const UserIcon({
     this.size = const Size(50, 50),
     this.labelStyle,
     this.cornerRadius = 16,
+    this.enableHero = false,
     this.onTap,
     this.onLongPress,
     required this.user,
@@ -42,38 +44,42 @@ class UserIcon extends ConsumerWidget {
       );
     }
 
-    return Hero(
-      tag: Key(user?.id ?? "empty-user-avatar"),
-      child: AspectRatio(
-        aspectRatio: 1,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(cornerRadius),
-          ),
-          clipBehavior: Clip.hardEdge,
-          child: SizedBox.fromSize(
-            size: size,
-            child: Stack(
-              alignment: Alignment.center,
-              fit: StackFit.expand,
-              children: [
-                CachedNetworkImage(
-                  imageUrl: user?.avatar ?? "",
-                  cacheManager: CustomCacheManager.instance,
-                  progressIndicatorBuilder: (context, url, progress) => placeHolder(),
-                  errorWidget: (context, url, error) => placeHolder(),
-                  memCacheHeight: 128,
-                  fit: BoxFit.cover,
-                ),
-                FlatButton(
-                  onTap: onTap,
-                  onLongPress: onLongPress,
-                )
-              ],
-            ),
+    final avatar = AspectRatio(
+      aspectRatio: 1,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(cornerRadius),
+        ),
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox.fromSize(
+          size: size,
+          child: Stack(
+            alignment: Alignment.center,
+            fit: StackFit.expand,
+            children: [
+              CachedNetworkImage(
+                imageUrl: user?.avatar ?? "",
+                cacheManager: CustomCacheManager.instance,
+                progressIndicatorBuilder: (context, url, progress) => placeHolder(),
+                errorWidget: (context, url, error) => placeHolder(),
+                memCacheHeight: 128,
+                fit: BoxFit.cover,
+              ),
+              FlatButton(
+                onTap: onTap,
+                onLongPress: onLongPress,
+              )
+            ],
           ),
         ),
       ),
+    );
+
+    if (!enableHero) return avatar;
+
+    return Hero(
+      tag: Key(user?.id ?? "empty-user-avatar"),
+      child: avatar,
     );
   }
 }

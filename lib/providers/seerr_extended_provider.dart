@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/models/seerr/seerr_extended_models.dart';
+import 'package:fladder/providers/connectivity_provider.dart';
 import 'package:fladder/providers/seerr_user_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/seerr/seerr_extended_api.dart';
@@ -60,8 +61,9 @@ class SeerrDashboardSummaryNotifier extends StateNotifier<SeerrDashboardSummaryS
 
   Future<void> refresh({bool includeWatchlist = true}) async {
     final creds = ref.read(userProvider)?.seerrCredentials;
-    if (!SeerrHelpers.isConfigured(creds)) {
-      if (mounted) state = const SeerrDashboardSummaryState();
+    final isOffline = ref.read(offlineStateProvider);
+    if (!SeerrHelpers.isConfigured(creds) || isOffline) {
+      if (mounted && !SeerrHelpers.isConfigured(creds)) state = const SeerrDashboardSummaryState();
       return;
     }
 

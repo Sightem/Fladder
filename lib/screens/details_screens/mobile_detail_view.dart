@@ -103,7 +103,12 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
   @override
   void didUpdateWidget(covariant MobileSeriesDetailView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _selectedSeason ??= widget.details.nextUp?.season ?? widget.details.seasons?.firstOrNull?.season;
+    if (oldWidget.details.id != widget.details.id) {
+      _activeTab = _SeriesDetailTab.episodes;
+      _selectedSeason = widget.details.nextUp?.season ?? widget.details.seasons?.firstOrNull?.season;
+    } else {
+      _selectedSeason ??= widget.details.nextUp?.season ?? widget.details.seasons?.firstOrNull?.season;
+    }
   }
 
   String _formatRuntime(Duration? d) {
@@ -116,7 +121,9 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
   String _missingSeasonRangeLabel(List<int> missing) {
     if (missing.isEmpty) return '';
     if (missing.length == 1) return '+ Request Season ${missing.first}';
-    return '+ Request Seasons ${missing.first}–${missing.last}';
+    final isContiguous = missing.last - missing.first == missing.length - 1;
+    if (isContiguous) return '+ Request Seasons ${missing.first}–${missing.last}';
+    return '+ Request ${missing.length} Seasons';
   }
 
   String? _seerrAvailabilitySummary(SeriesModel details, SeerrDashboardPosterModel? seerrPoster) {
@@ -157,16 +164,23 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
   @override
   Widget build(BuildContext context) {
     final details = widget.details;
-    final currentEpisode = details.nextUp;
+    final currentEpisode = details.nextUp ?? details.availableEpisodes?.firstOrNull;
     final seerrCreds = ref.watch(userProvider.select((u) => u?.seerrCredentials));
     final seerrConfigured = SeerrHelpers.isConfigured(seerrCreds);
     final isOffline = ref.watch(offlineStateProvider);
-    final canDownload = ref.watch(showSyncButtonProviderProvider) && !kIsWeb;
-    final seerrUser = seerrConfigured ? ref.watch(seerrUserProvider) : null;
+    final canDownload = ref.watch(showSyncButtonProviderProvider) && !kIsWeb && !isOffline;
+    final seerrUser = (seerrConfigured && !isOffline) ? ref.watch(seerrUserProvider) : null;
 
     final seerrKey = details.tmdbId != null ? (tmdbId: details.tmdbId!, mediaType: SeerrMediaType.tvshow) : null;
     final seerrPosterAsync = seerrKey != null ? ref.watch(itemSeerrPosterProvider(seerrKey)) : null;
     final seerrPoster = seerrPosterAsync?.asData?.value;
+    final hasSeerrWatchlist = seerrConfigured && !isOffline && seerrPoster != null;
+    final inSeerrWatchlist = hasSeerrWatchlist &&
+        ref.watch(
+          seerrDashboardSummaryProvider.select(
+            (s) => s.watchlist.any((w) => w.tmdbId == seerrPoster.tmdbId && w.type == seerrPoster.type),
+          ),
+        );
 
     final canReportIssue = seerrConfigured &&
         !isOffline &&
@@ -182,18 +196,28 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
         .where((n) => n > 0)
         .toList()
       ..sort();
-    final missingSeasons = seerrSeasonNumbers.where((n) => !libSeasonNumbers.contains(n)).toList();
+    final seerrStatuses = seerrPoster?.seasonStatuses ?? const <int, SeerrMediaStatus>{};
+    final missingSeasons = seerrSeasonNumbers.where((n) {
+      if (libSeasonNumbers.contains(n)) return false;
+      final status = seerrStatuses[n];
+      return status == null || !status.isKnown || status == SeerrMediaStatus.deleted;
+    }).toList();
 
     final availabilitySummary = _seerrAvailabilitySummary(details, seerrPoster);
-    final seasons = (details.seasons ?? const []).where((s) => s.season > 0).toList()
+    final regularSeasons = (details.seasons ?? const []).where((s) => s.season > 0).toList()
       ..sort((a, b) => a.season.compareTo(b.season));
-    final activeSeason = _selectedSeason ?? seasons.firstOrNull?.season ?? 1;
-    final seasonEpisodes = (details.availableEpisodes ?? const <EpisodeModel>[])
-        .where((e) => e.season == activeSeason)
-        .toList()
-      ..sort((a, b) => a.episode.compareTo(b.episode));
+    final allLibrarySeasons = details.seasons ?? const [];
+    final activeSeason = _selectedSeason ?? regularSeasons.firstOrNull?.season ?? allLibrarySeasons.firstOrNull?.season;
+    final seasonEpisodes = activeSeason == null
+        ? const <EpisodeModel>[]
+        : ((details.availableEpisodes ?? const <EpisodeModel>[])
+            .where((e) => e.season == activeSeason)
+            .toList()
+          ..sort((a, b) => a.episode.compareTo(b.episode)));
 
     final currentEpSynced = currentEpisode != null ? ref.watch(syncedItemProvider(currentEpisode)).value : null;
+    final canDownloadCurrentEpisode =
+        currentEpisode != null && (currentEpSynced != null || (canDownload && currentEpisode.canDownload == true));
 
     final playCtaLabel = currentEpisode != null
         ? (currentEpisode.progress > 0
@@ -209,7 +233,35 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
 
     final ImageData? heroBackdrop =
         details.images?.backDrop?.firstOrNull ?? details.bannerImage ?? details.getPosters?.primary;
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final bottomInset = mediaPadding.bottom;
+    final hLeft = 16 + mediaPadding.left;
+    final hRight = 16 + mediaPadding.right;
+
+    void openMoreSheet() {
+      showBottomSheetPill(
+        context: context,
+        item: details,
+        content: (sheetContext, scrollController) => ListView(
+          controller: scrollController,
+          physics: const NeverScrollableScrollPhysics(),
+          shrinkWrap: true,
+          children: details
+              .generateActions(
+                context,
+                ref,
+                exclude: {ItemActions.openParent, ItemActions.details},
+                otherActions: widget.extraActions(context),
+                onDeleteSuccesFully: (_) {
+                  if (context.mounted) {
+                    context.router.popBack();
+                  }
+                },
+              )
+              .listTileItems(sheetContext, useIcons: true),
+        ),
+      );
+    }
 
     Future<void> openSeasonsSheet() async {
       final picked = await showSeasonsSeerrSheet(
@@ -228,7 +280,10 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
       }
     }
 
-    return Scaffold(
+    final totalSeasonDisplayCount = seerrSeasonNumbers.isNotEmpty ? seerrSeasonNumbers.length : regularSeasons.length;
+
+    return FladderDarkScope(
+      child: Scaffold(
       backgroundColor: FladderPalette.canvas,
       body: CustomScrollView(
         physics: AppleHig.scrollPhysics(context),
@@ -241,31 +296,15 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
                   : () async {
                       AppleHig.lightHaptic();
                       await currentEpisode.play(context, ref);
+                      if (!mounted) return;
                       await widget.onRefresh();
                     },
-              onMore: () {
-                showBottomSheetPill(
-                  context: context,
-                  item: details,
-                  content: (sheetContext, scrollController) => ListView(
-                    controller: scrollController,
-                    shrinkWrap: true,
-                    children: details
-                        .generateActions(
-                          context,
-                          ref,
-                          exclude: {ItemActions.openParent, ItemActions.details},
-                          otherActions: widget.extraActions(context),
-                        )
-                        .listTileItems(sheetContext, useIcons: true),
-                  ),
-                );
-              },
+              onMore: openMoreSheet,
             ),
           ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              padding: EdgeInsets.fromLTRB(hLeft, 4, hRight, 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -287,11 +326,9 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
                   _DetailMetadataRow(
                     year: details.overview.yearAired?.toString() ?? details.overview.productionYear?.toString(),
                     parentalRating: details.overview.parentalRating,
-                    extraText: seerrSeasonNumbers.isNotEmpty
-                        ? '${seerrSeasonNumbers.length} Seasons'
-                        : seasons.isNotEmpty
-                            ? '${seasons.length} ${seasons.length == 1 ? 'Season' : 'Seasons'}'
-                            : null,
+                    extraText: totalSeasonDisplayCount > 0
+                        ? '$totalSeasonDisplayCount ${totalSeasonDisplayCount == 1 ? 'Season' : 'Seasons'}'
+                        : null,
                     mediaStreams: currentEpisode?.mediaStreams,
                   ),
                   if (availabilitySummary != null) ...[
@@ -322,6 +359,7 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
                           : () async {
                               AppleHig.lightHaptic();
                               await currentEpisode.play(context, ref);
+                              if (!mounted) return;
                               await widget.onRefresh();
                             },
                       icon: const Icon(LucideIcons.play, size: 17),
@@ -331,7 +369,7 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
                       ),
                     ),
                   ),
-                  if (canDownload && currentEpisode != null) ...[
+                  if (canDownloadCurrentEpisode) ...[
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
@@ -378,52 +416,58 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
                   const SizedBox(height: 16),
                   Row(
                     children: [
+                      if (hasSeerrWatchlist)
+                        Expanded(
+                          child: _DetailActionItem(
+                            icon: inSeerrWatchlist ? LucideIcons.check : LucideIcons.plus,
+                            label: inSeerrWatchlist ? 'In Watchlist' : 'Watchlist',
+                            active: inSeerrWatchlist,
+                            onTap: () async {
+                              try {
+                                await ref.read(seerrDashboardSummaryProvider.notifier).toggleWatchlist(seerrPoster);
+                              } catch (_) {
+                                if (context.mounted) {
+                                  FladderSnack.show('Could not update Seerr Watchlist', context: context);
+                                }
+                              }
+                            },
+                          ),
+                        ),
                       Expanded(
                         child: _DetailActionItem(
-                          icon: details.userData.isFavourite ? LucideIcons.check : LucideIcons.plus,
-                          label: details.userData.isFavourite ? 'In My List' : 'My List',
+                          icon: details.userData.isFavourite ? LucideIcons.heart : LucideIcons.heart,
+                          label: details.userData.isFavourite ? 'Favorited' : 'Favorite',
                           active: details.userData.isFavourite,
                           onTap: () async {
                             await ref
                                 .read(userProvider.notifier)
                                 .setAsFavorite(!details.userData.isFavourite, details.id);
-                            if (seerrConfigured && seerrPoster != null) {
-                              await ref.read(seerrDashboardSummaryProvider.notifier).toggleWatchlist(seerrPoster);
-                            }
+                            if (!mounted) return;
                             await widget.onRefresh();
                           },
                         ),
                       ),
-                      Expanded(
-                        child: _DetailActionItem(
-                          icon: LucideIcons.heart,
-                          label: 'Favorite',
-                          active: details.userData.isFavourite,
-                          onTap: () async {
-                            await ref
-                                .read(userProvider.notifier)
-                                .setAsFavorite(!details.userData.isFavourite, details.id);
-                            await widget.onRefresh();
-                          },
+                      if (missingSeasons.isNotEmpty)
+                        Expanded(
+                          child: _DetailActionItem(
+                            icon: LucideIcons.circlePlus,
+                            label: 'Request (${missingSeasons.length})',
+                            onTap: openSeasonsSheet,
+                          ),
                         ),
-                      ),
-                      Expanded(
-                        child: missingSeasons.isNotEmpty
-                            ? _DetailActionItem(
-                                icon: LucideIcons.circlePlus,
-                                label: 'Request (${missingSeasons.length})',
-                                onTap: openSeasonsSheet,
-                              )
-                            : _DetailActionItem(
-                                icon: LucideIcons.check,
-                                label: details.userData.played ? 'Watched' : 'Mark Watched',
-                                active: details.userData.played,
-                                onTap: () async {
-                                  await ref.read(userProvider.notifier).markAsPlayed(!details.userData.played, details.id);
-                                  await widget.onRefresh();
-                                },
-                              ),
-                      ),
+                      if (!hasSeerrWatchlist || missingSeasons.isEmpty)
+                        Expanded(
+                          child: _DetailActionItem(
+                            icon: LucideIcons.check,
+                            label: details.userData.played ? 'Watched' : 'Mark Watched',
+                            active: details.userData.played,
+                            onTap: () async {
+                              await ref.read(userProvider.notifier).markAsPlayed(!details.userData.played, details.id);
+                              if (!mounted) return;
+                              await widget.onRefresh();
+                            },
+                          ),
+                        ),
                       Expanded(
                         child: canReportIssue
                             ? _DetailActionItem(
@@ -441,19 +485,7 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
                             : _DetailActionItem(
                                 icon: LucideIcons.ellipsis,
                                 label: 'More',
-                                onTap: () {
-                                  showBottomSheetPill(
-                                    context: context,
-                                    item: details,
-                                    content: (sheetContext, scrollController) => ListView(
-                                      controller: scrollController,
-                                      shrinkWrap: true,
-                                      children: details
-                                          .generateActions(context, ref, exclude: {ItemActions.details})
-                                          .listTileItems(sheetContext, useIcons: true),
-                                    ),
-                                  );
-                                },
+                                onTap: openMoreSheet,
                               ),
                       ),
                     ],
@@ -464,7 +496,7 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
           ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+              padding: EdgeInsets.fromLTRB(hLeft, 18, hRight, 14),
               child: _SegmentedUnderlineTabs<_SeriesDetailTab>(
                 selected: _activeTab,
                 onSelected: (tab) => setState(() => _activeTab = tab),
@@ -479,16 +511,22 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
           if (_activeTab == _SeriesDetailTab.episodes) ...[
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                child: Row(
+                padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 14),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  runAlignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    FladderPillChip(
-                      label: 'Season $activeSeason',
-                      trailingIcon: LucideIcons.chevronDown,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      onTap: openSeasonsSheet,
-                    ),
-                    const Spacer(),
+                    if (activeSeason != null || missingSeasons.isNotEmpty)
+                      FladderPillChip(
+                        label: activeSeason == null
+                            ? 'Seasons'
+                            : (activeSeason == 0 ? 'Specials' : 'Season $activeSeason'),
+                        trailingIcon: LucideIcons.chevronDown,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        onTap: openSeasonsSheet,
+                      ),
                     if (missingSeasons.isNotEmpty)
                       FladderPillChip(
                         label: _missingSeasonRangeLabel(missingSeasons),
@@ -505,7 +543,12 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
                   child: Center(
-                    child: Text('No episodes in Season $activeSeason', style: AppleHig.metaStyle()),
+                    child: Text(
+                      activeSeason == null
+                          ? 'No episodes available'
+                          : (activeSeason == 0 ? 'No specials available' : 'No episodes in Season $activeSeason'),
+                      style: AppleHig.metaStyle(),
+                    ),
                   ),
                 ),
               )
@@ -517,6 +560,7 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
                   final ep = seasonEpisodes[index];
                   final progressFraction = (ep.progress / 100).clamp(0.0, 1.0);
                   final epSynced = ref.watch(syncedItemProvider(ep)).value;
+                  final canDownloadEp = epSynced != null || (canDownload && ep.canDownload == true);
                   final runtimeStr = _formatRuntime(ep.overview.runTime);
                   final watchedMins = ep.overview.runTime != null && ep.progress > 0
                       ? ((ep.overview.runTime!.inMinutes * (ep.progress / 100)).round())
@@ -528,12 +572,13 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
                   ].join(' • ');
 
                   return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 0),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(10),
                       onTap: () async {
                         AppleHig.lightHaptic();
                         await ep.play(context, ref);
+                        if (!mounted) return;
                         await widget.onRefresh();
                       },
                       child: Column(
@@ -613,7 +658,7 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
                                   ],
                                 ),
                               ),
-                              if (canDownload)
+                              if (canDownloadEp)
                                 FladderCircularIconButton(
                                   icon: epSynced != null ? LucideIcons.check : LucideIcons.download,
                                   tooltip: epSynced != null ? 'Downloaded' : 'Download episode',
@@ -662,6 +707,7 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
           SliverToBoxAdapter(child: SizedBox(height: bottomInset + 36)),
         ],
       ),
+    ),
     );
   }
 }
@@ -686,6 +732,14 @@ class MobileMovieDetailView extends ConsumerStatefulWidget {
 class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
   _MovieDetailTab _activeTab = _MovieDetailTab.moreLikeThis;
 
+  @override
+  void didUpdateWidget(covariant MobileMovieDetailView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.details.id != widget.details.id) {
+      _activeTab = _MovieDetailTab.moreLikeThis;
+    }
+  }
+
   String _formatRuntime(Duration? d) {
     if (d == null || d.inMinutes <= 0) return '';
     final hrs = d.inHours;
@@ -699,12 +753,20 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
     final seerrCreds = ref.watch(userProvider.select((u) => u?.seerrCredentials));
     final seerrConfigured = SeerrHelpers.isConfigured(seerrCreds);
     final isOffline = ref.watch(offlineStateProvider);
-    final canDownload = ref.watch(showSyncButtonProviderProvider) && !kIsWeb;
-    final seerrUser = seerrConfigured ? ref.watch(seerrUserProvider) : null;
+    final canDownload = ref.watch(showSyncButtonProviderProvider) && !kIsWeb && !isOffline;
+    final seerrUser = (seerrConfigured && !isOffline) ? ref.watch(seerrUserProvider) : null;
     final movieSynced = ref.watch(syncedItemProvider(details)).value;
+    final canDownloadMovie = movieSynced != null || (canDownload && details.canDownload == true);
 
     final seerrKey = details.tmdbId != null ? (tmdbId: details.tmdbId!, mediaType: SeerrMediaType.movie) : null;
     final seerrPoster = seerrKey != null ? ref.watch(itemSeerrPosterProvider(seerrKey)).asData?.value : null;
+    final hasSeerrWatchlist = seerrConfigured && !isOffline && seerrPoster != null;
+    final inSeerrWatchlist = hasSeerrWatchlist &&
+        ref.watch(
+          seerrDashboardSummaryProvider.select(
+            (s) => s.watchlist.any((w) => w.tmdbId == seerrPoster.tmdbId && w.type == seerrPoster.type),
+          ),
+        );
 
     final canReportIssue = seerrConfigured &&
         !isOffline &&
@@ -714,10 +776,39 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
             seerrUser.hasPermission(SeerrPermission.manageIssues));
 
     final heroBackdrop = details.images?.backDrop?.firstOrNull ?? details.bannerImage ?? details.getPosters?.primary;
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final bottomInset = mediaPadding.bottom;
+    final hLeft = 16 + mediaPadding.left;
+    final hRight = 16 + mediaPadding.right;
     final hasChapters = details.chapters.isNotEmpty;
 
-    return Scaffold(
+    void openMoreSheet() {
+      showBottomSheetPill(
+        context: context,
+        item: details,
+        content: (sheetContext, scrollController) => ListView(
+          controller: scrollController,
+          physics: const NeverScrollableScrollPhysics(),
+          shrinkWrap: true,
+          children: details
+              .generateActions(
+                context,
+                ref,
+                exclude: {ItemActions.details},
+                otherActions: widget.extraActions(context),
+                onDeleteSuccesFully: (_) {
+                  if (context.mounted) {
+                    context.router.popBack();
+                  }
+                },
+              )
+              .listTileItems(sheetContext, useIcons: true),
+        ),
+      );
+    }
+
+    return FladderDarkScope(
+      child: Scaffold(
       backgroundColor: FladderPalette.canvas,
       body: CustomScrollView(
         physics: AppleHig.scrollPhysics(context),
@@ -728,31 +819,15 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
               onPlay: () async {
                 AppleHig.lightHaptic();
                 await details.play(context, ref);
+                if (!mounted) return;
                 await widget.onRefresh();
               },
-              onMore: () {
-                showBottomSheetPill(
-                  context: context,
-                  item: details,
-                  content: (sheetContext, scrollController) => ListView(
-                    controller: scrollController,
-                    shrinkWrap: true,
-                    children: details
-                        .generateActions(
-                          context,
-                          ref,
-                          exclude: {ItemActions.details},
-                          otherActions: widget.extraActions(context),
-                        )
-                        .listTileItems(sheetContext, useIcons: true),
-                  ),
-                );
-              },
+              onMore: openMoreSheet,
             ),
           ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              padding: EdgeInsets.fromLTRB(hLeft, 4, hRight, 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -791,6 +866,7 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
                       onPressed: () async {
                         AppleHig.lightHaptic();
                         await details.play(context, ref);
+                        if (!mounted) return;
                         await widget.onRefresh();
                       },
                       icon: const Icon(LucideIcons.play, size: 17),
@@ -800,7 +876,7 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
                       ),
                     ),
                   ),
-                  if (canDownload) ...[
+                  if (canDownloadMovie) ...[
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
@@ -844,31 +920,33 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      Expanded(
-                        child: _DetailActionItem(
-                          icon: details.userData.isFavourite ? LucideIcons.check : LucideIcons.plus,
-                          label: details.userData.isFavourite ? 'In My List' : 'My List',
-                          active: details.userData.isFavourite,
-                          onTap: () async {
-                            await ref
-                                .read(userProvider.notifier)
-                                .setAsFavorite(!details.userData.isFavourite, details.id);
-                            if (seerrConfigured && seerrPoster != null) {
-                              await ref.read(seerrDashboardSummaryProvider.notifier).toggleWatchlist(seerrPoster);
-                            }
-                            await widget.onRefresh();
-                          },
+                      if (hasSeerrWatchlist)
+                        Expanded(
+                          child: _DetailActionItem(
+                            icon: inSeerrWatchlist ? LucideIcons.check : LucideIcons.plus,
+                            label: inSeerrWatchlist ? 'In Watchlist' : 'Watchlist',
+                            active: inSeerrWatchlist,
+                            onTap: () async {
+                              try {
+                                await ref.read(seerrDashboardSummaryProvider.notifier).toggleWatchlist(seerrPoster);
+                              } catch (_) {
+                                if (context.mounted) {
+                                  FladderSnack.show('Could not update Seerr Watchlist', context: context);
+                                }
+                              }
+                            },
+                          ),
                         ),
-                      ),
                       Expanded(
                         child: _DetailActionItem(
                           icon: LucideIcons.heart,
-                          label: 'Favorite',
+                          label: details.userData.isFavourite ? 'Favorited' : 'Favorite',
                           active: details.userData.isFavourite,
                           onTap: () async {
                             await ref
                                 .read(userProvider.notifier)
                                 .setAsFavorite(!details.userData.isFavourite, details.id);
+                            if (!mounted) return;
                             await widget.onRefresh();
                           },
                         ),
@@ -880,6 +958,7 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
                           active: details.userData.played,
                           onTap: () async {
                             await ref.read(userProvider.notifier).markAsPlayed(!details.userData.played, details.id);
+                            if (!mounted) return;
                             await widget.onRefresh();
                           },
                         ),
@@ -896,13 +975,17 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
                                   tmdbId: details.tmdbId,
                                 ),
                               )
-                            : _DetailActionItem(
-                                icon: LucideIcons.circlePlus,
-                                label: 'Seerr',
-                                onTap: seerrPoster != null
-                                    ? () => openSeerrRequestPopup(context, seerrPoster)
-                                    : () => widget.onRefresh(),
-                              ),
+                            : (seerrConfigured && !isOffline && seerrPoster != null)
+                                ? _DetailActionItem(
+                                    icon: LucideIcons.circlePlus,
+                                    label: 'Seerr',
+                                    onTap: () => openSeerrRequestPopup(context, seerrPoster),
+                                  )
+                                : _DetailActionItem(
+                                    icon: LucideIcons.ellipsis,
+                                    label: 'More',
+                                    onTap: openMoreSheet,
+                                  ),
                       ),
                     ],
                   ),
@@ -912,7 +995,7 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
           ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+              padding: EdgeInsets.fromLTRB(hLeft, 18, hRight, 14),
               child: _SegmentedUnderlineTabs<_MovieDetailTab>(
                 selected: _activeTab,
                 onSelected: (tab) => setState(() => _activeTab = tab),
@@ -938,7 +1021,7 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
                 final mins = ch.startPosition.inMinutes;
                 final secs = (ch.startPosition.inSeconds % 60).toString().padLeft(2, '0');
                 return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: EdgeInsets.fromLTRB(hLeft, 0, hRight, 0),
                   child: Material(
                     color: FladderPalette.surface2,
                     borderRadius: BorderRadius.circular(10),
@@ -947,6 +1030,8 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
                       onTap: () async {
                         AppleHig.lightHaptic();
                         await details.play(context, ref, startPosition: ch.startPosition);
+                        if (!mounted) return;
+                        await widget.onRefresh();
                       },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -978,6 +1063,7 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
           SliverToBoxAdapter(child: SizedBox(height: bottomInset + 36)),
         ],
       ),
+    ),
     );
   }
 }
@@ -1042,8 +1128,8 @@ class _DetailHeroPreview extends StatelessWidget {
             ),
           Positioned(
             top: topInset + 4,
-            left: 8,
-            right: 8,
+            left: 8 + MediaQuery.paddingOf(context).left,
+            right: 8 + MediaQuery.paddingOf(context).right,
             child: Row(
               children: [
                 FladderCircularIconButton(
@@ -1109,13 +1195,18 @@ class _DetailMetadataRow extends StatelessWidget {
     if (extraText != null && extraText!.isNotEmpty) {
       badges.add(Text(extraText!, style: AppleHig.metaStyle(size: 13)));
     }
-    final height = mediaStreams?.videoStreams.firstOrNull?.height;
-    if (height != null && height > 0) {
-      badges.add(_MetaOutlinePill(label: height >= 2000 ? '4K' : height >= 1000 ? '1080p' : '${height}p'));
-    }
-    final channels = mediaStreams?.audioStreams.firstOrNull?.channels;
-    if (channels != null && channels >= 6) {
-      badges.add(_MetaOutlinePill(label: channels >= 8 ? '7.1' : '5.1'));
+    final streams = mediaStreams;
+    if (streams != null) {
+      final video = streams.videoStreams.firstOrNull;
+      final audio = streams.audioStreams.firstOrNull;
+      if (video != null && video.height > 0) {
+        final height = video.height;
+        badges.add(_MetaOutlinePill(label: height >= 2000 ? '4K' : height >= 1000 ? '1080p' : '${height}p'));
+      }
+      final channels = audio?.channels;
+      if (channels != null && channels >= 6) {
+        badges.add(_MetaOutlinePill(label: channels >= 8 ? '7.1' : '5.1'));
+      }
     }
 
     return Wrap(
@@ -1220,37 +1311,40 @@ class _SegmentedUnderlineTabs<T> extends StatelessWidget {
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: FladderPalette.borderHairline, width: 1)),
       ),
-      child: Row(
-        children: [
-          for (final (value, label) in tabs) ...[
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                AppleHig.selectionHaptic();
-                onSelected(value);
-              },
-              child: Container(
-                padding: const EdgeInsets.only(top: 10, bottom: 6, right: 20),
-                decoration: BoxDecoration(
-                  border: Border(
-                    top: BorderSide(
-                      color: value == selected ? FladderPalette.accent : Colors.transparent,
-                      width: 3,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final (value, label) in tabs) ...[
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  AppleHig.selectionHaptic();
+                  onSelected(value);
+                },
+                child: Container(
+                  padding: const EdgeInsets.only(top: 10, bottom: 6, right: 20),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(
+                        color: value == selected ? FladderPalette.accent : Colors.transparent,
+                        width: 3,
+                      ),
+                    ),
+                  ),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: value == selected ? FontWeight.w700 : FontWeight.w500,
+                      color: value == selected ? FladderPalette.textPrimary : FladderPalette.textSecondary,
                     ),
                   ),
                 ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: value == selected ? FontWeight.w700 : FontWeight.w500,
-                    color: value == selected ? FladderPalette.textPrimary : FladderPalette.textSecondary,
-                  ),
-                ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

@@ -61,13 +61,10 @@ class FladderTheme {
     );
 
     final bool isDark = scheme?.brightness == Brightness.dark;
+    // On Apple platforms, leave TextTheme empty so Flutter's M3 Typography.material2021
+    // resolves Cupertino (iOS) / RedwoodCity (macOS) automatically with proper ColorScheme colors.
     final TextTheme textTheme = AppleHig.isAppleTarget
-        ? (isDark
-            ? Typography.blackCupertino.apply(
-                bodyColor: FladderPalette.textPrimary,
-                displayColor: FladderPalette.textPrimary,
-              )
-            : Typography.blackCupertino)
+        ? const TextTheme()
         : FladderFonts.rubikTextTheme(
             const TextTheme(),
           );
@@ -95,11 +92,11 @@ class FladderTheme {
       colorScheme: scheme,
       sliderTheme: SliderThemeData(
         trackHeight: 8,
-        thumbColor: colorScheme?.onSurface,
-        valueIndicatorColor: colorScheme?.primaryContainer,
+        thumbColor: scheme?.onSurface,
+        valueIndicatorColor: scheme?.primaryContainer,
         valueIndicatorShape: const PaddleSliderValueIndicatorShape(),
         valueIndicatorTextStyle: textTheme.bodyMedium?.copyWith(
-          color: colorScheme?.onPrimaryContainer,
+          color: scheme?.onPrimaryContainer,
         ),
       ),
       cardTheme: CardThemeData(
@@ -118,7 +115,9 @@ class FladderTheme {
         foregroundColor: scheme?.onSecondaryContainer,
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: scheme?.secondary,
+        backgroundColor: scheme?.surfaceContainerHigh,
+        contentTextStyle: TextStyle(color: scheme?.onSurface),
+        actionTextColor: scheme?.primary,
         behavior: SnackBarBehavior.fixed,
         shape: RoundedRectangleBorder(borderRadius: FladderTheme.defaultShape.borderRadius),
         elevation: 5,
@@ -132,13 +131,35 @@ class FladderTheme {
         ),
         decoration: BoxDecoration(
           borderRadius: defaultShape.borderRadius,
-          color: scheme?.surface,
+          color: scheme?.surfaceContainerHigh,
+          border: Border.all(color: scheme?.outlineVariant ?? Colors.transparent),
         ),
       ),
       switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return scheme?.onPrimary ?? FladderPalette.textPrimary;
+          }
+          return scheme?.onSurfaceVariant ?? FladderPalette.textSecondary;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return scheme?.primary ?? FladderPalette.accent;
+          }
+          return scheme?.surfaceContainerHighest ?? FladderPalette.surfaceElevated;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Colors.transparent;
+          }
+          return scheme?.outline ?? FladderPalette.borderSubtle;
+        }),
         thumbIcon: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return const Icon(Icons.check_rounded);
+            return Icon(
+              Icons.check_rounded,
+              color: scheme?.primary ?? FladderPalette.accent,
+            );
           }
           return null;
         }),
@@ -150,7 +171,7 @@ class FladderTheme {
           radius: const Radius.circular(16),
           thumbColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.hovered)) {
-              return colorScheme?.primary;
+              return scheme?.primary;
             }
             return null;
           })),
@@ -175,7 +196,7 @@ class FladderTheme {
         shape: defaultShape,
         color: scheme?.secondaryContainer,
         iconColor: scheme?.onSecondaryContainer,
-        surfaceTintColor: scheme?.onSecondaryContainer,
+        surfaceTintColor: Colors.transparent,
       ),
       listTileTheme: ListTileThemeData(
         shape: defaultShape,
@@ -192,6 +213,12 @@ class FladderTheme {
               return scheme?.primaryContainer;
             }
             return scheme?.surfaceContainer;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((state) {
+            if (state.contains(WidgetState.selected)) {
+              return scheme?.onPrimaryContainer;
+            }
+            return scheme?.onSurface;
           }),
           padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 8, horizontal: 12)),
           elevation: const WidgetStatePropertyAll(5),
@@ -263,6 +290,9 @@ class FladderTheme {
   }
 
   static TextTheme _chineseFont(TextTheme textTheme, Brightness brightness) {
+    if (AppleHig.isAppleTarget) {
+      return textTheme.apply(fontFamilyFallback: SystemChineseFont.fontFamilyFallback);
+    }
     final base = brightness == Brightness.dark ? Typography.material2021().white : Typography.material2021().black;
     return base.apply(fontFamilyFallback: SystemChineseFont.fontFamilyFallback).merge(textTheme);
   }

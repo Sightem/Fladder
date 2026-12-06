@@ -20,6 +20,7 @@ import 'package:fladder/screens/settings/widgets/seerr_connection_dialog.dart';
 import 'package:fladder/screens/shared/nested_scaffold.dart';
 import 'package:fladder/screens/shared/nested_sliver_appbar.dart';
 import 'package:fladder/seerr/seerr_models.dart';
+import 'package:fladder/theme/fladder_design_tokens.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/sliver_list_padding.dart';
@@ -39,6 +40,7 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _refreshAll();
     });
   }
@@ -52,6 +54,7 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
 
   Future<void> openRequest(BuildContext context, SeerrDashboardPosterModel poster) async {
     await openSeerrRequestPopup(context, poster);
+    if (!mounted) return;
     await _refreshAll();
   }
 
@@ -86,12 +89,30 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
           images: backgroundImages,
         ),
         body: PullToRefresh(
+          refreshOnStart: false,
           onRefresh: _refreshAll,
           child: (context) => CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             controller: AdaptiveLayout.scrollOf(context, HomeTabs.seerr),
             slivers: [
-              if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone)
+              if (AppleHig.isPhoneLayout(context))
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      20 + MediaQuery.paddingOf(context).left,
+                      MediaQuery.paddingOf(context).top + 10,
+                      20 + MediaQuery.paddingOf(context).right,
+                      10,
+                    ),
+                    child: Text(
+                      context.localized.discover,
+                      style: AppleHig.titleStyle(context, size: 22).copyWith(
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                )
+              else if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone)
                 NestedSliverAppBar(parent: context)
               else
                 const DefaultSliverTopBadding(),

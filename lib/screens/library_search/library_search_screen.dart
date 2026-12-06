@@ -30,6 +30,7 @@ import 'package:fladder/screens/library_search/widgets/suggestion_search_bar.dar
 import 'package:fladder/screens/playlists/add_to_playlists.dart';
 import 'package:fladder/screens/shared/animated_fade_size.dart';
 import 'package:fladder/screens/shared/nested_scaffold.dart';
+import 'package:fladder/theme/fladder_design_tokens.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/debouncer.dart';
 import 'package:fladder/util/item_base_model/item_base_model_extensions.dart';
@@ -103,6 +104,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   @override
   void didUpdateWidget(covariant LibrarySearchScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (AppleHig.isPhoneLayout(context) && _isUnifiedMobileSearch) return;
     if (kIsWeb && ref.read(librarySearchProvider(uniqueKey)).posters.isEmpty) {
       initLibrary();
     }
@@ -111,17 +113,25 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   bool get _isUnifiedMobileSearch =>
       widget.parentId == null &&
       widget.favourites == null &&
+      (widget.types?.isEmpty ?? true) &&
+      (widget.itemFilters?.isEmpty ?? true) &&
       (widget.genres?.isEmpty ?? true) &&
       (widget.studios?.isEmpty ?? true) &&
       (widget.tags?.isEmpty ?? true) &&
       (widget.years?.isEmpty ?? true);
 
   @override
+  void dispose() {
+    scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((value) {
       if (!mounted) return;
-      if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone && _isUnifiedMobileSearch) {
+      if (AppleHig.isPhoneLayout(context) && _isUnifiedMobileSearch) {
         return;
       }
       initLibrary();
@@ -147,12 +157,14 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
 
   Future<void> refreshSearch() async {
     await refreshKey.currentState?.show();
-    scrollController.jumpTo(0);
+    if (scrollController.hasClients) {
+      scrollController.jumpTo(0);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone && _isUnifiedMobileSearch) {
+    if (AppleHig.isPhoneLayout(context) && _isUnifiedMobileSearch) {
       return MobileUnifiedSearchView(initialQuery: widget.query);
     }
     final isEmptySearchScreen = widget.parentId == null && widget.favourites == null;

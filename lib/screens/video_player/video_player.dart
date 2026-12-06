@@ -59,6 +59,7 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(() {
+      if (!mounted) return;
       ref.read(videoPlayerLockedProvider.notifier).state = false;
       ref.read(playerOrientationOverrideProvider.notifier).state = null;
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.fullScreen));
@@ -102,89 +103,97 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
 
     final playerState = ref.watch(mediaPlaybackProvider.select((v) => v.state));
     final audioOnly = ref.watch(audioOnlyModeProvider);
-
-    final player = playerState == VideoPlayerState.disposed
-        ? const SizedBox.shrink()
-        : audioOnly
-            ? Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 12,
-                  children: [
-                    Icon(
-                      Icons.headphones_rounded,
-                      size: 64,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    Text(
-                      'Audio-only mode',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    Text(
-                      'Video decoding paused — screen can lock safely',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70),
-                    ),
-                  ],
-                ),
-              )
-            : Padding(
-                padding: fillScreen ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right),
-                child: playerController.videoWidget(
-                  const Key("VideoPlayer"),
-                  fillScreen
-                      ? (MediaQuery.of(context).orientation == Orientation.portrait ? videoFit : BoxFit.cover)
-                      : videoFit,
-                ),
-              );
+    final darkTheme = ThemesData.maybeOf(context)?.dark ?? ThemeData.dark(useMaterial3: true);
 
     return BackIntentDpad(
       child: Material(
         color: Colors.black,
         child: Theme(
-          data: ThemesData.of(context).dark,
-          child: Container(
-            color: Colors.black,
-            child: GestureDetector(
-              onScaleUpdate: (details) {
-                if (ref.read(videoPlayerLockedProvider)) return;
-                lastScale = details.scale;
-              },
-              onScaleEnd: (details) {
-                if (ref.read(videoPlayerLockedProvider)) {
-                  lastScale = 1.0;
-                  return;
-                }
-                if (lastScale < 0.95) {
-                  ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(false, context: context);
-                } else if (lastScale > 1.05) {
-                  ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(true, context: context);
-                }
-                lastScale = 1.0;
-              },
-              child: Stack(children: [
-                if (!kIsWeb && ref.watch(videoPlayerSettingsProvider.select((value) => value.ambientBlur)))
-                  AmbientBlur(
-                    child: playerController.videoWidget(
-                          const Key("VideoPlayerBlur"),
-                          BoxFit.cover,
-                        ) ??
-                        const SizedBox.shrink(),
-                  ),
-                switch (currentPlaybackModel) {
-                  TvPlaybackModel _ => VideoPlayerGuideWrapper(
-                      key: const Key("VideoPlayerGuideWrapper"),
-                      child: player,
-                    ),
-                  _ => VideoPlayerNextWrapper(
-                      video: player,
-                      controlsBuilder: (nextUpVisible) => DesktopControls(nextUpVisible: nextUpVisible),
-                      overlays: [
-                        if (errorPlaying) const _VideoErrorWidget(),
-                      ],
-                    ),
-                }
-              ]),
-            ),
+          data: darkTheme,
+          child: Builder(
+            builder: (darkContext) {
+              final player = playerState == VideoPlayerState.disposed
+                  ? const SizedBox.shrink()
+                  : audioOnly
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 12,
+                            children: [
+                              Icon(
+                                Icons.headphones_rounded,
+                                size: 64,
+                                color: Theme.of(darkContext).colorScheme.primary,
+                              ),
+                              Text(
+                                'Audio-only mode',
+                                style: Theme.of(darkContext).textTheme.headlineSmall,
+                              ),
+                              Text(
+                                'Video decoding paused — screen can lock safely',
+                                style: Theme.of(darkContext).textTheme.bodyMedium?.copyWith(color: Colors.white70),
+                              ),
+                            ],
+                          ),
+                        )
+                      : Padding(
+                          padding: fillScreen ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right),
+                          child: playerController.videoWidget(
+                            const Key("VideoPlayer"),
+                            fillScreen
+                                ? (MediaQuery.of(darkContext).orientation == Orientation.portrait ? videoFit : BoxFit.cover)
+                                : videoFit,
+                          ),
+                        );
+
+              return Container(
+                color: Colors.black,
+                child: GestureDetector(
+                  onScaleUpdate: (details) {
+                    if (ref.read(videoPlayerLockedProvider)) return;
+                    lastScale = details.scale;
+                  },
+                  onScaleEnd: (details) {
+                    if (ref.read(videoPlayerLockedProvider)) {
+                      lastScale = 1.0;
+                      return;
+                    }
+                    if (lastScale < 0.95) {
+                      ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(false, context: darkContext);
+                    } else if (lastScale > 1.05) {
+                      ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(true, context: darkContext);
+                    }
+                    lastScale = 1.0;
+                  },
+                  child: Stack(children: [
+                    if (!kIsWeb &&
+                        playerState != VideoPlayerState.disposed &&
+                        !audioOnly &&
+                        ref.watch(videoPlayerSettingsProvider.select((value) => value.ambientBlur)))
+                      AmbientBlur(
+                        child: playerController.videoWidget(
+                              const Key("VideoPlayerBlur"),
+                              BoxFit.cover,
+                            ) ??
+                            const SizedBox.shrink(),
+                      ),
+                    switch (currentPlaybackModel) {
+                      TvPlaybackModel _ => VideoPlayerGuideWrapper(
+                          key: const Key("VideoPlayerGuideWrapper"),
+                          child: player,
+                        ),
+                      _ => VideoPlayerNextWrapper(
+                          video: player,
+                          controlsBuilder: (nextUpVisible) => DesktopControls(nextUpVisible: nextUpVisible),
+                          overlays: [
+                            if (errorPlaying) const _VideoErrorWidget(),
+                          ],
+                        ),
+                    }
+                  ]),
+                ),
+              );
+            },
           ),
         ),
       ),

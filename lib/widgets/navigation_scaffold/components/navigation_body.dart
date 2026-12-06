@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/views_provider.dart';
 import 'package:fladder/routes/auto_router.dart';
+import 'package:fladder/theme/fladder_design_tokens.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/widgets/navigation_scaffold/components/destination_model.dart';
 import 'package:fladder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
@@ -70,36 +71,40 @@ class _NavigationBodyState extends ConsumerState<NavigationBody> {
     final newTVLayout = AdaptiveLayout.viewSizeOf(context) >= ViewSize.television &&
         ref.watch(clientSettingsProvider.select((value) => value.useTVExpandedLayout));
 
+    final isPhoneLayout = AppleHig.isPhoneLayout(context);
+
     return BackIntentDpad(
       child: FocusTraversalGroup(
         policy: GlobalFallbackTraversalPolicy(fallbackNode: navBarNode),
-        child: switch (AdaptiveLayout.layoutOf(context)) {
-          ViewSize.phone => paddedChild(),
-          ViewSize.tablet => hasOverlay
-              ? SideNavigationRail(
-                  currentIndex: widget.currentIndex,
-                  destinations: widget.destinations,
-                  currentLocation: widget.currentLocation,
-                  child: paddedChild(),
-                  scaffoldKey: widget.drawerKey,
-                )
-              : paddedChild(),
-          ViewSize.desktop || ViewSize.television => newTVLayout
-              ? TopNavigationBar(
-                  currentIndex: widget.currentIndex,
-                  destinations: widget.destinations,
-                  currentLocation: widget.currentLocation,
-                  child: paddedChild(),
-                  scaffoldKey: widget.drawerKey,
-                )
-              : SideNavigationRail(
-                  currentIndex: widget.currentIndex,
-                  destinations: widget.destinations,
-                  currentLocation: widget.currentLocation,
-                  child: paddedChild(),
-                  scaffoldKey: widget.drawerKey,
-                ),
-        },
+        child: isPhoneLayout
+            ? paddedChild()
+            : switch (AdaptiveLayout.layoutOf(context)) {
+                ViewSize.phone => paddedChild(),
+                ViewSize.tablet => hasOverlay
+                    ? SideNavigationRail(
+                        currentIndex: widget.currentIndex,
+                        destinations: widget.destinations,
+                        currentLocation: widget.currentLocation,
+                        child: paddedChild(),
+                        scaffoldKey: widget.drawerKey,
+                      )
+                    : paddedChild(),
+                ViewSize.desktop || ViewSize.television => newTVLayout
+                    ? TopNavigationBar(
+                        currentIndex: widget.currentIndex,
+                        destinations: widget.destinations,
+                        currentLocation: widget.currentLocation,
+                        child: paddedChild(),
+                        scaffoldKey: widget.drawerKey,
+                      )
+                    : SideNavigationRail(
+                        currentIndex: widget.currentIndex,
+                        destinations: widget.destinations,
+                        currentLocation: widget.currentLocation,
+                        child: paddedChild(),
+                        scaffoldKey: widget.drawerKey,
+                      ),
+              },
       ),
     );
   }

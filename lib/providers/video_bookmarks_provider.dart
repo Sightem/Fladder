@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:fladder/providers/shared_provider.dart';
+import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 
 class VideoBookmark {
@@ -51,20 +52,28 @@ class VideoBookmark {
 }
 
 final videoBookmarksProvider = StateNotifierProvider<VideoBookmarksNotifier, Map<String, List<VideoBookmark>>>((ref) {
-  return VideoBookmarksNotifier(ref);
+  final userId = ref.watch(userProvider.select((u) => u?.id));
+  return VideoBookmarksNotifier(ref, userId: userId);
 });
 
 class VideoBookmarksNotifier extends StateNotifier<Map<String, List<VideoBookmark>>> {
-  static const _prefsKey = 'videoBookmarksV1';
+  static const _legacyPrefsKey = 'videoBookmarksV1';
 
-  VideoBookmarksNotifier(this.ref) : super(_loadInitial(ref));
+  VideoBookmarksNotifier(this.ref, {required this.userId}) : super(_loadInitial(ref, userId));
 
   final Ref ref;
+  final String? userId;
 
-  static Map<String, List<VideoBookmark>> _loadInitial(Ref ref) {
+  static String _storageKeyFor(String? userId) {
+    if (userId == null || userId.isEmpty) return _legacyPrefsKey;
+    return '${_legacyPrefsKey}_$userId';
+  }
+
+  static Map<String, List<VideoBookmark>> _loadInitial(Ref ref, String? userId) {
     try {
       final prefs = ref.read(sharedPreferencesProvider);
-      final raw = prefs.getString(_prefsKey);
+      final key = _storageKeyFor(userId);
+      final raw = prefs.getString(key) ?? (userId == null || userId.isEmpty ? null : prefs.getString(_legacyPrefsKey));
       if (raw == null || raw.isEmpty) return const {};
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return const {};
@@ -138,7 +147,7 @@ class VideoBookmarksNotifier extends StateNotifier<Map<String, List<VideoBookmar
       final encoded = jsonEncode(
         map.map((key, list) => MapEntry(key, list.map((b) => b.toJson()).toList())),
       );
-      prefs.setString(_prefsKey, encoded);
+      prefs.setString(_storageKeyFor(userId), encoded);
     } catch (_) {}
   }
 }
@@ -171,17 +180,25 @@ class AbLoopNotifier extends StateNotifier<AbLoopState> {
     final currentB = state.pointB;
     final validB = currentB != null && currentB > position ? currentB : null;
     state = AbLoopState(pointA: position, pointB: validB);
-    ref.read(videoPlayerProvider).setAbLoop(state.pointA, state.pointB);
+    ref.read(videoPlayerProvider).setAbLoop(
+          state.isActive ? state.pointA : null,
+          state.isActive ? state.pointB : null,
+        );
   }
 
   void setPointB(Duration position) {
     final currentA = state.pointA;
-    if (currentA != null && position <= currentA) {
+    if (currentA != null && position < currentA) {
       state = AbLoopState(pointA: position, pointB: currentA);
+    } else if (currentA != null && position == currentA) {
+      state = AbLoopState(pointA: currentA, pointB: null);
     } else {
       state = AbLoopState(pointA: currentA ?? Duration.zero, pointB: position);
     }
-    ref.read(videoPlayerProvider).setAbLoop(state.pointA, state.pointB);
+    ref.read(videoPlayerProvider).setAbLoop(
+          state.isActive ? state.pointA : null,
+          state.isActive ? state.pointB : null,
+        );
   }
 
   void clear() {

@@ -1,4 +1,4 @@
-import 'dart:developer';
+import 'dart:async';
 import 'dart:math' show Random, min;
 
 import 'package:flutter/foundation.dart';
@@ -94,16 +94,19 @@ extension PhotoAlbumExtension on PhotoAlbumModel? {
         includeItemTypes: FladderItemType.galleryItem.map((e) => e.dtoKind).expand((e) => e).toList(),
         recursive: true));
 
-    _showLoadingIndicator(context, albumModel, op);
+    final loadingHandle = _showLoadingIndicator(context, albumModel, op);
 
-    final getChildItems = await op.valueOrCancellation(null);
-    if (op.isCanceled || getChildItems == null) {
-      if (!op.isCanceled) {
-        try {
-          Navigator.of(context, rootNavigator: true).pop();
-        } catch (e) {
-          log('Error closing loading dialog: $e');
-        }
+    final getChildItems = await () async {
+      try {
+        return await op.valueOrCancellation(null);
+      } catch (_) {
+        return null;
+      } finally {
+        loadingHandle.dismiss();
+      }
+    }();
+    if (loadingHandle.isCanceled || getChildItems == null) {
+      if (!loadingHandle.isCanceled && context.mounted) {
         FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       }
       return;
@@ -111,13 +114,7 @@ extension PhotoAlbumExtension on PhotoAlbumModel? {
 
     final photos = getChildItems.body?.items.whereType<PhotoModel>() ?? [];
 
-    try {
-      Navigator.of(context, rootNavigator: true).pop();
-    } catch (e) {
-      log('Error closing loading dialog: $e');
-    }
-
-    if (photos.isEmpty) {
+    if (photos.isEmpty || !context.mounted) {
       return;
     }
 
@@ -150,23 +147,32 @@ extension ChannelModelExtension on ChannelModel? {
           startPosition: Duration.zero,
         ));
 
-    _showLoadingIndicator(context, this!, op);
+    final loadingHandle = _showLoadingIndicator(context, this!, op);
 
-    final model = await op.valueOrCancellation(null);
+    final PlaybackModel? model;
+    try {
+      model = await op.valueOrCancellation(null);
+    } catch (_) {
+      loadingHandle.dismiss();
+      if (!loadingHandle.isCanceled && context.mounted) {
+        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+      }
+      return;
+    }
 
-    if (op.isCanceled || model == null) {
-      if (!op.isCanceled) {
-        try {
-          Navigator.of(context, rootNavigator: true).pop();
-        } catch (e) {
-          log('Error closing loading dialog: $e');
-        }
+    if (loadingHandle.isCanceled || model == null) {
+      loadingHandle.dismiss();
+      if (!loadingHandle.isCanceled && context.mounted) {
         FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       }
       return;
     }
 
     if (model is! TvPlaybackModel) {
+      loadingHandle.dismiss();
+      if (context.mounted) {
+        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+      }
       return;
     }
 
@@ -177,7 +183,7 @@ extension ChannelModelExtension on ChannelModel? {
         channel: this,
       ),
       ref: ref,
-      cancelOperation: op,
+      loadingHandle: loadingHandle,
     );
   }
 }
@@ -630,99 +636,132 @@ extension ItemBaseModelExtensions on ItemBaseModel? {
     Duration? startPosition,
     bool showPlaybackOption = false,
   }) async {
-    if (itemModel == null) return;
+    if (itemModel == null || _isStartingVideoPlayback) return;
+    _isStartingVideoPlayback = true;
+    _LoadingDialogHandle? loadingHandle;
+    try {
+      final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
+            context,
+            itemModel,
+            showPlaybackOptions: showPlaybackOption,
+            startPosition: startPosition,
+          ));
 
-    final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-          context,
-          itemModel,
-          showPlaybackOptions: showPlaybackOption,
-          startPosition: startPosition,
-        ));
+      loadingHandle = _showLoadingIndicator(context, itemModel, op);
 
-    _showLoadingIndicator(context, itemModel, op);
-
-    final model = await op.valueOrCancellation(null);
-    if (op.isCanceled || model == null) {
-      if (!op.isCanceled) {
-        try {
-          Navigator.of(context, rootNavigator: true).pop();
-        } catch (e) {
-          log('Error closing loading dialog: $e');
-        }
-        if (!showPlaybackOption) {
+      final model = await op.valueOrCancellation(null);
+      if (loadingHandle.isCanceled || model == null) {
+        loadingHandle.dismiss();
+        if (!loadingHandle.isCanceled && !showPlaybackOption && context.mounted) {
           FladderSnack.show(context.localized.unableToPlayMedia, context: context);
         }
+        return;
       }
-      return;
+
+      final actualStartPosition = startPosition ?? await model.startDuration() ?? Duration.zero;
+      if (loadingHandle.isCanceled) {
+        loadingHandle.dismiss();
+        return;
+      }
+
+      await _playVideo(
+        context,
+        startPosition: actualStartPosition,
+        current: model,
+        ref: ref,
+        loadingHandle: loadingHandle,
+        onBeforeOpenPlayer: () => _isStartingVideoPlayback = false,
+      );
+    } catch (_) {
+      loadingHandle?.dismiss();
+      if (!(loadingHandle?.isCanceled ?? false) && !showPlaybackOption && context.mounted) {
+        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+      }
+    } finally {
+      loadingHandle?.dismiss();
+      _isStartingVideoPlayback = false;
     }
-
-    final actualStartPosition = startPosition ?? await model.startDuration() ?? Duration.zero;
-
-    await _playVideo(context, startPosition: actualStartPosition, current: model, ref: ref, cancelOperation: op);
   }
 }
 
 extension ItemBaseModelsBooleans on List<ItemBaseModel> {
   Future<void> playLibraryItems(BuildContext context, WidgetRef ref, {bool shuffle = false}) async {
-    if (isEmpty) return;
+    if (isEmpty || _isStartingVideoPlayback) return;
+    _isStartingVideoPlayback = true;
+    _LoadingDialogHandle? loadingHandle;
+    try {
+      final op = CancelableOperation.fromFuture(Future(() async {
+        List<List<ItemBaseModel>> newList = await Future.wait(map((element) async {
+          switch (element.type) {
+            case FladderItemType.series:
+              return await ref.read(jellyApiProvider).fetchEpisodeFromShow(seriesId: element.id);
+            default:
+              return [element];
+          }
+        }));
 
-    final op = CancelableOperation.fromFuture(Future(() async {
-      List<List<ItemBaseModel>> newList = await Future.wait(map((element) async {
-        switch (element.type) {
-          case FladderItemType.series:
-            return await ref.read(jellyApiProvider).fetchEpisodeFromShow(seriesId: element.id);
-          default:
-            return [element];
+        var expandedList =
+            newList.expand((element) => element).toList().where((element) => element.playAble).toList().uniqueBy(
+                  (value) => value.id,
+                );
+
+        if (shuffle) {
+          expandedList.shuffle();
         }
+
+        PlaybackModel? model = await ref.read(playbackModelHelper).createPlaybackModel(
+              context,
+              expandedList.firstOrNull,
+              libraryQueue: expandedList,
+            );
+
+        return (model, expandedList);
       }));
 
-      var expandedList =
-          newList.expand((element) => element).toList().where((element) => element.playAble).toList().uniqueBy(
-                (value) => value.id,
-              );
+      loadingHandle = _showLoadingIndicator(context, null, op);
 
-      if (shuffle) {
-        expandedList.shuffle();
+      final result = await op.valueOrCancellation(null);
+      if (loadingHandle.isCanceled || result == null) {
+        loadingHandle.dismiss();
+        if (!loadingHandle.isCanceled && context.mounted) {
+          FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+        }
+        return;
       }
 
-      PlaybackModel? model = await ref.read(playbackModelHelper).createPlaybackModel(
-            context,
-            expandedList.firstOrNull,
-            libraryQueue: expandedList,
-          );
+      final PlaybackModel? model = result.$1;
+      final List<ItemBaseModel> expandedList = result.$2;
 
-      return (model, expandedList);
-    }));
-
-    _showLoadingIndicator(context, null, op);
-
-    final result = await op.valueOrCancellation(null);
-    if (op.isCanceled || result == null) {
-      if (!op.isCanceled) {
-        try {
-          Navigator.of(context, rootNavigator: true).pop();
-        } catch (e) {
-          log('Error closing loading dialog: $e');
+      if (context.mounted) {
+        await _playVideo(
+          context,
+          ref: ref,
+          queue: expandedList,
+          current: model,
+          loadingHandle: loadingHandle,
+          onBeforeOpenPlayer: () => _isStartingVideoPlayback = false,
+        );
+        if (context.mounted) {
+          RefreshState.maybeOf(context)?.refresh();
         }
+      } else {
+        loadingHandle.dismiss();
+      }
+    } catch (_) {
+      loadingHandle?.dismiss();
+      if (!(loadingHandle?.isCanceled ?? false) && context.mounted) {
         FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       }
-      return;
-    }
-
-    final PlaybackModel? model = result.$1;
-    final List<ItemBaseModel> expandedList = result.$2;
-
-    if (context.mounted) {
-      await _playVideo(context, ref: ref, queue: expandedList, current: model, cancelOperation: op);
-      if (context.mounted) {
-        RefreshState.maybeOf(context)?.refresh();
-      }
+    } finally {
+      loadingHandle?.dismiss();
+      _isStartingVideoPlayback = false;
     }
   }
 
   Future<void> playMusicItems(BuildContext context, WidgetRef ref, {bool shuffle = false}) async {
     if (isEmpty) return;
 
+    final videoPlayerNotifier = ref.read(videoPlayerProvider.notifier);
     final op = CancelableOperation.fromFuture(Future(() async {
       final newList = await Future.wait(map((element) async {
         switch (element) {
@@ -755,74 +794,117 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
       return (model, expandedList);
     }));
 
-    _showLoadingIndicator(context, null, op);
-
-    final result = await op.valueOrCancellation(null);
-    if (op.isCanceled || result == null) {
-      if (!op.isCanceled) {
-        try {
-          Navigator.of(context, rootNavigator: true).pop();
-        } catch (e) {
-          log('Error closing loading dialog: $e');
-        }
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
-    }
-
-    final PlaybackModel? model = result.$1;
-    final List<ItemBaseModel> expandedList = result.$2;
-
-    if (model == null || expandedList.isEmpty) {
-      try {
-        Navigator.of(context, rootNavigator: true).pop();
-      } catch (e) {
-        log('Error closing loading dialog: $e');
-      }
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      return;
-    }
-
-    final currentIndex =
-        expandedList.indexWhere((element) => element.id == model.item.id).clamp(0, expandedList.length - 1);
-    final actualStartPosition = await model.startDuration() ?? Duration.zero;
+    final loadingHandle = _showLoadingIndicator(context, null, op);
 
     try {
-      Navigator.of(context, rootNavigator: true).pop();
-    } catch (_) {}
+      final result = await op.valueOrCancellation(null);
+      if (loadingHandle.isCanceled || result == null) {
+        loadingHandle.dismiss();
+        if (!loadingHandle.isCanceled && context.mounted) {
+          FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+        }
+        return;
+      }
 
-    await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
-          model,
-          expandedList,
-          currentIndex,
-          actualStartPosition,
-        );
+      final PlaybackModel? model = result.$1;
+      final List<ItemBaseModel> expandedList = result.$2;
 
-    if (context.mounted) {
-      RefreshState.maybeOf(context)?.refresh();
+      if (model == null || expandedList.isEmpty) {
+        loadingHandle.dismiss();
+        if (context.mounted) {
+          FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+        }
+        return;
+      }
+
+      final currentIndex =
+          expandedList.indexWhere((element) => element.id == model.item.id).clamp(0, expandedList.length - 1);
+      final actualStartPosition = await model.startDuration() ?? Duration.zero;
+      if (loadingHandle.isCanceled) return;
+
+      loadingHandle.dismiss();
+
+      await videoPlayerNotifier.loadAudioPlaybackItem(
+        model,
+        expandedList,
+        currentIndex,
+        actualStartPosition,
+      );
+
+      if (context.mounted) {
+        RefreshState.maybeOf(context)?.refresh();
+      }
+    } catch (_) {
+      if (!loadingHandle.isCanceled && context.mounted) {
+        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+      }
+    } finally {
+      loadingHandle.dismiss();
     }
   }
 }
 
-Future<void> _showLoadingIndicator(BuildContext context, ItemBaseModel? item, CancelableOperation op) async {
-  return showDialog(
+bool _isStartingVideoPlayback = false;
+
+class _LoadingDialogHandle {
+  final NavigatorState _rootNav;
+  final DialogRoute<void> _route;
+  final CancelableOperation _op;
+  bool _canceled = false;
+
+  _LoadingDialogHandle._(this._rootNav, this._route, this._op);
+
+  bool get isCanceled => _canceled || _op.isCanceled;
+
+  void cancel() {
+    if (_canceled) return;
+    _canceled = true;
+    try {
+      _op.cancel();
+    } catch (_) {}
+    dismiss();
+  }
+
+  void dismiss() {
+    if (_route.isActive) {
+      _rootNav.removeRoute(_route);
+    }
+  }
+}
+
+_LoadingDialogHandle _showLoadingIndicator(BuildContext context, ItemBaseModel? item, CancelableOperation op) {
+  final rootNav = Navigator.of(context, rootNavigator: true);
+  late final _LoadingDialogHandle handle;
+  final route = DialogRoute<void>(
+    context: rootNav.context,
     barrierDismissible: false,
-    useRootNavigator: true,
-    context: context,
-    builder: (context) => _LoadIndicatorCancelable(op: op, item: item),
+    builder: (dialogContext) => _LoadIndicatorCancelable(
+      item: item,
+      onCancel: () => handle.cancel(),
+    ),
   );
+  handle = _LoadingDialogHandle._(rootNav, route, op);
+  rootNav.push(route);
+  return handle;
 }
 
 class _LoadIndicatorCancelable extends StatelessWidget {
   final ItemBaseModel? item;
-  final CancelableOperation op;
-  const _LoadIndicatorCancelable({required this.op, this.item});
+  final VoidCallback onCancel;
+  const _LoadIndicatorCancelable({required this.onCancel, this.item});
 
   @override
   Widget build(BuildContext context) {
     final radius = const BorderRadius.all(Radius.circular(4));
 
-    return Dialog(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          onCancel();
+        }
+      },
+      child: Dialog(
       constraints: const BoxConstraints(
         maxWidth: 450,
         maxHeight: 500,
@@ -902,16 +984,12 @@ class _LoadIndicatorCancelable extends StatelessWidget {
             if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad)
               IconButton(
                 tooltip: context.localized.close,
-                onPressed: () {
-                  try {
-                    op.cancel();
-                  } catch (_) {}
-                  Navigator.of(context, rootNavigator: true).pop();
-                },
+                onPressed: onCancel,
                 icon: const Icon(IconsaxPlusLinear.close_square),
               ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -924,56 +1002,79 @@ Future<void> _playVideo(
   List<ItemBaseModel>? queue,
   required WidgetRef ref,
   VoidCallback? onPlayerExit,
-  CancelableOperation? cancelOperation,
+  VoidCallback? onBeforeOpenPlayer,
+  _LoadingDialogHandle? loadingHandle,
 }) async {
+  final isDesktop = AdaptiveLayout.maybeOf(context)?.data.isDesktop ?? false;
+  final videoPlayer = ref.read(videoPlayerProvider);
+  final videoPlayerNotifier = ref.read(videoPlayerProvider.notifier);
+
   if (current == null) {
+    loadingHandle?.dismiss();
     if (context.mounted) {
-      try {
-        Navigator.of(context, rootNavigator: true).pop();
-      } catch (e) {
-        log('Error closing loading dialog: $e');
-      }
       FladderSnack.show(context.localized.unableToPlayMedia, context: context);
     }
     return;
   }
 
-  if (cancelOperation?.isCanceled ?? false) return;
+  if (loadingHandle?.isCanceled ?? false) {
+    loadingHandle?.dismiss();
+    return;
+  }
 
-  final actualStartPosition = startPosition ?? await current.startDuration() ?? Duration.zero;
+  final Duration actualStartPosition;
+  final bool loadedCorrectly;
+  try {
+    actualStartPosition = startPosition ?? await current.startDuration() ?? Duration.zero;
+    if (loadingHandle?.isCanceled ?? false) {
+      loadingHandle?.dismiss();
+      return;
+    }
 
-  final loadedCorrectly = await ref.read(videoPlayerProvider.notifier).loadPlaybackItem(
-        current,
-        actualStartPosition,
-      );
-
-  if (!loadedCorrectly) {
-    if (context.mounted) {
-      try {
-        Navigator.of(context, rootNavigator: true).pop();
-      } catch (e) {
-        log('Error closing loading dialog: $e');
-      }
+    loadedCorrectly = await videoPlayerNotifier.loadPlaybackItem(
+      current,
+      actualStartPosition,
+    );
+  } catch (_) {
+    loadingHandle?.dismiss();
+    if (!(loadingHandle?.isCanceled ?? false) && context.mounted) {
       FladderSnack.show(context.localized.errorOpeningMedia, context: context);
     }
     return;
   }
 
-  if (cancelOperation?.isCanceled ?? false) return;
+  if (loadingHandle?.isCanceled ?? false) {
+    loadingHandle?.dismiss();
+    if (loadedCorrectly) {
+      unawaited(videoPlayer.stop().catchError((_) {}));
+    }
+    return;
+  }
 
-  try {
-    Navigator.of(context, rootNavigator: true).pop();
-  } catch (_) {}
+  if (!loadedCorrectly) {
+    loadingHandle?.dismiss();
+    if (context.mounted) {
+      FladderSnack.show(context.localized.errorOpeningMedia, context: context);
+    }
+    return;
+  }
 
-  if (cancelOperation?.isCanceled ?? false) return;
+  loadingHandle?.dismiss();
 
-  await ref.read(videoPlayerProvider.notifier).openPlayer(context);
-  if (AdaptiveLayout.of(context).isDesktop && defaultTargetPlatform != TargetPlatform.macOS) {
+  if (!context.mounted) {
+    unawaited(videoPlayer.stop().catchError((_) {}));
+    return;
+  }
+
+  onBeforeOpenPlayer?.call();
+  await videoPlayerNotifier.openPlayer(context);
+  await videoPlayer.waitForPendingStop();
+  if (context.mounted && isDesktop && defaultTargetPlatform != TargetPlatform.macOS) {
     fullScreenHelper.closeFullScreen(ref);
   }
 
   if (context.mounted) {
-    if (cancelOperation?.isCanceled ?? false) return;
+    if (loadingHandle?.isCanceled ?? false) return;
     await context.refreshData();
   }
 

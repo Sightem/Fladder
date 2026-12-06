@@ -31,6 +31,7 @@ import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/subtitle_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/sleep_timer_provider.dart';
+import 'package:fladder/providers/video_bookmarks_provider.dart';
 import 'package:fladder/providers/video_picture_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/providers/window_title_provider.dart';
@@ -542,34 +543,80 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     smtc?.setPlaybackStatus(playing ? PlaybackStatus.playing : PlaybackStatus.paused);
   }
 
+  Future<void>? _pendingStop;
+
+  Future<void> waitForPendingStop({Duration timeout = const Duration(seconds: 2)}) async {
+    final pending = _pendingStop;
+    if (pending == null) return;
+    try {
+      await pending.timeout(timeout);
+    } catch (_) {}
+  }
+
+  void _clearMediaSession() {
+    ref.read(sleepTimerProvider.notifier).cancel();
+    smtc?.setPlaybackStatus(PlaybackStatus.stopped);
+    smtc?.clearMetadata();
+    smtc?.disableSmtc();
+    mediaItem.value = null;
+    playbackState.add(
+      playbackState.value.copyWith(
+        playing: false,
+        processingState: AudioProcessingState.completed,
+        controls: [],
+      ),
+    );
+    ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.disposed));
+  }
+
   @override
-  Future<void> stop({bool keepMediaSession = false}) async {
+  Future<void> stop({bool keepMediaSession = false}) {
+    if (!keepMediaSession) {
+      _clearMediaSession();
+    }
+    final existing = _pendingStop;
+    if (existing != null) return existing;
+    final future = _stopInternal(keepMediaSession: keepMediaSession);
+    _pendingStop = future;
+    future.whenComplete(() {
+      if (identical(_pendingStop, future)) {
+        _pendingStop = null;
+      }
+    });
+    return future;
+  }
+
+  Future<void> _stopInternal({bool keepMediaSession = false}) async {
     _pausedByInterruption = false;
     if (_isStopped) return;
     _isStopped = true;
     _lastCompleted = false;
+
+    ref.read(abLoopProvider.notifier).clear();
 
     if (_player is LibMPV) {
       (_player as LibMPV).setMusicPlaybackMode(false);
     }
 
     if (!keepMediaSession) {
-      ref.read(sleepTimerProvider.notifier).cancel();
-      smtc?.setPlaybackStatus(PlaybackStatus.stopped);
-      smtc?.clearMetadata();
-      smtc?.disableSmtc();
-      mediaItem.value = null;
-      playbackState.add(
-        playbackState.value.copyWith(
-          playing: false,
-          processingState: AudioProcessingState.completed,
-          controls: [],
-        ),
-      );
+      _clearMediaSession();
     }
 
     final playbackModel = ref.read(playBackModel);
-    if (playbackModel == null) return;
+    if (playbackModel == null) {
+      if (_isAudioQueueMode) {
+        await _serial(() async {
+          _isAudioQueueMode = false;
+          await _playlistIndexSub?.cancel();
+          _playlistIndexSub = null;
+          _mpvNext = null;
+          _mpvCurrentIndex = 0;
+          _mpvGeneration++;
+          await _restorePreviousPlayer();
+        });
+      }
+      return;
+    }
 
     // Capture position & duration BEFORE stopping the backend, since mpv/mdk
     // can reset their reported position to Duration.zero on stop().

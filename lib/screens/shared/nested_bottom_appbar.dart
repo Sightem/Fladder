@@ -11,10 +11,16 @@ class NestedBottomAppBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final enableBlur = ref.watch(clientSettingsProvider.select((value) => value.enableBlurEffects));
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final bottomInset = mediaPadding.bottom;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, bottomInset > 0 ? bottomInset + 6 : 14),
+      padding: EdgeInsets.fromLTRB(
+        20 + mediaPadding.left,
+        4,
+        20 + mediaPadding.right,
+        bottomInset > 0 ? bottomInset + 6 : 14,
+      ),
       child: FladderLiquidGlass(
         borderRadius: BorderRadius.circular(31),
         enableBlur: enableBlur,

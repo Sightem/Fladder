@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -14,6 +16,7 @@ import 'package:fladder/providers/pip_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/sleep_timer_provider.dart';
+import 'package:fladder/providers/smart_rewind_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/shared/animated_fade_size.dart';
@@ -23,7 +26,6 @@ import 'package:fladder/util/fladder_image.dart';
 import 'package:fladder/util/list_padding.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/widgets/full_screen_helpers/full_screen_wrapper.dart';
-import 'package:fladder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
 import 'package:fladder/widgets/shared/progress_floating_button.dart';
 
 class VideoPlayerNextWrapper extends ConsumerStatefulWidget {
@@ -44,6 +46,7 @@ class VideoPlayerNextWrapper extends ConsumerStatefulWidget {
 class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper> {
   bool show = false;
   bool showOverwrite = false;
+  bool _isClosing = false;
   late RestartableTimerController timerController =
       RestartableTimerController(const Duration(seconds: 30), const Duration(milliseconds: 33), onTimeout: onTimeOut);
 
@@ -129,15 +132,24 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
   }
 
   Future<void> closePlayer() async {
+    if (_isClosing) return;
+    _isClosing = true;
+    final route = ModalRoute.of(context);
     clearOverlaySettings();
-    try {
-      await ref.read(videoPlayerProvider).stop().timeout(const Duration(seconds: 2));
-    } catch (_) {}
+    unawaited(ref.read(videoPlayerProvider).stop().catchError((_) {}));
     await WidgetsBinding.instance.endOfFrame;
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted || route == null || !route.isActive) return;
+    final navigator = route.navigator ?? Navigator.of(context);
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
   }
 
   Future<void> clearOverlaySettings() async {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.pointer) {
       resetAppScreenBrightness();
     } else {
@@ -147,6 +159,9 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
       statusBarIconBrightness: ref.read(clientSettingsProvider.select((value) => value.statusBarBrightness(context))),
     ));
+    ref.read(videoPlayerLockedProvider.notifier).state = false;
+    ref.read(playerOrientationOverrideProvider.notifier).state = null;
+    ref.read(smartRewindProvider.notifier).clear();
   }
 
   @override
@@ -165,10 +180,8 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     double padding = show ? 16 : 0;
 
     ref.listen(mediaPlaybackProvider, (previous, next) => determineShow(next));
-    return Hero(
-      tag: videoPlayerHeroTag,
-      child: Stack(
-        children: [
+    return Stack(
+      children: [
           if (nextUp != null)
             AnimatedAlign(
               duration: animSpeed,
@@ -329,21 +342,20 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
               ),
             ),
           ),
-          if (AdaptiveLayout.of(context).isDesktop)
-            IgnorePointer(
-              ignoring: !show,
-              child: AnimatedOpacity(
-                duration: animSpeed,
-                opacity: show ? 1 : 0,
-                child: const Align(
-                  alignment: Alignment.topRight,
-                  child: DefaultTitleBar(),
+            if (AdaptiveLayout.of(context).isDesktop)
+              IgnorePointer(
+                ignoring: !show,
+                child: AnimatedOpacity(
+                  duration: animSpeed,
+                  opacity: show ? 1 : 0,
+                  child: const Align(
+                    alignment: Alignment.topRight,
+                    child: DefaultTitleBar(),
+                  ),
                 ),
               ),
-            ),
-        ],
-      ),
-    );
+          ],
+        );
   }
 }
 
