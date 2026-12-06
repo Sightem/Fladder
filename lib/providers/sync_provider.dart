@@ -42,11 +42,13 @@ import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/connectivity_provider.dart';
 import 'package:fladder/providers/service_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
+import 'package:fladder/providers/settings/smart_sync_settings_provider.dart';
 import 'package:fladder/providers/sync/background_download_provider.dart';
 import 'package:fladder/providers/sync/sync_provider_media.dart';
 import 'package:fladder/providers/sync/sync_provider_overlay.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
+import 'package:fladder/services/ios_storage_service.dart';
 import 'package:fladder/util/duration_extensions.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/string_extensions.dart';
@@ -96,6 +98,13 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
         if (updatedItem?.isSuccessful == true) {
           final syncedItem = item.copyWith(unSyncedData: false);
           await _db.insertItem(syncedItem);
+          if (ref.read(smartSyncSettingsProvider).autoDeleteWatchedDownloads &&
+              syncedItem.userData?.played == true &&
+              syncedItem.parentId == null &&
+              syncedItem.itemModel is MovieModel &&
+              !syncedItem.videoFile.existsSync()) {
+            await _deleteSyncedItemAndFiles(syncedItem);
+          }
         } else {
           break;
         }
@@ -109,6 +118,9 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
 
   void _init() {
     cleanupTemporaryFiles();
+    if (!kIsWeb && Platform.isIOS && mainDirectory.existsSync()) {
+      unawaited(IosStorageService.excludeFromBackup(mainDirectory.path));
+    }
     ref.listen(
       userProvider,
       (previous, next) {
@@ -237,6 +249,12 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
         final noMedia = File(path.joinAll([directory?.path ?? "", ".nomedia"]));
         noMedia.writeAsString('');
         noMedia.createSync();
+        if (Platform.isIOS) {
+          unawaited(IosStorageService.excludeFromBackup(mainDirectory.path));
+          if (directory != null) {
+            unawaited(IosStorageService.excludeFromBackup(directory.path));
+          }
+        }
       }
       return directory;
     } catch (e) {
@@ -843,34 +861,106 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
       {DateTime? datePlayed, required bool played, bool responseSuccessful = false}) async {
     if (itemId == null) return;
 
-    final syncedItem = _db.getItem(itemId).getSingleOrNull();
-    syncedItem.then((item) async {
-      if (item == null) return;
-      final updatedUserData = item.userData?.copyWith(
-        played: played,
-        playbackPositionTicks: 0,
-        progress: 0.0,
-        lastPlayed: datePlayed ?? DateTime.now().toUtc(),
-      );
-      SyncedItem updatedItem = item.copyWith(userData: updatedUserData, unSyncedData: !responseSuccessful);
+    final item = await _db.getItem(itemId).getSingleOrNull();
+    if (item == null) return;
+    final updatedUserData = item.userData?.copyWith(
+      played: played,
+      playbackPositionTicks: 0,
+      progress: 0.0,
+      lastPlayed: datePlayed ?? DateTime.now().toUtc(),
+    );
+    final updatedItem = item.copyWith(userData: updatedUserData, unSyncedData: !responseSuccessful);
 
-      List<SyncedItem> children = [];
-      final shouldUpdateChildren = {FladderItemType.series, FladderItemType.season}.contains(item.itemModel?.type);
-      if (shouldUpdateChildren) {
-        // Update child items with the same played status, jellyfin server does this was well
-        // when marking a series or season as played
-        children = (await getNestedChildren(item))
-            .map((e) => e.copyWith(
-                  userData: e.userData?.copyWith(
-                    played: played,
-                    playbackPositionTicks: 0,
-                    progress: 0.0,
-                  ),
-                ))
-            .toList();
+    List<SyncedItem> children = [];
+    final shouldUpdateChildren = {FladderItemType.series, FladderItemType.season}.contains(item.itemModel?.type);
+    if (shouldUpdateChildren) {
+      // Update child items with the same played status, jellyfin server does this as well
+      // when marking a series or season as played
+      children = (await getNestedChildren(item))
+          .map((e) => e.copyWith(
+                userData: e.userData?.copyWith(
+                  played: played,
+                  playbackPositionTicks: 0,
+                  progress: 0.0,
+                ),
+              ))
+          .toList();
+    }
+    await _db.insertMultipleEntries([updatedItem, ...children]);
+
+    if (played && ref.read(smartSyncSettingsProvider).autoDeleteWatchedDownloads) {
+      await _cleanupWatchedSyncedItem(
+        updatedItem,
+        children: children,
+        responseSuccessful: responseSuccessful,
+      );
+    }
+  }
+
+  /// Cleans up local downloaded media for [itemId] when the item has been
+  /// marked watched and [SmartSyncSettings.autoDeleteWatchedDownloads] is on.
+  Future<bool> cleanupWatchedItemIfEnabled(String itemId, {required bool responseSuccessful}) async {
+    try {
+      if (!ref.read(smartSyncSettingsProvider).autoDeleteWatchedDownloads) return false;
+      final item = await _db.getItem(itemId).getSingleOrNull();
+      if (item == null) return false;
+      return await _cleanupWatchedSyncedItem(item, responseSuccessful: responseSuccessful);
+    } catch (e) {
+      log('Error cleaning up watched download for $itemId: $e');
+      return false;
+    }
+  }
+
+  Future<bool> _cleanupWatchedSyncedItem(
+    SyncedItem item, {
+    List<SyncedItem>? children,
+    required bool responseSuccessful,
+  }) async {
+    final model = item.itemModel;
+    var removedCount = 0;
+
+    if (model is MovieModel) {
+      final hasLocalDownload = item.videoFile.existsSync() || ref.read(downloadTasksProvider(item.id)).hasDownload;
+      if (hasLocalDownload || (item.parentId == null && responseSuccessful)) {
+        if (item.parentId == null && responseSuccessful) {
+          await _deleteSyncedItemAndFiles(item);
+          ref.read(downloadTasksProvider(item.id).notifier).update((state) => DownloadStream.empty());
+          ref
+              .read(activeDownloadTasksProvider.notifier)
+              .update((state) => state.where((element) => element.taskId != item.id).toList());
+          cleanupTemporaryFiles();
+          refresh();
+        } else {
+          await deleteFullSyncFiles(item, null);
+        }
+        if (hasLocalDownload) removedCount++;
       }
-      await _db.insertMultipleEntries([updatedItem, ...children]);
-    });
+    } else if (model is EpisodeModel) {
+      final hasLocalDownload = item.videoFile.existsSync() || ref.read(downloadTasksProvider(item.id)).hasDownload;
+      if (hasLocalDownload) {
+        await deleteFullSyncFiles(item, null);
+        removedCount++;
+      }
+    } else if (model is SeriesModel || model is SeasonModel) {
+      final targetChildren = children ?? await getNestedChildren(item);
+      for (final child in targetChildren) {
+        if (child.itemModel is EpisodeModel &&
+            (child.videoFile.existsSync() || ref.read(downloadTasksProvider(child.id)).hasDownload)) {
+          await deleteFullSyncFiles(child, null);
+          removedCount++;
+        }
+      }
+    }
+
+    if (removedCount > 0) {
+      final name = model?.name ?? '';
+      final message = removedCount == 1 && name.isNotEmpty
+          ? 'Removed watched download: $name'
+          : 'Removed $removedCount watched download${removedCount == 1 ? '' : 's'}';
+      FladderSnack.show(message);
+      return true;
+    }
+    return false;
   }
 
   Future<void> updateFavoriteItem(String? itemId, {required bool isFavorite, bool responseSuccessful = false}) async {

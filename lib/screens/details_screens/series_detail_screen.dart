@@ -30,6 +30,7 @@ import 'package:fladder/util/list_padding.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/people_extension.dart';
 import 'package:fladder/util/router_extension.dart';
+import 'package:fladder/util/smart_sync_helper.dart';
 import 'package:fladder/util/widget_extensions.dart';
 import 'package:fladder/widgets/shared/ensure_visible.dart';
 import 'package:fladder/widgets/shared/item_actions.dart';
@@ -59,20 +60,31 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
     return DetailScaffold(
       label: details?.name ?? "",
       item: details,
-      actions: (context) => details?.generateActions(
-        context,
-        ref,
-        exclude: {
-          ItemActions.play,
-          ItemActions.playFromStart,
-          ItemActions.details,
-        },
-        onDeleteSuccesFully: (item) {
-          if (context.mounted) {
-            context.router.popBack();
-          }
-        },
-      ),
+      actions: (context) {
+        if (details == null) return null;
+        final downloadNextAction = buildSmartDownloadNextAction(
+          context,
+          ref,
+          episodes: details.availableEpisodes ?? const [],
+        );
+        return details.generateActions(
+          context,
+          ref,
+          exclude: {
+            ItemActions.play,
+            ItemActions.playFromStart,
+            ItemActions.details,
+          },
+          otherActions: [
+            ?downloadNextAction,
+          ],
+          onDeleteSuccesFully: (item) {
+            if (context.mounted) {
+              context.router.popBack();
+            }
+          },
+        );
+      },
       onRefresh: () => ref.read(providerId.notifier).fetchDetails(widget.item),
       backDrops: details?.images,
       content: (detailsContext, padding) => details != null
@@ -126,22 +138,41 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
                     ),
                     SelectableIconButton(
                       onPressed: () {
+                        final downloadNextAction = buildSmartDownloadNextAction(
+                          detailsContext,
+                          ref,
+                          episodes: details.availableEpisodes ?? const [],
+                        );
                         showBottomSheetPill(
                           context: detailsContext,
                           item: details,
                           content: (context, scrollController) => ListView(
                             controller: scrollController,
                             shrinkWrap: true,
-                            children: details.generateActions(detailsContext, ref, exclude: {
-                              ItemActions.openParent,
-                              ItemActions.details
-                            }).listTileItems(context, useIcons: true),
+                            children: details
+                                .generateActions(
+                                  detailsContext,
+                                  ref,
+                                  exclude: {
+                                    ItemActions.openParent,
+                                    ItemActions.details,
+                                  },
+                                  otherActions: [
+                                    ?downloadNextAction,
+                                  ],
+                                )
+                                .listTileItems(context, useIcons: true),
                           ),
                         );
                       },
                       selected: false,
                       refreshOnEnd: false,
                       icon: IconsaxPlusLinear.more,
+                    ),
+                    ?buildSmartDownloadNextButton(
+                      detailsContext,
+                      ref,
+                      episodes: details.availableEpisodes ?? const [],
                     ),
                   ],
                 ),

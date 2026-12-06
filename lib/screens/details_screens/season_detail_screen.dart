@@ -20,6 +20,7 @@ import 'package:fladder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:fladder/util/list_padding.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/people_extension.dart';
+import 'package:fladder/util/smart_sync_helper.dart';
 import 'package:fladder/util/string_extensions.dart';
 import 'package:fladder/util/theme_extensions.dart';
 import 'package:fladder/util/widget_extensions.dart';
@@ -46,9 +47,25 @@ class _SeasonDetailScreenState extends ConsumerState<SeasonDetailScreen> {
       label: details?.localizedName(context.localized) ?? "",
       windowTitle: details?.windowTitle(context.localized),
       item: details,
-      actions: (context) => details?.generateActions(context, ref, exclude: {
-        ItemActions.details,
-      }),
+      actions: (context) {
+        if (details == null) return null;
+        final downloadNextAction = buildSmartDownloadNextAction(
+          context,
+          ref,
+          episodes: details.episodes,
+          includeSpecials: details.season == 0,
+        );
+        return details.generateActions(
+          context,
+          ref,
+          exclude: {
+            ItemActions.details,
+          },
+          otherActions: [
+            ?downloadNextAction,
+          ],
+        );
+      },
       onRefresh: () async {
         await ref.read(providerId.notifier).fetchDetails(widget.item.id);
       },
@@ -91,6 +108,12 @@ class _SeasonDetailScreenState extends ConsumerState<SeasonDetailScreen> {
                           selected: details.userData.played,
                           selectedIcon: IconsaxPlusBold.tick_circle,
                           icon: IconsaxPlusLinear.tick_circle,
+                        ),
+                        ?buildSmartDownloadNextButton(
+                          context,
+                          ref,
+                          episodes: details.episodes,
+                          includeSpecials: details.season == 0,
                         ),
                       ],
                     ),

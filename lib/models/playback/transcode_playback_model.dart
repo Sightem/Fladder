@@ -13,6 +13,7 @@ import 'package:fladder/models/items/trick_play_model.dart';
 import 'package:fladder/models/playback/playback_queue_state.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/providers/api_provider.dart';
+import 'package:fladder/providers/sync_provider.dart';
 import 'package:fladder/util/bitrate_helper.dart';
 import 'package:fladder/util/duration_extensions.dart';
 import 'package:fladder/wrappers/media_control_wrapper.dart';
@@ -91,6 +92,14 @@ class TranscodePlaybackModel extends PlaybackModel {
             positionTicks: stopPosition.toRuntimeTicks,
           ),
         );
+
+    final effectiveDuration = totalDuration ?? item.overview.runTime ?? Duration.zero;
+    if (effectiveDuration > Duration.zero && UserData.isPlayed(stopPosition, effectiveDuration) == true) {
+      await ref.read(syncProvider.notifier).cleanupWatchedItemIfEnabled(
+            item.id,
+            responseSuccessful: true,
+          );
+    }
 
     return null;
   }

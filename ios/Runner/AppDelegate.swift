@@ -32,6 +32,39 @@ import workmanager_apple
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    let storageChannel = FlutterMethodChannel(
+      name: "nl.jknaapen.fladder/ios_storage",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    storageChannel.setMethodCallHandler { (call, result) in
+      guard call.method == "excludeFromBackup" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+
+      let path: String?
+      if let args = call.arguments as? [String: Any] {
+        path = args["path"] as? String
+      } else {
+        path = call.arguments as? String
+      }
+
+      guard let resolvedPath = path, !resolvedPath.isEmpty else {
+        result(FlutterError(code: "INVALID_ARGS", message: "Missing path argument", details: nil))
+        return
+      }
+
+      var fileURL = URL(fileURLWithPath: resolvedPath)
+      var resourceValues = URLResourceValues()
+      resourceValues.isExcludedFromBackup = true
+      do {
+        try fileURL.setResourceValues(resourceValues)
+        result(true)
+      } catch {
+        result(FlutterError(code: "IO_ERROR", message: error.localizedDescription, details: nil))
+      }
+    }
   }
 
   // Shows a notification for background tasks when the app is in the foreground

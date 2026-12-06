@@ -123,6 +123,12 @@ class OfflinePlaybackModel extends PlaybackModel {
             );
       } catch (_) {}
     }
+    if (effectiveDuration > Duration.zero && isPlayed == true) {
+      await ref.read(syncProvider.notifier).cleanupWatchedItemIfEnabled(
+            item.id,
+            responseSuccessful: !isOffline,
+          );
+    }
     return null;
   }
 

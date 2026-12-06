@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:fladder/providers/settings/client_settings_provider.dart';
+import 'package:fladder/providers/settings/smart_sync_settings_provider.dart';
 import 'package:fladder/providers/sync/background_download_provider.dart';
 import 'package:fladder/providers/sync_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
@@ -19,9 +20,11 @@ import 'package:fladder/screens/shared/input_fields.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/size_formatting.dart';
+import 'package:fladder/widgets/shared/item_actions.dart';
 
 List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Function setState) {
   final clientSettings = ref.watch(clientSettingsProvider);
+  final smartSyncSettings = ref.watch(smartSyncSettingsProvider);
   final currentFolder = ref.watch(syncProvider.notifier).savePath;
   final canSync = ref.watch(userProvider.select((value) => value?.canDownload ?? false));
 
@@ -185,6 +188,32 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
                 },
               ),
             ),
+          ),
+          SettingsListTile(
+            label: const Text("Auto-delete watched downloads"),
+            subLabel: const Text("Automatically remove local media files after an item is marked watched"),
+            onTap: () => ref
+                .read(smartSyncSettingsProvider.notifier)
+                .setAutoDeleteWatchedDownloads(!smartSyncSettings.autoDeleteWatchedDownloads),
+            trailing: Switch(
+              value: smartSyncSettings.autoDeleteWatchedDownloads,
+              onChanged: (value) =>
+                  ref.read(smartSyncSettingsProvider.notifier).setAutoDeleteWatchedDownloads(value),
+            ),
+          ),
+          SettingsListTileEnum(
+            label: const Text("Download next unwatched episodes"),
+            subLabel: const Text("Quick-download episode count shown on series and season pages"),
+            current: SmartSyncSettings.countLabel(smartSyncSettings.autoDownloadNextCount),
+            itemBuilder: (context) => SmartSyncSettings.nextEpisodeCountOptions
+                .map(
+                  (count) => ItemActionButton(
+                    selected: smartSyncSettings.autoDownloadNextCount == count,
+                    label: Text(SmartSyncSettings.countLabel(count)),
+                    action: () => ref.read(smartSyncSettingsProvider.notifier).setAutoDownloadNextCount(count),
+                  ),
+                )
+                .toList(),
           ),
         ],
       ),
