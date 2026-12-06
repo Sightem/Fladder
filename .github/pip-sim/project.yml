@@ -1,0 +1,39 @@
+name: HomePiP
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  HomePiP:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: dev.fladder.home-pip-test
+      SWIFT_VERSION: "5.0"
+    info:
+      path: App/Info.plist
+      properties:
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+  HomePiPUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: HomePiP
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: dev.fladder.home-pip-uitests
+      GENERATE_INFOPLIST_FILE: YES
+      SWIFT_VERSION: "5.0"
+schemes:
+  HomePiP:
+    build:
+      targets: {HomePiP: all}
+    test:
+      targets: [HomePiPUITests]

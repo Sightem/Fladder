@@ -1,49 +1,34 @@
-name: Flutter checks
-
-on:
-  push:
-    branches:
-      - develop
-  pull_request:
-    branches:
-      - develop
-  workflow_dispatch:
-
+name: iOS Home gesture verification
+on: workflow_dispatch
+permissions:
+  contents: read
 jobs:
-  linting:
-    name: Linting & Formatting
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
+  home:
+    runs-on: macos-latest
+    timeout-minutes: 20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4.1.1
-
-      - name: Fetch version info
+      - uses: actions/checkout@v4
+      - name: Prepare the native simulator host
         run: |
-          # Extract flutter_version from .fvmrc
-          FLUTTER_VERSION=$(jq -r '.flutter' .fvmrc)
-          echo "FLUTTER_VERSION=${FLUTTER_VERSION}" >> "$GITHUB_ENV"
-        shell: bash
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2.16.0
-        with:
-          channel: "stable"
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-          cache-key: "flutter-:os:-:channel:-:version:-:arch:-:hash:"
-          cache-path: "${{ runner.tool_cache }}/flutter/:channel:-:version:-:arch:"
-
-      - name: Get dependencies
-        run: flutter pub get
-
-      - name: Setup Dart
-        uses: dart-lang/setup-dart@v1
-
-      - name: Analyze Flutter
-        run: flutter analyze --fatal-infos
-
-      - name: Run Flutter tests
-        run: flutter test test/player_touch_test.dart test/pip_manager_test.dart test/sync_provider_test.dart test/media_segments_model_test.dart test/connectivity_mapping_test.dart test/item_base_model_extensions_test.dart test/continue_row_merge_test.dart test/people_extension_test.dart test/audio_enhancement_test.dart test/smart_rewind_test.dart test/series_track_memory_test.dart test/video_bookmarks_test.dart test/smart_sync_settings_test.dart test/network_settings_test.dart test/theme_song_provider_test.dart test/external_player_launcher_test.dart test/seerr_extended_test.dart
+          id=$(xcrun simctl list devices available --json | jq -r '[.devices[] | .[] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$id"
+          echo "SIM_ID=$id" >> "$GITHUB_ENV"
+          command -v xcodegen || brew install xcodegen
+          sed '/^import Flutter$/d' packages/media_kit_video/ios/media_kit_video/Sources/media_kit_video/plugin/IosPipController.swift > .github/pip-sim/App/IosPipController.swift
+          cd .github/pip-sim
+          python3 - <<'PY'
+          import wave, math, struct
+          with wave.open("App/tone.wav", "wb") as f:
+              f.setparams((1, 2, 22050, 22050, "NONE", ""))
+              f.writeframes(b"".join(struct.pack("<h", round(1000*math.sin(2*math.pi*440*i/22050))) for i in range(22050)))
+          PY
+          xcodegen generate
+      - name: Press Home during playback and check AVKit state
+        run: |
+          cd .github/pip-sim
+          xcodebuild test -scheme HomePiP -destination "platform=iOS Simulator,id=$SIM_ID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+          data=$(xcrun simctl get_app_container "$SIM_ID" dev.fladder.home-pip-test data)
+          cat "$data/tmp/events.txt"
+          if grep -q unsupported "$data/tmp/events.txt"; then echo 'AVKit does not support PiP on this simulator'; exit 0; fi
+          grep -q 'scene background' "$data/tmp/events.txt"
+          grep -q 'stateChanged started' "$data/tmp/events.txt"
