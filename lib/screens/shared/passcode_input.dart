@@ -172,7 +172,7 @@ class _PinInputState extends State<PinInput> {
     setState(() => code = "");
   }
 
-  static const _keyDigits = <LogicalKeyboardKey, String>{
+  static final Map<LogicalKeyboardKey, String> _keyDigits = {
     LogicalKeyboardKey.digit0: '0',
     LogicalKeyboardKey.digit1: '1',
     LogicalKeyboardKey.digit2: '2',
