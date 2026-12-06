@@ -8,13 +8,14 @@ import Foundation
   import FlutterMacOS
 #endif
 
-// This class avoids data race when called from a thread
+// VideoOutput confines the renderer to its worker. Flutter reads the latest completed frame on its raster thread.
 public class SafeResizableTexture:
   NSObject,
   FlutterTexture,
   ResizableTextureProtocol
 {
-  private let lock = NSRecursiveLock()
+  private let lock = NSLock()
+  private var latestFrame: CVPixelBuffer?
   private var child: ResizableTextureProtocol?
 
   init(_ child: ResizableTextureProtocol) {
@@ -22,35 +23,32 @@ public class SafeResizableTexture:
   }
 
   public func clearChild() {
-    locked {
-      self.child = nil
-    }
+    child = nil
+    publish(nil)
   }
 
   public func resize(_ size: CGSize) {
-    return locked {
-      child?.resize(size)
-    }
+    child?.resize(size)
   }
 
   public func render(_ size: CGSize) {
-    return locked {
-      child?.render(size)
+    guard let child = child else { return }
+    child.render(size)
+    if let frame = child.copyPixelBuffer() {
+      publish(frame.takeRetainedValue())
     }
+  }
+
+  private func publish(_ frame: CVPixelBuffer?) {
+    lock.lock()
+    latestFrame = frame
+    lock.unlock()
   }
 
   public func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
-    return locked {
-      return child?.copyPixelBuffer()
-    }
-  }
-
-  private func locked<T>(do block: () -> T) -> T {
     lock.lock()
-    defer {
-      lock.unlock()
-    }
-
-    return block()
+    defer { lock.unlock() }
+    guard let frame = latestFrame else { return nil }
+    return Unmanaged.passRetained(frame)
   }
 }

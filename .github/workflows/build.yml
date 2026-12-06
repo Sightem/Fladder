@@ -244,6 +244,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4.1.1
 
+      - name: Check nonblocking video frame handoff
+        run: |
+          texture_dir=packages/media_kit_video/common/darwin/Classes/plugin
+          swiftc "$texture_dir"/{ResizableTextureProtocol,SafeResizableTexture,TextureSWContext}.swift \
+            test/native/texture_handoff.swift -o "$RUNNER_TEMP/texture_handoff"
+          "$RUNNER_TEMP/texture_handoff"
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2.19.0
         with:

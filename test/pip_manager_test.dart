@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fladder/wrappers/pip_manager.dart';
@@ -5,6 +7,7 @@ import 'package:fladder/wrappers/pip_manager.dart';
 class _FakePipClient implements PipClient {
   bool supported = true;
   bool autoEnterSupported = true;
+  Completer<bool>? pendingAutoSupport;
   bool startResult = true;
   bool setupResult = true;
 
@@ -28,7 +31,7 @@ class _FakePipClient implements PipClient {
   Future<bool> isSupported() async => supported;
 
   @override
-  Future<bool> isAutoEnterSupported() async => autoEnterSupported;
+  Future<bool> isAutoEnterSupported() async => pendingAutoSupport?.future ?? Future.value(autoEnterSupported);
 
   @override
   Future<bool> setup({
@@ -104,6 +107,19 @@ class PlaybackStateSnapshot {
 }
 
 void main() {
+  test('an old automatic PiP setup cannot re-arm a stopped video', () async {
+    final client = _FakePipClient()..pendingAutoSupport = Completer<bool>();
+    final manager = PipManager(client: client);
+    final setup = manager.enable(aspectWidth: 16, aspectHeight: 9, autoEnter: true);
+    await Future<void>.delayed(Duration.zero);
+    await manager.disable();
+    client.pendingAutoSupport!.complete(true);
+    expect(await setup, isFalse);
+    expect(client.setupCalls, isEmpty);
+    expect(client.stopCount, 1);
+    await manager.dispose();
+  });
+
   group('PipManager', () {
     test('enable calls setup with aspect ratio and propagates autoEnter=true', () async {
       final fake = _FakePipClient();

@@ -18,10 +18,8 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
   private let handle: OpaquePointer
   private let updateCallback: UpdateCallback
   private var renderContext: OpaquePointer?
-  private var textureContexts = SwappableObjectManager<TextureSWContext>(
-    objects: [],
-    skipCheckArgs: true
-  )
+  private var buffers: TextureSWContext?
+  private var completedFrame: CVPixelBuffer?
 
   init(
     handle: OpaquePointer,
@@ -36,17 +34,12 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
   }
 
   deinit {
-    disposePixelBuffer()
     disposeMPV()
   }
 
   public func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
-    let textureContext = textureContexts.current
-    if textureContext == nil {
-      return nil
-    }
-
-    return Unmanaged.passRetained(textureContext!.pixelBuffer)
+    guard let frame = completedFrame else { return nil }
+    return Unmanaged.passRetained(frame)
   }
 
   private func initMPV() {
@@ -83,41 +76,17 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
     }
 
     NSLog("TextureSW: resize: \(size.width)x\(size.height)")
-    createPixelBuffer(size)
-  }
-
-  private func createPixelBuffer(_ size: CGSize) {
-    disposePixelBuffer()
-
-    textureContexts.reinit(
-      objects: [
-        TextureSWContext(size: size),
-        TextureSWContext(size: size),
-        TextureSWContext(size: size),
-      ],
-      skipCheckArgs: true
-    )
-  }
-
-  private func disposePixelBuffer() {
-    textureContexts.reinit(objects: [], skipCheckArgs: true)
+    buffers = TextureSWContext(size: size)
   }
 
   public func render(_ size: CGSize) {
     guard let renderContext = renderContext else {
       return
     }
-    guard let frame = textureContexts.nextAvailable() else { return }
-    let buffer = frame.pixelBuffer
-    guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else {
-      textureContexts.recycle(frame)
-      return
-    }
+    guard let buffer = buffers?.nextBuffer(),
+          CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { return }
     defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-    guard let base = CVPixelBufferGetBaseAddress(buffer) else {
-      textureContexts.recycle(frame)
-      return
-    }
+    guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
 
     var dimensions = (Int32(size.width), Int32(size.height))
     var stride = CVPixelBufferGetBytesPerRow(buffer)
@@ -137,9 +106,7 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
     }
 
     if status >= 0 {
-      textureContexts.pushAsReady(frame)
-    } else {
-      textureContexts.recycle(frame)
+      completedFrame = buffer
     }
   }
 }

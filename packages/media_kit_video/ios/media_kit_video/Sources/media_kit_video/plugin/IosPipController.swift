@@ -33,6 +33,13 @@ public final class IosPipManager: NSObject {
     return false
   }
 
+  public var isPreparingAutomaticStart: Bool {
+    if #available(iOS 15.0, *) {
+      return (impl as? IosPipControllerImpl)?.isPreparingAutomaticStart ?? false
+    }
+    return false
+  }
+
   public var isActive: Bool {
     if #available(iOS 15.0, *) {
       return (impl as? IosPipControllerImpl)?.isActive ?? false
@@ -48,7 +55,11 @@ public final class IosPipManager: NSObject {
     super.init()
 
     if #available(iOS 15.0, *) {
-      impl = IosPipControllerImpl(channel: channel) { registrar.viewController?.viewIfLoaded?.window }
+      impl = IosPipControllerImpl(channel: channel) {
+        if let window = registrar.viewController?.viewIfLoaded?.window { return window }
+        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+          .first { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }?.keyWindow
+      }
     }
 
     channel.setMethodCallHandler { [weak self] call, result in
@@ -180,9 +191,11 @@ private final class IosPipControllerImpl: NSObject,
   private let stateLock = NSLock()
   private var _isArmed: Bool = false
   private var _isActive: Bool = false
+  private var _preparingAutomaticStart = false
   private var _displayLayerRef: AVSampleBufferDisplayLayer?
 
-  private var isPlaying: Bool = true
+  private var autoEnterRequested = false
+  private var isPlaying: Bool = false
   private var positionSeconds: Double = 0.0
   private var durationSeconds: Double = 0.0
   private var playbackRate: Double = 1.0
@@ -193,9 +206,6 @@ private final class IosPipControllerImpl: NSObject,
     label: "com.alexmercerind.media_kit_video.pip.frames",
     qos: .userInteractive
   )
-  private var pixelBufferPool: CVPixelBufferPool?
-  private var poolWidth: Int = 0
-  private var poolHeight: Int = 0
   private var hasEnqueuedFrame: Bool = false
   private var lastEnqueuedSize: CGSize = .zero
 
@@ -209,6 +219,19 @@ private final class IosPipControllerImpl: NSObject,
     stateLock.lock()
     defer { stateLock.unlock() }
     return _isActive
+  }
+
+  private(set) var isPreparingAutomaticStart: Bool {
+    get {
+      stateLock.lock()
+      defer { stateLock.unlock() }
+      return _preparingAutomaticStart
+    }
+    set {
+      stateLock.lock()
+      _preparingAutomaticStart = newValue
+      stateLock.unlock()
+    }
   }
 
   private func setArmed(_ value: Bool) {
@@ -240,6 +263,12 @@ private final class IosPipControllerImpl: NSObject,
     self.sourceWindow = sourceWindow
     super.init()
     NotificationCenter.default.addObserver(
+      self, selector: #selector(sceneWillDeactivate(_:)), name: UIScene.willDeactivateNotification, object: nil
+    )
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(sceneDidActivate(_:)), name: UIScene.didActivateNotification, object: nil
+    )
+    NotificationCenter.default.addObserver(
       self,
       selector: #selector(handleDisplayLayerRecoveryNotification),
       name: UIApplication.didBecomeActiveNotification,
@@ -256,6 +285,27 @@ private final class IosPipControllerImpl: NSObject,
   deinit {
     NotificationCenter.default.removeObserver(self)
     cancelPendingStart(result: false)
+  }
+
+  @objc private func sceneWillDeactivate(_ notification: Notification) {
+    guard autoEnterRequested, isPlaying, !isActive,
+          let window = sourceWindow(), (notification.object as? UIWindowScene) === window.windowScene,
+          let view = pipView, view.superview === window else { return }
+    // Expose the actual inline AVKit surface for the system's Home transition.
+    // Flutter owns the foreground video and all interactive controls while the scene is active.
+    isPreparingAutomaticStart = true
+    window.bringSubviewToFront(view)
+    frameSource?.pipRequestFrame()
+  }
+
+  @objc private func sceneDidActivate(_ notification: Notification) {
+    guard let window = sourceWindow(), (notification.object as? UIWindowScene) === window.windowScene else { return }
+    isPreparingAutomaticStart = false
+    if let view = pipView, view.superview === window {
+      window.sendSubviewToBack(view)
+    } else if autoEnterRequested {
+      _ = setup(autoEnterEnabled: true)
+    }
   }
 
   @objc private func handleDisplayLayerRecoveryNotification() {
@@ -341,6 +391,7 @@ private final class IosPipControllerImpl: NSObject,
   }
 
   func setup(autoEnterEnabled: Bool) -> Bool {
+    autoEnterRequested = autoEnterEnabled
     guard isSupported() else {
       return false
     }
@@ -361,7 +412,7 @@ private final class IosPipControllerImpl: NSObject,
       pipController = controller
     }
 
-    pipController?.canStartPictureInPictureAutomaticallyFromInline = autoEnterEnabled
+    pipController?.canStartPictureInPictureAutomaticallyFromInline = autoEnterEnabled && isPlaying
     setArmed(true)
 
     frameSource?.pipRequestFrame()
@@ -371,6 +422,8 @@ private final class IosPipControllerImpl: NSObject,
   }
 
   func disableAutoEnter() {
+    autoEnterRequested = false
+    isPreparingAutomaticStart = false
     setArmed(false)
     pipController?.canStartPictureInPictureAutomaticallyFromInline = false
     if !isActive {
@@ -387,7 +440,7 @@ private final class IosPipControllerImpl: NSObject,
     configureAudioSessionForPlayback()
 
     if pipController == nil {
-      guard setup(autoEnterEnabled: false) else {
+      guard setup(autoEnterEnabled: autoEnterRequested) else {
         completion(false)
         return
       }
@@ -462,10 +515,18 @@ private final class IosPipControllerImpl: NSObject,
       || (abs(self.durationSeconds - durationSeconds) >= 0.5)
       || (abs(self.playbackRate - rate) >= 0.01)
 
+    let startedPlaying = playing && !self.isPlaying
     self.isPlaying = playing
     self.positionSeconds = max(0.0, positionSeconds)
     self.durationSeconds = max(0.0, durationSeconds)
     self.playbackRate = rate > 0 ? rate : 1.0
+
+    if startedPlaying && autoEnterRequested && pipController == nil {
+      _ = setup(autoEnterEnabled: true)
+    }
+    if stateChanged {
+      pipController?.canStartPictureInPictureAutomaticallyFromInline = autoEnterRequested && playing
+    }
 
     var jumped = false
     if let displayLayer = pipView?.displayLayer {
@@ -477,7 +538,7 @@ private final class IosPipControllerImpl: NSObject,
         if stateChanged || jumped {
           CMTimebaseSetTime(tb, time: CMTime(seconds: self.positionSeconds, preferredTimescale: 600))
         }
-        CMTimebaseSetRate(tb, rate: playing ? self.playbackRate : 0.0)
+        if stateChanged { CMTimebaseSetRate(tb, rate: playing ? self.playbackRate : 0.0) }
       }
       if jumped && isActive {
         frameQueue.async {
@@ -492,6 +553,8 @@ private final class IosPipControllerImpl: NSObject,
   }
 
   func dispose() {
+    autoEnterRequested = false
+    isPreparingAutomaticStart = false
     setArmed(false)
     cancelPendingStart(result: false)
     if let controller = pipController, controller.isPictureInPictureActive {
@@ -516,9 +579,6 @@ private final class IosPipControllerImpl: NSObject,
     setDisplayLayerRef(nil)
 
     frameQueue.sync {
-      self.pixelBufferPool = nil
-      self.poolWidth = 0
-      self.poolHeight = 0
       self.hasEnqueuedFrame = false
       self.lastEnqueuedSize = .zero
     }
@@ -536,100 +596,13 @@ private final class IosPipControllerImpl: NSObject,
 
     guard let displayLayer = currentDisplayLayer else { return }
 
+    // The render pool keeps this surface immutable until the display layer releases the sample.
     frameQueue.sync {
-      guard let dstBuffer = self.copyToPooledPixelBuffer(srcBuffer, width: width, height: height) else {
-        return
-      }
-      self.enqueueCopiedPixelBuffer(dstBuffer, width: width, height: height, to: displayLayer)
+      self.enqueueSample(srcBuffer, width: width, height: height, to: displayLayer)
     }
   }
 
-  private func ensurePool(width: Int, height: Int) -> CVPixelBufferPool? {
-    if let pool = pixelBufferPool, poolWidth == width, poolHeight == height {
-      return pool
-    }
-    pixelBufferPool = nil
-    poolWidth = width
-    poolHeight = height
-
-    let poolAttrs: [CFString: Any] = [
-      kCVPixelBufferPoolMinimumBufferCountKey: 4
-    ]
-    let bufferAttrs: [CFString: Any] = [
-      kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
-      kCVPixelBufferWidthKey: width,
-      kCVPixelBufferHeightKey: height,
-      kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
-      kCVPixelBufferMetalCompatibilityKey: true,
-    ]
-    var newPool: CVPixelBufferPool?
-    let status = CVPixelBufferPoolCreate(
-      kCFAllocatorDefault,
-      poolAttrs as CFDictionary,
-      bufferAttrs as CFDictionary,
-      &newPool
-    )
-    if status == kCVReturnSuccess {
-      pixelBufferPool = newPool
-    }
-    return pixelBufferPool
-  }
-
-  private func allocatePooledPixelBuffer(width: Int, height: Int) -> CVPixelBuffer? {
-    guard let pool = ensurePool(width: width, height: height) else { return nil }
-    var pixelBuffer: CVPixelBuffer?
-    let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBuffer)
-    guard status == kCVReturnSuccess, let dst = pixelBuffer else { return nil }
-
-    CVBufferSetAttachment(
-      dst,
-      kCVImageBufferColorPrimariesKey,
-      kCVImageBufferColorPrimaries_ITU_R_709_2,
-      .shouldPropagate
-    )
-    CVBufferSetAttachment(
-      dst,
-      kCVImageBufferTransferFunctionKey,
-      kCVImageBufferTransferFunction_ITU_R_709_2,
-      .shouldPropagate
-    )
-    return dst
-  }
-
-  private func copyToPooledPixelBuffer(_ src: CVPixelBuffer, width: Int, height: Int) -> CVPixelBuffer? {
-    guard let dst = allocatePooledPixelBuffer(width: width, height: height) else {
-      return nil
-    }
-
-    CVPixelBufferLockBaseAddress(src, .readOnly)
-    CVPixelBufferLockBaseAddress(dst, [])
-    defer {
-      CVPixelBufferUnlockBaseAddress(dst, [])
-      CVPixelBufferUnlockBaseAddress(src, .readOnly)
-    }
-
-    guard let srcBase = CVPixelBufferGetBaseAddress(src),
-          let dstBase = CVPixelBufferGetBaseAddress(dst)
-    else {
-      return nil
-    }
-
-    let srcBytesPerRow = CVPixelBufferGetBytesPerRow(src)
-    let dstBytesPerRow = CVPixelBufferGetBytesPerRow(dst)
-
-    if srcBytesPerRow == dstBytesPerRow {
-      memcpy(dstBase, srcBase, height * srcBytesPerRow)
-    } else {
-      let rowBytes = min(srcBytesPerRow, dstBytesPerRow)
-      for y in 0..<height {
-        memcpy(dstBase.advanced(by: y * dstBytesPerRow), srcBase.advanced(by: y * srcBytesPerRow), rowBytes)
-      }
-    }
-
-    return dst
-  }
-
-  private func enqueueCopiedPixelBuffer(
+  private func enqueueSample(
     _ pixelBuffer: CVPixelBuffer,
     width: Int,
     height: Int,
@@ -707,6 +680,7 @@ private final class IosPipControllerImpl: NSObject,
     _ pictureInPictureController: AVPictureInPictureController
   ) {
     setActive(true)
+    isPreparingAutomaticStart = false
     restoreUserInterfaceTriggered = false
     stoppedProgrammatically = false
     configureAudioSessionForPlayback()
@@ -726,6 +700,7 @@ private final class IosPipControllerImpl: NSObject,
     _ pictureInPictureController: AVPictureInPictureController,
     failedToStartPictureInPictureWithError error: Error
   ) {
+    isPreparingAutomaticStart = false
     NSLog("[IosPipController] Failed to start PiP: \(error)")
     setActive(false)
     frameSource?.pipDidStop()
@@ -778,6 +753,7 @@ private final class IosPipControllerImpl: NSObject,
     setPlaying playing: Bool
   ) {
     isPlaying = playing
+    pictureInPictureController.canStartPictureInPictureAutomaticallyFromInline = autoEnterRequested && playing
     if let tb = pipView?.displayLayer.controlTimebase {
       CMTimebaseSetRate(tb, rate: playing ? playbackRate : 0.0)
     }

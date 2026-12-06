@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -7,7 +6,7 @@ import 'package:pip/pip.dart';
 
 bool get pipPlatformSupported {
   if (kIsWeb) return false;
-  return Platform.isAndroid || Platform.isIOS;
+  return defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
 }
 
 abstract class PipClient {
@@ -237,7 +236,7 @@ class _IosPipClient implements PipClient {
 }
 
 PipClient _createDefaultClient() {
-  if (!kIsWeb && Platform.isIOS) {
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
     return _IosPipClient();
   }
   return _AndroidPipClient();
@@ -252,6 +251,7 @@ class PipManager {
   final PipClient _client;
   final StreamController<bool> _stateController = StreamController<bool>.broadcast();
 
+  int _configurationVersion = 0;
   bool _supportCached = false;
   bool _supportChecked = false;
 
@@ -276,8 +276,10 @@ class PipManager {
     required double aspectHeight,
     required bool autoEnter,
   }) async {
-    if (!await _ensureSupported()) return false;
+    final version = ++_configurationVersion;
+    if (!await _ensureSupported() || version != _configurationVersion) return false;
     final autoEnterAllowed = autoEnter && await _client.isAutoEnterSupported();
+    if (version != _configurationVersion) return false;
     return _client.setup(
       aspectWidth: aspectWidth,
       aspectHeight: aspectHeight,
@@ -286,9 +288,10 @@ class PipManager {
   }
 
   Future<void> disable() async {
-    if (!await _ensureSupported()) return;
+    final version = ++_configurationVersion;
+    if (!await _ensureSupported() || version != _configurationVersion) return;
     await _client.disableAutoEnter();
-    await _client.stop();
+    if (version == _configurationVersion) await _client.stop();
   }
 
   Future<bool> enter() async {
@@ -312,6 +315,7 @@ class PipManager {
   }
 
   Future<void> dispose() async {
+    ++_configurationVersion;
     await _client.dispose();
     await _stateController.close();
   }

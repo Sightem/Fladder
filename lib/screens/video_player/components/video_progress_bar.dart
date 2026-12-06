@@ -215,7 +215,7 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
               ),
             ),
             if (!widget.buffering) ...[
-              chapterCard(context, position, isVisible),
+              if (isVisible) chapterCard(context),
               Positioned(
                 left: (constraints.maxWidth * relativeFraction).clamp(0.0, constraints.maxWidth),
                 child: Transform.translate(
@@ -272,9 +272,9 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
     return constraints.maxWidth - endOffset;
   }
 
-  Widget chapterCard(BuildContext context, Duration duration, bool visible) {
+  Widget chapterCard(BuildContext context) {
     const double height = 350;
-    final currentStream = ref.watch(playBackModel.select((value) => value));
+    final currentStream = ref.read(playBackModel);
     final chapter = (currentStream?.chapters ?? []).getChapterFromDuration(currentDuration);
     final trickPlay = currentStream?.trickPlay;
     final screenWidth = MediaQuery.of(context).size.width;
@@ -284,99 +284,95 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
     return Positioned(
       left: calculatedPosition.clamp(-10.0, maxLeft),
       child: IgnorePointer(
-        child: AnimatedOpacity(
-          opacity: visible ? 1 : 0,
-          duration: const Duration(milliseconds: 250),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: height, maxWidth: chapterCardWidth),
-            child: Transform.translate(
-              offset: const Offset(0, -height - 10),
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: AnimatedSize(
-                    duration: const Duration(milliseconds: 250),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 250),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxHeight: 250),
-                            child: ClipRRect(
-                              borderRadius: const BorderRadius.all(Radius.circular(8)),
-                              child: trickPlay == null || trickPlay.images.isEmpty
-                                  ? chapter != null
-                                      ? Image(
-                                          image: chapter.imageProvider,
-                                          fit: BoxFit.contain,
-                                        )
-                                      : const SizedBox.shrink()
-                                  : AspectRatio(
-                                      aspectRatio: trickPlay.width.toDouble() / trickPlay.height.toDouble(),
-                                      child: TrickPlayImage(
-                                        trickPlay,
-                                        position: currentDuration,
-                                      ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: height, maxWidth: chapterCardWidth),
+          child: Transform.translate(
+            offset: const Offset(0, -height - 10),
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: AnimatedSize(
+                  duration: const Duration(milliseconds: 250),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 250),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 250),
+                          child: ClipRRect(
+                            borderRadius: const BorderRadius.all(Radius.circular(8)),
+                            child: trickPlay == null || trickPlay.images.isEmpty
+                                ? chapter != null
+                                    ? Image(
+                                        image: chapter.imageProvider,
+                                        fit: BoxFit.contain,
+                                      )
+                                    : const SizedBox.shrink()
+                                : AspectRatio(
+                                    aspectRatio: trickPlay.width.toDouble() / trickPlay.height.toDouble(),
+                                    child: TrickPlayImage(
+                                      trickPlay,
+                                      position: currentDuration,
                                     ),
-                            ),
+                                  ),
                           ),
                         ),
-                        Stack(
-                          alignment: Alignment.bottomCenter,
-                          children: [
-                            Transform.translate(
-                              offset: Offset(offsetDifference, 10),
-                              child: Transform.rotate(
-                                angle: -math.pi / 4,
-                                child: Container(
-                                  height: 30,
-                                  width: 30,
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(context).colorScheme.surface,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
+                      ),
+                      Stack(
+                        alignment: Alignment.bottomCenter,
+                        children: [
+                          Transform.translate(
+                            offset: Offset(offsetDifference, 10),
+                            child: Transform.rotate(
+                              angle: -math.pi / 4,
+                              child: Container(
+                                height: 30,
+                                width: 30,
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.surface,
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
                               ),
                             ),
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.surface,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(8.0),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.max,
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    if (chapter?.name.isNotEmpty ?? false)
-                                      Flexible(
-                                        child: Text(
-                                          chapter?.name.capitalize() ?? "",
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleSmall
-                                              ?.copyWith(fontWeight: FontWeight.bold),
-                                        ),
+                          ),
+                          Container(
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.surface,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(8.0),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.max,
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  if (chapter?.name.isNotEmpty ?? false)
+                                    Flexible(
+                                      child: Text(
+                                        chapter?.name.capitalize() ?? "",
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall
+                                            ?.copyWith(fontWeight: FontWeight.bold),
                                       ),
-                                    Text(
-                                      currentDuration.readAbleDuration,
-                                      textAlign: TextAlign.center,
-                                      style:
-                                          Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-                                    )
-                                  ],
-                                ),
+                                    ),
+                                  Text(
+                                    currentDuration.readAbleDuration,
+                                    textAlign: TextAlign.center,
+                                    style:
+                                        Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                                  )
+                                ],
                               ),
                             ),
-                          ],
-                        ),
-                      ].addPadding(const EdgeInsets.symmetric(vertical: 4)),
-                    ),
+                          ),
+                        ],
+                      ),
+                    ].addPadding(const EdgeInsets.symmetric(vertical: 4)),
                   ),
                 ),
               ),

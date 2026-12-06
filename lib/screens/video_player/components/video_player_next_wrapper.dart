@@ -77,20 +77,13 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     final isInPip = ref.read(pipStateProvider).asData?.value ?? false;
     final stopAtEndOfItem = ref.read(sleepTimerProvider).mode == SleepTimerMode.endOfItem;
     if (model.state != VideoPlayerState.fullScreen || isInPip || stopAtEndOfItem) {
-      if (show || showOverwrite) {
-        setState(() {
-          showOverwrite = false;
-          show = false;
-          timerController.cancel();
-        });
-      }
+      resetNextUp();
       return;
     }
 
     final nextType = ref.read(videoPlayerSettingsProvider.select((value) => value.nextVideoType));
     if (nextType == AutoNextType.off || model.duration < const Duration(seconds: 40)) {
-      showOverwrite = false;
-      show = false;
+      resetNextUp();
       return;
     }
 
@@ -115,6 +108,11 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
         return;
       }
     }
+    resetNextUp();
+  }
+
+  void resetNextUp() {
+    if (!show && !showOverwrite) return;
     setState(() {
       show = false;
       showOverwrite = false;

@@ -102,7 +102,10 @@ class _GappedContainerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) {
-    return false;
+  bool shouldRepaint(covariant _GappedContainerPainter oldDelegate) {
+    return activeColor != oldDelegate.activeColor ||
+        inActiveColor != oldDelegate.inActiveColor ||
+        trackGapWidth != oldDelegate.trackGapWidth ||
+        thumbCenterDxFraction != oldDelegate.thumbCenterDxFraction;
   }
 }

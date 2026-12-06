@@ -42,6 +42,7 @@ public class VideoOutput: NSObject {
     private weak var pipManager: IosPipManager?
     private var isPipActive: Bool = false
     private var isAppBackgrounded: Bool = false
+    private var pipHandoffDeadline: TimeInterval = 0
     private var lastPipPreviewPushTime: CFAbsoluteTime = 0
     private var lastPipPreviewSize: CGSize = .zero
     private var pipPreferredRenderSize: CGSize = .zero
@@ -228,6 +229,8 @@ public class VideoOutput: NSObject {
     @objc private func handleDidEnterBackground() {
       worker.enqueue {
         self.isAppBackgrounded = true
+        // AVKit can deliver willStart after the scene has already entered the background.
+        self.pipHandoffDeadline = ProcessInfo.processInfo.systemUptime + 2
       }
     }
 
@@ -266,7 +269,8 @@ public class VideoOutput: NSObject {
     }
 
     #if os(iOS)
-      if isAppBackgrounded && !isPipActive {
+      if isAppBackgrounded && !isPipActive &&
+          (pipManager?.isPreparingAutomaticStart != true || ProcessInfo.processInfo.systemUptime >= pipHandoffDeadline) {
         return
       }
     #endif
@@ -312,7 +316,7 @@ public class VideoOutput: NSObject {
 
     #if os(iOS)
       if let pip = pipManager {
-        if isPipActive {
+        if isPipActive || pip.isPreparingAutomaticStart {
           if let pixelBuffer = tex.copyPixelBuffer()?.takeRetainedValue() {
             pip.enqueuePixelBuffer(pixelBuffer)
           }

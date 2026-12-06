@@ -1,9 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:fladder/localization_delegates.dart';
+import 'package:fladder/models/item_base_model.dart';
+import 'package:fladder/models/items/item_shared_models.dart';
+import 'package:fladder/models/items/overview_model.dart';
 import 'package:fladder/models/media_playback_model.dart';
+import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/providers/connectivity_provider.dart';
 import 'package:fladder/providers/pip_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
@@ -11,50 +16,102 @@ import 'package:fladder/screens/video_player/components/video_player_next_wrappe
 import 'package:fladder/screens/video_player/video_player_controls.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout_model.dart';
+import 'package:fladder/util/bitrate_helper.dart';
 import 'package:fladder/util/poster_defaults.dart';
+import 'package:fladder/wrappers/media_control_wrapper.dart';
+
+const videoKey = Key('video');
+
+class _LoadedPlayer extends MediaControlsWrapper {
+  _LoadedPlayer({required super.ref});
+
+  @override
+  bool get hasPlayer => true;
+}
+
+class _LoadedPlayerNotifier extends VideoPlayerNotifier {
+  _LoadedPlayerNotifier(super.ref) {
+    state = _LoadedPlayer(ref: ref);
+  }
+}
+
+final videoItem = PlaybackModel(
+  playbackInfo: null,
+  media: null,
+  item: const ItemBaseModel(
+    name: 'Episode',
+    id: 'episode',
+    overview: OverviewModel(),
+    parentId: null,
+    playlistId: null,
+    images: null,
+    childCount: null,
+    primaryRatio: null,
+    userData: UserData(),
+    canDownload: false,
+    canDelete: false,
+    jellyType: null,
+  ),
+  bitRateOptions: {Bitrate.original: true},
+);
+
+Future<void> pumpPlayer(WidgetTester tester, Size size, {double sideInset = 0, VoidCallback? onBuild}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+  tester.view.padding = FakeViewPadding(left: sideInset, right: sideInset);
+  tester.view.viewPadding = tester.view.padding;
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        mediaPlaybackProvider.overrideWith(
+          (ref) => MediaPlaybackModel(
+            duration: const Duration(minutes: 5),
+            state: VideoPlayerState.fullScreen,
+            playing: true,
+          ),
+        ),
+        videoPlayerProvider.overrideWith(_LoadedPlayerNotifier.new),
+        playBackModel.overrideWith((_) => videoItem),
+        pipStateProvider.overrideWith((ref) => Stream.value(false)),
+        offlineStateProvider.overrideWith((ref) => false),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: FladderLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: AdaptiveLayout(
+            data: AdaptiveLayoutModel(
+              viewSize: size.width >= 600 ? ViewSize.tablet : ViewSize.phone,
+              layoutMode: LayoutMode.single,
+              inputDevice: InputDevice.touch,
+              platform: TargetPlatform.iOS,
+              isDesktop: false,
+              posterDefaults: const PosterDefaults(size: 100, ratio: 1),
+              controller: {},
+              sideBarWidth: 0,
+              topBarHeight: 0,
+              statusBarHeight: 0,
+            ),
+            child: VideoPlayerNextWrapper(
+              video: const ColoredBox(key: videoKey, color: Colors.black, child: SizedBox.expand()),
+              controlsBuilder: (nextUpVisible) {
+                onBuild?.call();
+                return DesktopControls(nextUpVisible: nextUpVisible);
+              },
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
 
 void main() {
   for (final size in const [Size(390, 844), Size(844, 390)]) {
     testWidgets('player taps, edge seeking and screen lock at $size', (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = size;
-      addTearDown(tester.view.reset);
-      const videoKey = Key('video');
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            mediaPlaybackProvider.overrideWith((ref) => MediaPlaybackModel(duration: const Duration(minutes: 5))),
-            videoPlayerProvider.overrideWith(VideoPlayerNotifier.new),
-            pipStateProvider.overrideWith((ref) => Stream.value(false)),
-            offlineStateProvider.overrideWith((ref) => false),
-          ],
-          child: MaterialApp(
-            localizationsDelegates: FladderLocalizations.localizationsDelegates,
-            home: Scaffold(
-              body: AdaptiveLayout(
-                data: const AdaptiveLayoutModel(
-                  viewSize: ViewSize.phone,
-                  layoutMode: LayoutMode.single,
-                  inputDevice: InputDevice.touch,
-                  platform: TargetPlatform.iOS,
-                  isDesktop: false,
-                  posterDefaults: PosterDefaults(size: 100, ratio: 1),
-                  controller: {},
-                  sideBarWidth: 0,
-                  topBarHeight: 0,
-                  statusBarHeight: 0,
-                ),
-                child: VideoPlayerNextWrapper(
-                  video: const ColoredBox(key: videoKey, color: Colors.black, child: SizedBox.expand()),
-                  controlsBuilder: (nextUpVisible) => DesktopControls(nextUpVisible: nextUpVisible),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
+      await pumpPlayer(tester, size);
       final video = tester.getRect(find.byKey(videoKey));
       expect(tester.getRect(find.byType(DesktopControls)), video);
       final lock = find.byTooltip('Lock controls').hitTestable();
@@ -91,4 +148,46 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
+  for (final width in [852.0, 667.0]) {
+    testWidgets('landscape playback buttons have separate touch targets at width $width', (tester) async {
+      await pumpPlayer(tester, Size(width, 393), sideInset: 59);
+      final buttons = find.descendant(
+        of: find.ancestor(of: find.byIcon(IconsaxPlusLinear.more), matching: find.byType(Column)).first,
+        matching: find.byType(IconButton),
+      );
+      final bounds = [for (final button in buttons.evaluate()) tester.getRect(find.byWidget(button.widget))];
+      expect(find.byIcon(IconsaxPlusLinear.audio_square), findsOneWidget);
+      expect(find.byIcon(IconsaxPlusLinear.backward), findsWidgets);
+      expect(find.byIcon(IconsaxPlusLinear.screenmirroring), findsOneWidget);
+      expect(find.byIcon(IconsaxPlusLinear.speedometer), findsOneWidget);
+      expect(bounds, hasLength(13));
+      if (width == 852) {
+        expect(tester.getCenter(find.byIcon(IconsaxPlusBold.pause)).dx, closeTo(width / 2, 1));
+        final rowY = bounds.first.center.dy;
+        expect(bounds.every((button) => (button.center.dy - rowY).abs() < 1), isTrue);
+      }
+      for (var i = 0; i < bounds.length; i++) {
+        expect(bounds[i].left, greaterThanOrEqualTo(59));
+        expect(bounds[i].right, lessThanOrEqualTo(width - 59));
+        for (final other in bounds.skip(i + 1)) {
+          expect(bounds[i].overlaps(other), isFalse, reason: '${bounds[i]} intersects $other');
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }
+
+  testWidgets('playback ticks advance the visible timeline without rebuilding the controls', (tester) async {
+    var builds = 0;
+    await pumpPlayer(tester, const Size(852, 393), onBuild: () => builds++);
+    final scope = ProviderScope.containerOf(tester.element(find.byType(DesktopControls)));
+    final initialBuilds = builds;
+    for (var second = 1; second <= 20; second++) {
+      scope.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: Duration(seconds: second)));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(find.text('00:20'), findsOneWidget);
+    expect(builds - initialBuilds, 0);
+    await tester.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

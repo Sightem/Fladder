@@ -289,18 +289,22 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                               }),
                             IgnorePointer(
                               ignoring: !showOverlay,
-                              child: AnimatedOpacity(
-                                duration: fadeDuration,
-                                opacity: showOverlay ? 1 : 0,
-                                child: GestureDetector(
-                                  onTap: initInputDevice == InputDevice.pointer ? null : () => toggleOverlay(),
-                                  child: Column(
-                                    children: [
-                                      topButtons(context),
-                                      const Spacer(),
-                                      bottomButtons(context),
-                                    ],
-                                  ),
+                              child: GestureDetector(
+                                onTap: initInputDevice == InputDevice.pointer ? null : () => toggleOverlay(),
+                                child: Column(
+                                  children: [
+                                    AnimatedOpacity(
+                                      duration: fadeDuration,
+                                      opacity: showOverlay ? 1 : 0,
+                                      child: RepaintBoundary(child: topButtons(context)),
+                                    ),
+                                    const Spacer(),
+                                    AnimatedOpacity(
+                                      duration: fadeDuration,
+                                      opacity: showOverlay ? 1 : 0,
+                                      child: RepaintBoundary(child: bottomButtons(context)),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -564,150 +568,157 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                 child: Consumer(
                   builder: (context, ref, child) {
                     final mediaPlayback = ref.watch(mediaPlaybackProvider);
-                    return progressBar(mediaPlayback);
+                    return RepaintBoundary(child: progressBar(mediaPlayback));
                   },
                 ),
               ),
               const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Flexible(
-                    flex: 2,
-                    child: Row(
-                      children: <Widget>[
-                        IconButton(
-                            onPressed: () => showVideoPlayerOptions(context, () => minimizePlayer(context)),
-                            icon: const Icon(IconsaxPlusLinear.more)),
-                        if (pipPlatformSupported &&
-                            (MediaQuery.orientationOf(context) == Orientation.landscape ||
-                                AdaptiveLayout.layoutOf(context) >= ViewSize.tablet))
-                          IconButton(
-                            tooltip: context.localized.pictureInPictureTitle,
-                            onPressed: () => enterPlayerPip(context, ref),
-                            icon: const Icon(IconsaxPlusLinear.screenmirroring),
-                          ),
-                        if (AdaptiveLayout.layoutOf(context) == ViewSize.tablet) ...[
-                          IconButton(
-                            onPressed: () => showSubSelection(context),
-                            icon: const Icon(IconsaxPlusLinear.subtitle),
-                          ),
-                          IconButton(
-                            onPressed: () => showAudioSelection(context),
-                            icon: const Icon(IconsaxPlusLinear.audio_square),
-                          ),
-                        ],
-                        if (AdaptiveLayout.layoutOf(context) >= ViewSize.desktop) ...[
-                          Flexible(
-                            child: ElevatedButton.icon(
-                              onPressed: () => showSubSelection(context),
-                              icon: const Icon(IconsaxPlusLinear.subtitle),
-                              label: Text(
-                                ref.watch(playBackModel.select((value) {
-                                      final language = value?.mediaStreams?.currentSubStream?.language;
-                                      return language?.isEmpty == true ? context.localized.off : language;
-                                    }))?.capitalize() ??
-                                    "",
-                                maxLines: 1,
-                              ),
-                            ),
-                          ),
-                          Flexible(
-                            child: ElevatedButton.icon(
-                              onPressed: () => showAudioSelection(context),
-                              icon: const Icon(IconsaxPlusLinear.audio_square),
-                              label: Text(
-                                ref.watch(playBackModel.select((value) {
-                                      final language = value?.mediaStreams?.currentAudioStream?.language;
-                                      return language?.isEmpty == true ? context.localized.off : language;
-                                    }))?.capitalize() ??
-                                    "",
-                                maxLines: 1,
-                              ),
-                            ),
-                          )
-                        ],
-                      ].addInBetween(const SizedBox(
-                        width: 4,
-                      )),
-                    ),
-                  ),
-                  previousButton,
-                  previousChapterButton(ref),
-                  seekBackwardButton(ref),
-                  IconButton.filledTonal(
-                    iconSize: isPhone ? 32 : 38,
-                    onPressed: () {
-                      ref.read(videoPlayerProvider).playOrPause();
-                    },
-                    icon: Icon(
-                      playing ? IconsaxPlusBold.pause : IconsaxPlusBold.play,
-                    ),
-                  ),
-                  seekForwardButton(ref),
-                  nextChapterButton(ref),
-                  nextVideoButton,
-                  Flexible(
-                    flex: 2,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        if (initInputDevice == InputDevice.pointer || AdaptiveLayout.of(context).isDesktop)
-                          Tooltip(
-                            message: context.localized.stop,
-                            child: IconButton(
-                              onPressed: () => closePlayer(),
-                              icon: const Icon(IconsaxPlusLinear.close_square),
-                            ),
-                          ),
-                        if (!isPhone) const Spacer(),
-                        if (!AdaptiveLayout.of(context).isDesktop && !kIsWeb)
-                          Tooltip(
-                            message: "Rotate screen",
-                            child: IconButton(
-                              onPressed: () {
-                                resetTimer();
-                                final current = MediaQuery.orientationOf(context);
-                                final target =
-                                    current == Orientation.portrait ? Orientation.landscape : Orientation.portrait;
-                                ref.read(playerOrientationOverrideProvider.notifier).state = target;
-                                SystemChrome.setPreferredOrientations(
-                                  target == Orientation.landscape
-                                      ? const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
-                                      : const [DeviceOrientation.portraitUp],
-                                );
-                              },
-                              icon: const Icon(Icons.screen_rotation_rounded),
-                            ),
-                          ),
-                        if (AdaptiveLayout.viewSizeOf(context) >= ViewSize.tablet &&
-                            ref.read(videoPlayerProvider).hasPlayer) ...{
-                          if (bitRateOptions?.isNotEmpty == true)
-                            Tooltip(
-                              message: context.localized.qualityOptionsTitle,
-                              child: IconButton(
-                                onPressed: () => openQualityOptions(context),
-                                icon: const Icon(IconsaxPlusLinear.speedometer),
-                              ),
-                            ),
-                        },
-                        if ((initInputDevice == InputDevice.pointer || AdaptiveLayout.of(context).isDesktop) &&
-                            AdaptiveLayout.viewSizeOf(context) > ViewSize.phone) ...[
-                          VideoVolumeSlider(
-                            onChanged: () => resetTimer(),
-                          ),
-                          const FullScreenButton(),
-                        ]
-                      ].addInBetween(const SizedBox(width: 8)),
-                    ),
-                  ),
-                ].addInBetween(SizedBox(width: isPhone ? 2 : 6)),
-              ),
+              _playbackButtons(context, ref, playing, bitRateOptions?.isNotEmpty == true),
             ],
           ),
         ),
       );
     });
+  }
+
+  Widget _playbackButtons(BuildContext context, WidgetRef ref, bool playing, bool hasQualityOptions) {
+    final viewSize = AdaptiveLayout.viewSizeOf(context);
+    final isPhone = viewSize == ViewSize.phone;
+    final touchLayout = initInputDevice == InputDevice.touch && !AdaptiveLayout.isDesktop(context);
+    final leading = <Widget>[
+      IconButton(
+        onPressed: () => showVideoPlayerOptions(context, () => minimizePlayer(context)),
+        icon: const Icon(IconsaxPlusLinear.more),
+      ),
+      if (viewSize == ViewSize.tablet || (touchLayout && viewSize >= ViewSize.desktop)) ...[
+        IconButton(onPressed: () => showSubSelection(context), icon: const Icon(IconsaxPlusLinear.subtitle)),
+        IconButton(onPressed: () => showAudioSelection(context), icon: const Icon(IconsaxPlusLinear.audio_square)),
+      ],
+      if (!touchLayout && viewSize >= ViewSize.desktop) ...[
+        Flexible(
+          child: ElevatedButton.icon(
+            onPressed: () => showSubSelection(context),
+            icon: const Icon(IconsaxPlusLinear.subtitle),
+            label: Text(
+              ref
+                      .watch(
+                        playBackModel.select((value) {
+                          final language = value?.mediaStreams?.currentSubStream?.language;
+                          return language?.isEmpty == true ? context.localized.off : language;
+                        }),
+                      )
+                      ?.capitalize() ??
+                  "",
+              maxLines: 1,
+            ),
+          ),
+        ),
+        Flexible(
+          child: ElevatedButton.icon(
+            onPressed: () => showAudioSelection(context),
+            icon: const Icon(IconsaxPlusLinear.audio_square),
+            label: Text(
+              ref
+                      .watch(
+                        playBackModel.select((value) {
+                          final language = value?.mediaStreams?.currentAudioStream?.language;
+                          return language?.isEmpty == true ? context.localized.off : language;
+                        }),
+                      )
+                      ?.capitalize() ??
+                  "",
+              maxLines: 1,
+            ),
+          ),
+        ),
+      ],
+    ];
+    final transport = <Widget>[
+      previousButton,
+      if (!isPhone) previousChapterButton(ref),
+      seekBackwardButton(ref),
+      IconButton.filledTonal(
+        iconSize: isPhone ? 32 : 38,
+        onPressed: () {
+          ref.read(videoPlayerProvider).playOrPause();
+        },
+        icon: Icon(playing ? IconsaxPlusBold.pause : IconsaxPlusBold.play),
+      ),
+      seekForwardButton(ref),
+      if (!isPhone) nextChapterButton(ref),
+      nextVideoButton,
+    ];
+    final trailing = <Widget>[
+      if (initInputDevice == InputDevice.pointer || AdaptiveLayout.of(context).isDesktop)
+        Tooltip(
+          message: context.localized.stop,
+          child: IconButton(onPressed: () => closePlayer(), icon: const Icon(IconsaxPlusLinear.close_square)),
+        ),
+      if (!touchLayout && !isPhone) const Spacer(),
+      if (pipPlatformSupported &&
+          (MediaQuery.orientationOf(context) == Orientation.landscape ||
+              AdaptiveLayout.layoutOf(context) >= ViewSize.tablet))
+        IconButton(
+          tooltip: context.localized.pictureInPictureTitle,
+          onPressed: () => enterPlayerPip(context, ref),
+          icon: const Icon(IconsaxPlusLinear.screenmirroring),
+        ),
+      if (!AdaptiveLayout.of(context).isDesktop && !kIsWeb)
+        Tooltip(
+          message: "Rotate screen",
+          child: IconButton(
+            onPressed: () {
+              resetTimer();
+              final current = MediaQuery.orientationOf(context);
+              final target = current == Orientation.portrait ? Orientation.landscape : Orientation.portrait;
+              ref.read(playerOrientationOverrideProvider.notifier).state = target;
+              SystemChrome.setPreferredOrientations(
+                target == Orientation.landscape
+                    ? const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
+                    : const [DeviceOrientation.portraitUp],
+              );
+            },
+            icon: const Icon(Icons.screen_rotation_rounded),
+          ),
+        ),
+      if (!isPhone && hasQualityOptions && ref.read(videoPlayerProvider).hasPlayer)
+        Tooltip(
+          message: context.localized.qualityOptionsTitle,
+          child: IconButton(
+            onPressed: () => openQualityOptions(context),
+            icon: const Icon(IconsaxPlusLinear.speedometer),
+          ),
+        ),
+      if ((initInputDevice == InputDevice.pointer || AdaptiveLayout.of(context).isDesktop) &&
+          AdaptiveLayout.viewSizeOf(context) > ViewSize.phone) ...[
+        VideoVolumeSlider(onChanged: () => resetTimer()),
+        const FullScreenButton(),
+      ],
+    ];
+
+    if (touchLayout) {
+      return SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceEvenly,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 2,
+          runSpacing: 4,
+          children: [...leading, ...transport, ...trailing],
+        ),
+      );
+    }
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      spacing: isPhone ? 2 : 6,
+      children: [
+        Flexible(child: Row(spacing: 4, children: leading)),
+        ...transport,
+        Flexible(
+          child: Row(mainAxisAlignment: MainAxisAlignment.end, spacing: 8, children: trailing),
+        ),
+      ],
+    );
   }
 
   Widget progressBar(MediaPlaybackModel mediaPlayback) {

@@ -2,40 +2,32 @@ import CoreGraphics
 import CoreVideo
 import Foundation
 
-public class TextureSWContext {
-  public let pixelBuffer: CVPixelBuffer
+// The pool reuses a surface only after Flutter and PiP have released it.
+final class TextureSWContext {
+  private let pool: CVPixelBufferPool
+  private let allocationLimit = [kCVPixelBufferPoolAllocationThresholdKey: 6] as CFDictionary
 
-  init(size: CGSize) {
-    self.pixelBuffer = TextureSWContext.createPixelBuffer(size)
+  init?(size: CGSize) {
+    let attributes: [CFString: Any] = [
+      kCVPixelBufferWidthKey: Int(size.width),
+      kCVPixelBufferHeightKey: Int(size.height),
+      kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+      kCVPixelBufferMetalCompatibilityKey: true,
+      kCVBufferPropagatedAttachmentsKey: [
+        kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+        kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
+      ],
+      kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+    ]
+    var pool: CVPixelBufferPool?
+    guard CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &pool) == kCVReturnSuccess,
+          let pool = pool else { return nil }
+    self.pool = pool
   }
 
-  deinit {
-    TextureSWContext.disposePixelBuffer(pixelBuffer)
-  }
-
-  private static func createPixelBuffer(_ size: CGSize) -> CVPixelBuffer {
-    let attrs =
-      [
-        kCVPixelBufferMetalCompatibilityKey: true,
-        kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
-      ] as CFDictionary
-
-    var pixelBuffer: CVPixelBuffer?
-    let cvret = CVPixelBufferCreate(
-      kCFAllocatorDefault,
-      Int(size.width),
-      Int(size.height),
-      kCVPixelFormatType_32BGRA,
-      attrs,
-      &pixelBuffer
-    )
-    assert(cvret == kCVReturnSuccess, "CVPixelBufferCreate")
-
-    return pixelBuffer!
-  }
-
-  private static func disposePixelBuffer(_ pixelBuffer: CVPixelBuffer) {
-    // 'CVPixelBufferRelease' is unavailable: Core Foundation objects are
-    // automatically memory managed
+  func nextBuffer() -> CVPixelBuffer? {
+    var buffer: CVPixelBuffer?
+    let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, allocationLimit, &buffer)
+    return status == kCVReturnSuccess ? buffer : nil
   }
 }
