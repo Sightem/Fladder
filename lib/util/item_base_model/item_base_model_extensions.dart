@@ -50,11 +50,13 @@ import 'package:fladder/widgets/shared/item_actions.dart';
 
 Future<T> _trackPending<T>(WidgetRef ref, String id, Future<T> Function() action) async {
   final pendingItems = ref.read(pendingItemsProvider.notifier)..add(id);
+  final dashboardNotifier = ref.read(dashboardProvider.notifier);
+  final musicDashboardNotifier = ref.read(musicDashboardProvider.notifier);
   try {
     final result = await action();
     await Future.wait([
-      ref.read(dashboardProvider.notifier).refreshItem(id),
-      ref.read(musicDashboardProvider.notifier).refreshItem(id),
+      dashboardNotifier.refreshItem(id),
+      musicDashboardNotifier.refreshItem(id),
     ]);
     return result;
   } finally {
@@ -89,11 +91,12 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
   }
 
   double? getMostCommonAspectRatio({double tolerance = 0.01}) {
+    if (!tolerance.isFinite || tolerance <= 0) return null;
     final Map<int, List<double>> buckets = {};
 
     for (final item in this) {
       final aspectRatio = item.primaryRatio;
-      if (aspectRatio == null) continue;
+      if (aspectRatio == null || !aspectRatio.isFinite || aspectRatio <= 0) continue;
 
       final bucketKey = (aspectRatio / tolerance).round();
 
@@ -328,8 +331,12 @@ extension ItemBaseModelExtensions on ItemBaseModel {
                 final userData =
                     await _trackPending(ref, id, () => ref.read(userProvider.notifier).markAsPlayed(true, id));
                 onUserDataChanged?.call(userData?.bodyOrThrow);
+              } catch (e) {
+                FladderSnack.show(e.toString(), context: context.mounted ? context : null);
               } finally {
-                context.refreshData();
+                if (context.mounted) {
+                  context.refreshData();
+                }
               }
             },
             label: Text(context.localized.markAsWatched),
@@ -343,8 +350,12 @@ extension ItemBaseModelExtensions on ItemBaseModel {
                 final userData =
                     await _trackPending(ref, id, () => ref.read(userProvider.notifier).markAsPlayed(false, id));
                 onUserDataChanged?.call(userData?.bodyOrThrow);
+              } catch (e) {
+                FladderSnack.show(e.toString(), context: context.mounted ? context : null);
               } finally {
-                context.refreshData();
+                if (context.mounted) {
+                  context.refreshData();
+                }
               }
             },
           ),
@@ -360,8 +371,12 @@ extension ItemBaseModelExtensions on ItemBaseModel {
                 () => ref.read(userProvider.notifier).setAsFavorite(!userData.isFavourite, id),
               );
               onUserDataChanged?.call(newData?.bodyOrThrow);
+            } catch (e) {
+              FladderSnack.show(e.toString(), context: context.mounted ? context : null);
             } finally {
-              context.refreshData();
+              if (context.mounted) {
+                context.refreshData();
+              }
             }
           },
           label: Text(userData.isFavourite ? context.localized.removeAsFavorite : context.localized.addAsFavorite),
@@ -375,7 +390,9 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             final newItem = await showEditItemPopup(context, id);
             if (newItem != null) {
               onItemUpdated?.call(newItem);
-              await _trackPending(ref, id, () async => newItem);
+              if (context.mounted) {
+                await _trackPending(ref, id, () async => newItem);
+              }
             }
           },
           label: Text(context.localized.editMetadata),
@@ -414,13 +431,17 @@ extension ItemBaseModelExtensions on ItemBaseModel {
               },
             ),
             action: () async {
+              final syncNotifier = ref.read(syncProvider.notifier);
               final syncedItem = await syncedItemFuture;
+              if (!context.mounted) return;
               if (syncedItem != null) {
                 await showSyncItemDetails(context, syncedItem, ref);
               } else {
-                await ref.read(syncProvider.notifier).addSyncItem(context, this);
+                await syncNotifier.addSyncItem(context, this);
               }
-              context.refreshData();
+              if (context.mounted) {
+                context.refreshData();
+              }
             },
           )
         else if (downloadUrl != null) ...[
@@ -502,21 +523,27 @@ extension ItemBaseModelExtensions on ItemBaseModel {
   Future<void> setAsWallpaper(PhotoModel photo, WidgetRef ref) async {
     final url = photo.downloadPath(ref);
     final file = await CustomCacheManager.instance.getSingleFile(url);
-    await WallpaperApi().openWallpaperPopup(file.path);
-    await CustomCacheManager.instance.removeFile(url);
-    if (await file.exists()) await file.delete();
+    try {
+      await WallpaperApi().openWallpaperPopup(file.path);
+    } finally {
+      await CustomCacheManager.instance.removeFile(url);
+      if (await file.exists()) await file.delete();
+    }
   }
 
   Future<void> sharePhoto(PhotoModel photo, WidgetRef ref) async {
     final url = photo.downloadPath(ref);
     final file = await CustomCacheManager.instance.getSingleFile(url);
-    await SharePlus.instance.share(ShareParams(files: [
-      XFile(
-        file.path,
-      ),
-    ]));
-    await CustomCacheManager.instance.removeFile(url);
-    if (await file.exists()) await file.delete();
+    try {
+      await SharePlus.instance.share(ShareParams(files: [
+        XFile(
+          file.path,
+        ),
+      ]));
+    } finally {
+      await CustomCacheManager.instance.removeFile(url);
+      if (await file.exists()) await file.delete();
+    }
   }
 
   int? get tmdbId {
@@ -555,6 +582,9 @@ Future<void> _showTrackLyricsPopup(BuildContext context, WidgetRef ref, AudioMod
     return _showTrackLyricsPopupWithTimeline(context, providerState.lines);
   }
 
+  final lyricsFuture = ref.read(jellyApiProvider).audioItemIdLyricsGet(itemId: track.id);
+  final trackDuration = ref.read(playBackModel)?.item.overview.runTime ?? track.overview.runTime;
+
   return showDialog<void>(
     context: context,
     builder: (context) {
@@ -563,7 +593,7 @@ Future<void> _showTrackLyricsPopup(BuildContext context, WidgetRef ref, AudioMod
         content: SizedBox(
           width: 540,
           child: FutureBuilder(
-            future: ref.read(jellyApiProvider).audioItemIdLyricsGet(itemId: track.id),
+            future: lyricsFuture,
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(
@@ -575,7 +605,6 @@ Future<void> _showTrackLyricsPopup(BuildContext context, WidgetRef ref, AudioMod
               }
 
               final response = snapshot.data;
-              final trackDuration = ref.read(playBackModel)?.item.overview.runTime ?? track.overview.runTime;
               final lyricsState = AudioLyricsState(
                 rawLines: AudioLyricsTimelineBuilder.parseSyncedLines(response?.body),
                 trackDuration: trackDuration,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 
@@ -7,6 +8,7 @@ import 'package:archive/archive_io.dart';
 import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -14,6 +16,35 @@ import 'package:fladder/models/book_model.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/service_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
+
+/// Resolves [entryName] safely inside [baseDir], returning `null` if the entry
+/// attempts path traversal (Zip Slip), is absolute, contains null bytes, or
+/// escapes [baseDir].
+String? resolveSafeArchiveEntryPath(String baseDir, String entryName) {
+  if (entryName.isEmpty || entryName.contains('\x00')) return null;
+  final normalizedEntry = entryName.replaceAll('\\', '/');
+  if (p.isAbsolute(normalizedEntry) || normalizedEntry.startsWith('/')) {
+    return null;
+  }
+  if (RegExp(r'^[a-zA-Z]:').hasMatch(normalizedEntry)) {
+    return null;
+  }
+  final canonicalBase = p.canonicalize(baseDir);
+  final candidate = p.canonicalize(p.join(canonicalBase, normalizedEntry));
+  if (!p.isWithin(canonicalBase, candidate)) {
+    return null;
+  }
+  return candidate;
+}
+
+/// Sanitizes an item ID for safe use as a single directory name component.
+String sanitizeBookDirectoryName(String? rawId) {
+  final sanitized = (rawId ?? '').replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+  if (sanitized.isEmpty || sanitized == '.' || sanitized == '..') {
+    return 'book';
+  }
+  return sanitized;
+}
 
 class BookViewerModel {
   final BookModel? book;
@@ -45,6 +76,7 @@ class BookViewerModel {
 }
 
 final bookViewerProvider = StateNotifierProvider<BookViewerNotifier, BookViewerModel>((ref) {
+  ref.watch(userProvider.select((u) => (u?.id, u?.credentials.url)));
   return BookViewerNotifier(ref);
 });
 
@@ -53,52 +85,85 @@ class BookViewerNotifier extends StateNotifier<BookViewerModel> {
 
   final Ref ref;
 
-  late Directory savedDirectory;
+  Directory? _savedDirectory;
+  int _fetchGeneration = 0;
 
   late final JellyService api = ref.read(jellyApiProvider);
 
   Future<List<String>?> fetchBook(BookModel? book) async {
+    final generation = ++_fetchGeneration;
     final oldState = state.copyWith();
-    state = state.copyWith(loading: true, book: () => book, currentPage: 0);
+    final oldDirectory = _savedDirectory;
+    _savedDirectory = null;
+    state = state.copyWith(loading: true, book: () => book, pages: const [], currentPage: 0);
 
-    //Stop and cleanup old state
-    await _stopPlaybackOldState(oldState);
-
-    if (state.book == null) return null;
     try {
-      final response = await api.itemsItemIdDownloadGet(itemId: state.book?.id);
+      // Stop and cleanup old state
+      await _stopPlaybackOldState(oldState, oldDirectory);
+      if (!mounted || generation != _fetchGeneration) return null;
 
-      final bookDirectory = state.book?.id;
+      if (book == null) {
+        return null;
+      }
 
-      String tempDir = (await getTemporaryDirectory()).path;
-      savedDirectory = Directory('$tempDir/$bookDirectory');
-      await savedDirectory.create();
-      File bookFile = File('${savedDirectory.path}/archive.book');
+      final response = await api.itemsItemIdDownloadGet(itemId: book.id);
+      if (!mounted || generation != _fetchGeneration) return null;
+      if (!response.isSuccessful || response.bodyBytes.isEmpty) {
+        return null;
+      }
+
+      final bookDirectory = sanitizeBookDirectoryName(book.id);
+      final tempDir = (await getTemporaryDirectory()).path;
+      final directory = Directory(p.join(tempDir, bookDirectory));
+      await directory.create(recursive: true);
+      _savedDirectory = directory;
+
+      final pagesBaseDir = p.join(directory.path, 'Pages');
+      await Directory(pagesBaseDir).create(recursive: true);
+
+      final bookFile = File(p.join(directory.path, 'archive.book'));
       await bookFile.writeAsBytes(response.bodyBytes);
 
-      final inputStream = InputFileStream(bookFile.path);
-      final archive = ZipDecoder().decodeStream(inputStream);
-
       final List<String> imagesPath = [];
-      for (var file in archive.files) {
-        //filter out files with image extension
-        if (file.isFile && _isImageFile(file.name)) {
-          final path = '${savedDirectory.path}/Pages/${file.name}';
-          final outputStream = OutputFileStream('${savedDirectory.path}/Pages/${file.name}');
-          file.writeContent(outputStream);
-          imagesPath.add(path);
-          outputStream.close();
+      InputFileStream? inputStream;
+      try {
+        inputStream = InputFileStream(bookFile.path);
+        final archive = ZipDecoder().decodeStream(inputStream);
+
+        for (final file in archive.files) {
+          if (!file.isFile || !_isImageFile(file.name)) continue;
+          final safePath = resolveSafeArchiveEntryPath(pagesBaseDir, file.name);
+          if (safePath == null) {
+            log('Skipping unsafe archive entry (path traversal rejected): ${file.name}');
+            continue;
+          }
+          await File(safePath).parent.create(recursive: true);
+          final outputStream = OutputFileStream(safePath);
+          try {
+            file.writeContent(outputStream);
+          } finally {
+            await outputStream.close();
+          }
+          imagesPath.add(safePath);
+        }
+      } finally {
+        await inputStream?.close();
+        if (bookFile.existsSync()) {
+          await bookFile.delete();
         }
       }
+
+      if (!mounted || generation != _fetchGeneration) return null;
       state = state.copyWith(pages: imagesPath, loading: false);
-      await inputStream.close();
-      await bookFile.delete();
       return imagesPath;
     } catch (e) {
       log(e.toString());
-      state = state.copyWith(loading: false);
+      return null;
+    } finally {
+      if (mounted && generation == _fetchGeneration && state.loading) {
+        state = state.copyWith(loading: false);
+      }
     }
-    return null;
   }
 
   //Simple file checker
@@ -121,65 +186,86 @@ class BookViewerNotifier extends StateNotifier<BookViewerModel> {
     );
   }
 
-  Future<Response?> _stopPlaybackOldState(BookViewerModel oldState) async {
+  Future<Response?> _stopPlaybackOldState(BookViewerModel oldState, Directory? oldDirectory) async {
     if (oldState.book == null) return null;
 
-    if (oldState.clampedCurrentPage < oldState.pages.length && oldState.pages.isNotEmpty) {
-      await ref.read(userProvider.notifier).markAsPlayed(false, oldState.book?.id ?? "");
+    try {
+      if (oldState.clampedCurrentPage < oldState.pages.length && oldState.pages.isNotEmpty) {
+        await ref.read(userProvider.notifier).markAsPlayed(false, oldState.book?.id ?? "");
+      }
+
+      final response = await api.sessionsPlayingStoppedPost(
+          body: PlaybackStopInfo(
+        itemId: oldState.book?.id,
+        mediaSourceId: oldState.book?.id,
+        positionTicks: oldState.clampedCurrentPage * 10000,
+      ));
+
+      if (oldState.clampedCurrentPage >= oldState.pages.length && oldState.pages.isNotEmpty) {
+        await ref.read(userProvider.notifier).markAsPlayed(true, oldState.book?.id ?? "");
+      }
+
+      return response;
+    } finally {
+      await _cleanUp(oldState.pages, oldDirectory);
     }
-
-    final response = await api.sessionsPlayingStoppedPost(
-        body: PlaybackStopInfo(
-      itemId: oldState.book?.id,
-      mediaSourceId: oldState.book?.id,
-      positionTicks: oldState.clampedCurrentPage * 10000,
-    ));
-
-    if (oldState.clampedCurrentPage >= oldState.pages.length && oldState.pages.isNotEmpty) {
-      await ref.read(userProvider.notifier).markAsPlayed(true, oldState.book?.id ?? "");
-    }
-
-    await _cleanUp();
-    return response;
   }
 
   Future<Response?> stopPlayback() async {
-    if (state.book == null) return null;
+    final current = state;
+    if (current.book == null) return null;
+    final directory = _savedDirectory;
+    state = BookViewerModel();
+    _savedDirectory = null;
 
-    if (state.clampedCurrentPage < state.pages.length && state.pages.isNotEmpty) {
-      await ref.read(userProvider.notifier).markAsPlayed(false, state.book?.id ?? "");
+    try {
+      if (current.clampedCurrentPage < current.pages.length && current.pages.isNotEmpty) {
+        await ref.read(userProvider.notifier).markAsPlayed(false, current.book?.id ?? "");
+      }
+
+      final response = await api.sessionsPlayingStoppedPost(
+          body: PlaybackStopInfo(
+        itemId: current.book?.id,
+        mediaSourceId: current.book?.id,
+        positionTicks: current.clampedCurrentPage * 10000,
+      ));
+
+      if (current.clampedCurrentPage >= current.pages.length && current.pages.isNotEmpty) {
+        await ref.read(userProvider.notifier).markAsPlayed(true, current.book?.id ?? "");
+      }
+
+      return response;
+    } finally {
+      await _cleanUp(current.pages, directory);
     }
-
-    final response = await api.sessionsPlayingStoppedPost(
-        body: PlaybackStopInfo(
-      itemId: state.book?.id,
-      mediaSourceId: state.book?.id,
-      positionTicks: state.clampedCurrentPage * 10000,
-    ));
-
-    if (state.clampedCurrentPage >= state.pages.length && state.pages.isNotEmpty) {
-      await ref.read(userProvider.notifier).markAsPlayed(true, state.book?.id ?? "");
-    }
-
-    await _cleanUp();
-    return response;
   }
 
-  Future<void> _cleanUp() async {
+  Future<void> _cleanUp(List<String> pages, Directory? directory) async {
     try {
-      for (var i = 0; i < state.pages.length; i++) {
-        final file = File(state.pages[i]);
+      for (var i = 0; i < pages.length; i++) {
+        final file = File(pages[i]);
         if (file.existsSync()) {
           await file.delete();
         }
       }
-      final directoryExists = await savedDirectory.exists();
-      if (directoryExists) {
-        await savedDirectory.delete(recursive: true);
+      if (directory != null && await directory.exists()) {
+        await directory.delete(recursive: true);
       }
     } catch (e) {
       log(e.toString());
     }
+  }
+
+  @override
+  void dispose() {
+    _fetchGeneration++;
+    final pages = state.pages;
+    final directory = _savedDirectory;
+    _savedDirectory = null;
+    if (pages.isNotEmpty || directory != null) {
+      unawaited(_cleanUp(pages, directory));
+    }
+    super.dispose();
   }
 
   void setPage(double value) => state = state.copyWith(currentPage: value.toInt());

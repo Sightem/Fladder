@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:developer';
+import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,55 +22,47 @@ import 'package:fladder/util/bitrate_helper.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/wrappers/media_control_wrapper.dart';
 
-class TvPlaybackModel extends PlaybackModel {
-  static Timer? _refreshTimer;
-  static Timer? _tickTimer;
+final tvSessionControllerProvider = Provider<TvSessionController>((ref) {
+  final controller = TvSessionController(ref);
+  ref.onDispose(controller.dispose);
+  return controller;
+});
 
-  static DateTime? _lastScheduledAt;
-  static String? _lastGuideProgId;
-  static bool _isSwitching = false;
-  final ChannelModel channel;
+class TvSessionController {
+  TvSessionController(this.ref);
 
-  final bool isNativePlayerBackend;
+  final Ref ref;
 
-  final ChannelProgram? currentProgram;
+  Timer? _refreshTimer;
+  Timer? _tickTimer;
+  DateTime? _lastScheduledAt;
+  String? _lastGuideProgId;
+  bool _isSwitching = false;
+  int _consecutiveErrors = 0;
+  DateTime? _nextRetryAfter;
+  int _generation = 0;
 
-  ChannelProgram? get playingProgram => currentProgram ?? channel.iCurrentProgram;
+  bool get isTracking => _tickTimer != null;
 
-  @override
-  ItemBaseModel get item => playingProgram?.toItemBaseModel() ?? channel;
-
-  final Duration? position;
-  final Duration? duration;
-
-  TvPlaybackModel({
-    required this.channel,
-    super.playbackInfo,
-    required super.item,
-    this.position,
-    this.duration,
-    this.currentProgram,
-    this.isNativePlayerBackend = false,
-    super.media,
-    super.queue,
-    super.playbackQueue,
-    super.queueSource,
-  });
-
-  void startTracking(Ref ref) {
+  void startTracking() {
     _stopTimers();
-    _switchProgram(ref);
+    _generation++;
+    _consecutiveErrors = 0;
+    _nextRetryAfter = null;
+    unawaited(_switchProgram());
 
-    _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) => _tick(ref));
+    _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
   void stopTracking() {
+    _generation++;
     _stopTimers();
     _isSwitching = false;
     _lastGuideProgId = null;
+    _consecutiveErrors = 0;
+    _nextRetryAfter = null;
   }
 
-  @override
   void dispose() {
     stopTracking();
   }
@@ -82,10 +75,10 @@ class TvPlaybackModel extends PlaybackModel {
     _lastScheduledAt = null;
   }
 
-  void _tick(Ref ref) {
+  void _tick() {
     final model = ref.read(playBackModel);
     if (model is! TvPlaybackModel) {
-      _stopTimers();
+      stopTracking();
       return;
     }
 
@@ -97,7 +90,9 @@ class TvPlaybackModel extends PlaybackModel {
     final now = DateTime.now();
 
     if (!_isProgramValid(currentProgram, now)) {
-      _switchProgram(ref);
+      if (_nextRetryAfter == null || !now.isBefore(_nextRetryAfter!)) {
+        unawaited(_switchProgram());
+      }
       return;
     }
 
@@ -116,19 +111,25 @@ class TvPlaybackModel extends PlaybackModel {
     return now.isAfter(program.startDate) && now.isBefore(program.endDate);
   }
 
-  Future<void> _switchProgram(Ref ref) async {
+  Future<void> _switchProgram() async {
     if (_isSwitching) return;
+    final generation = _generation;
     _isSwitching = true;
     try {
       final currentModel = ref.read(playBackModel);
       if (currentModel is! TvPlaybackModel) {
+        stopTracking();
         return;
       }
 
       final tempState = await ref.read(liveTvProvider.notifier).fetchDashboard();
+      if (generation != _generation) return;
+
       final updatedChannel =
           tempState.channels.firstWhereOrNull((c) => c.id == currentModel.channel.id) ?? currentModel.channel;
       final currentChannelPrograms = await ref.read(liveTvProvider.notifier).fetchPrograms(updatedChannel);
+      if (generation != _generation) return;
+
       final channelWithPrograms = updatedChannel.copyChannelWith(programs: currentChannelPrograms);
 
       final now = DateTime.now();
@@ -139,10 +140,9 @@ class TvPlaybackModel extends PlaybackModel {
       final newPosition = now.isBefore(start) ? Duration.zero : now.difference(start);
       final newDuration = end.difference(start);
 
-      // Re-read in case model changed during async operations
       final latestModel = ref.read(playBackModel);
       if (latestModel is! TvPlaybackModel) {
-        _stopTimers();
+        stopTracking();
         return;
       }
 
@@ -155,18 +155,25 @@ class TvPlaybackModel extends PlaybackModel {
 
       ref.read(playBackModel.notifier).update((state) => newModel);
 
+      _consecutiveErrors = 0;
+      _nextRetryAfter = null;
+
       if (prog != null && prog.endDate.isAfter(now)) {
-        _scheduleRefreshAt(prog.endDate, ref);
+        _scheduleRefreshAt(prog.endDate, generation);
       }
 
-      await _sendNativeGuideUpdate(ref, prog, channelWithPrograms, tempState, latestModel.isNativePlayerBackend);
+      await _sendNativeGuideUpdate(prog, channelWithPrograms, tempState, latestModel.isNativePlayerBackend);
+    } catch (e, stackTrace) {
+      _consecutiveErrors++;
+      final backoffSeconds = math.min(60, 2 << math.min(_consecutiveErrors, 5));
+      _nextRetryAfter = DateTime.now().add(Duration(seconds: backoffSeconds));
+      log('TV program switch failed (retry in ${backoffSeconds}s): $e\n$stackTrace');
     } finally {
       _isSwitching = false;
     }
   }
 
   Future<void> _sendNativeGuideUpdate(
-    Ref ref,
     ChannelProgram? prog,
     ChannelModel channelWithPrograms,
     LiveTvModel tempState,
@@ -182,7 +189,7 @@ class TvPlaybackModel extends PlaybackModel {
 
     final context = ref.read(localizationContextProvider);
 
-    var guideProgram = prog != null
+    final guideProgram = prog != null
         ? GuideProgram(
             id: prog.id,
             channelId: channelWithPrograms.id,
@@ -228,13 +235,14 @@ class TvPlaybackModel extends PlaybackModel {
 
     try {
       log("Sending TV Guide: ${newGuide.channels.length} channels, current program: ${newGuide.currentProgram?.name}");
-      VideoPlayerApi().sendTVGuideModel(newGuide);
+      await VideoPlayerApi().sendTVGuideModel(newGuide);
+      _lastGuideProgId = prog?.id;
     } catch (e, stackTrace) {
       log(e.toString(), stackTrace: stackTrace);
     }
   }
 
-  void _scheduleRefreshAt(DateTime at, Ref ref) {
+  void _scheduleRefreshAt(DateTime at, int generation) {
     if (_lastScheduledAt != null && _lastScheduledAt!.isAtSameMomentAs(at)) {
       return;
     }
@@ -246,9 +254,52 @@ class TvPlaybackModel extends PlaybackModel {
     final delay = at.isBefore(now) ? const Duration(seconds: 1) : at.difference(now) + const Duration(seconds: 1);
 
     _refreshTimer = Timer(delay, () {
+      if (generation != _generation) return;
       _lastScheduledAt = null;
-      _switchProgram(ref);
+      unawaited(_switchProgram());
     });
+  }
+}
+
+class TvPlaybackModel extends PlaybackModel {
+  final ChannelModel channel;
+
+  final bool isNativePlayerBackend;
+
+  final ChannelProgram? currentProgram;
+
+  ChannelProgram? get playingProgram => currentProgram ?? channel.iCurrentProgram;
+
+  @override
+  ItemBaseModel get item => playingProgram?.toItemBaseModel() ?? channel;
+
+  @override
+  String get resolvedMediaSourceId =>
+      mediaStreams?.currentVersionStream?.id ?? playbackInfo?.mediaSources?.firstOrNull?.id ?? channel.id;
+
+  final Duration? position;
+  final Duration? duration;
+
+  TvPlaybackModel({
+    required this.channel,
+    super.playbackInfo,
+    required super.item,
+    this.position,
+    this.duration,
+    this.currentProgram,
+    this.isNativePlayerBackend = false,
+    super.media,
+    super.queue,
+    super.playbackQueue,
+    super.queueSource,
+  });
+
+  void startTracking(Ref ref) {
+    ref.read(tvSessionControllerProvider).startTracking();
+  }
+
+  void stopTracking(Ref ref) {
+    ref.read(tvSessionControllerProvider).stopTracking();
   }
 
   @override
@@ -258,14 +309,15 @@ class TvPlaybackModel extends PlaybackModel {
 
   @override
   Future<PlaybackModel?> playbackStarted(Duration position, Ref ref) async {
-    if (_tickTimer == null) {
-      startTracking(ref);
+    final controller = ref.read(tvSessionControllerProvider);
+    if (!controller.isTracking) {
+      controller.startTracking();
     }
     await ref.read(jellyApiProvider).sessionsPlayingPost(
           body: PlaybackStartInfo(
             canSeek: true,
-            itemId: item.id,
-            mediaSourceId: item.id,
+            itemId: channel.id,
+            mediaSourceId: resolvedMediaSourceId,
             playSessionId: playbackInfo?.playSessionId,
             subtitleStreamIndex: item.streamModel?.defaultSubStreamIndex,
             audioStreamIndex: item.streamModel?.defaultAudioStreamIndex,
@@ -281,12 +333,12 @@ class TvPlaybackModel extends PlaybackModel {
 
   @override
   Future<PlaybackModel?> playbackStopped(Duration position, Duration? totalDuration, Ref ref) async {
-    stopTracking();
+    ref.read(tvSessionControllerProvider).stopTracking();
 
     await ref.read(jellyApiProvider).sessionsPlayingStoppedPost(
           body: PlaybackStopInfo(
-            itemId: item.id,
-            mediaSourceId: item.id,
+            itemId: channel.id,
+            mediaSourceId: resolvedMediaSourceId,
             playSessionId: playbackInfo?.playSessionId,
           ),
         );

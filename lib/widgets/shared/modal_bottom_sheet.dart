@@ -35,59 +35,87 @@ Future<void> showBottomSheetPill({
     useRootNavigator: true,
     enableDrag: true,
     context: context,
-    builder: (context) {
-      final controller = ScrollController();
-      return ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8).add(MediaQuery.paddingOf(context)),
-          child: Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: FladderTheme.largeShape.borderRadius,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.touch)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Container(
-                      height: 8,
-                      width: 35,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.onSurface,
-                        borderRadius: FladderTheme.largeShape.borderRadius,
-                      ),
-                    ),
-                  )
-                else
-                  const SizedBox(height: 8),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    controller: controller,
-                    children: [
-                      if (item != null) ...{
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12).copyWith(top: 8),
-                          child: ItemBottomSheetPreview(item: item),
-                        ),
-                        const Divider(),
-                      },
-                      content(context, ScrollController()),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    },
+    builder: (context) => _BottomSheetPillBody(
+      item: item,
+      content: content,
+    ),
   );
   onDismiss?.call();
+}
+
+class _BottomSheetPillBody extends StatefulWidget {
+  final ItemBaseModel? item;
+  final Widget Function(BuildContext context, ScrollController scrollController) content;
+
+  const _BottomSheetPillBody({
+    required this.item,
+    required this.content,
+  });
+
+  @override
+  State<_BottomSheetPillBody> createState() => _BottomSheetPillBodyState();
+}
+
+class _BottomSheetPillBodyState extends State<_BottomSheetPillBody> {
+  late final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8).add(MediaQuery.paddingOf(context)),
+        child: Card(
+          shape: RoundedRectangleBorder(
+            borderRadius: FladderTheme.largeShape.borderRadius,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.touch)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Container(
+                    height: 8,
+                    width: 35,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.onSurface,
+                      borderRadius: FladderTheme.largeShape.borderRadius,
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(height: 8),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  controller: _controller,
+                  children: [
+                    if (widget.item != null) ...{
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12).copyWith(top: 8),
+                        child: ItemBottomSheetPreview(item: widget.item!),
+                      ),
+                      const Divider(),
+                    },
+                    widget.content(context, _controller),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class ItemBottomSheetPreview extends ConsumerWidget {

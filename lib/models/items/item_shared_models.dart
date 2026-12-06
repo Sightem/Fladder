@@ -67,6 +67,10 @@ class UserData with UserDataMappable {
 
   // Returns null if unplayed with no progress
   static bool? isPlayed(Duration position, Duration totalDuration) {
+    if (totalDuration <= Duration.zero) {
+      return null;
+    }
+
     Duration startBuffer = totalDuration * 0.05;
     Duration endBuffer = totalDuration * 0.90;
 
@@ -85,9 +89,11 @@ class UserData with UserDataMappable {
   }
 
   static UserData? determineLastUserData(List<UserData?> data) {
-    return data.where((data) => data != null).reduce((a, b) {
-      final aDate = a?.lastPlayed;
-      final bDate = b?.lastPlayed;
+    final validData = data.nonNulls;
+    if (validData.isEmpty) return null;
+    return validData.reduce((a, b) {
+      final aDate = a.lastPlayed;
+      final bDate = b.lastPlayed;
 
       if (aDate != null && bDate != null) {
         return aDate.isAfter(bDate) ? a : b;

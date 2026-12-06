@@ -13,9 +13,11 @@ import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/connectivity_provider.dart';
 import 'package:fladder/providers/service_provider.dart';
 import 'package:fladder/providers/sync_provider.dart';
+import 'package:fladder/providers/user_provider.dart';
 
 final albumDetailsProvider =
     StateNotifierProvider.autoDispose.family<AlbumDetailsNotifier, AlbumModel?, String>((ref, id) {
+  ref.watch(userProvider.select((u) => (u?.id, u?.credentials.url)));
   return AlbumDetailsNotifier(ref);
 });
 
@@ -23,47 +25,55 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
   AlbumDetailsNotifier(this.ref) : super(null);
 
   final Ref ref;
-  late final JellyService api = ref.read(jellyApiProvider);
+  JellyService get api => ref.read(jellyApiProvider);
+  int _fetchId = 0;
 
   Future<Response?> fetchDetails(ItemBaseModel item) async {
+    final fetchId = ++_fetchId;
     if (item is AlbumModel) {
       state = state ?? item;
     }
 
     final response = await api.usersUserIdItemsItemIdGet(itemId: item.id);
+    if (!mounted || fetchId != _fetchId) return null;
     if (!response.isSuccessful || response.body == null) {
       return response;
     }
 
-    final newState = response.bodyOrThrow as AlbumModel;
-    state = newState.copyWith(
-      images: newState.images ?? state?.images,
-      artistIds: newState.artistIds.isNotEmpty ? newState.artistIds : state?.artistIds ?? [],
-      albumArtist: newState.albumArtist.isNotEmpty ? newState.albumArtist : state?.albumArtist ?? '',
-      albumArtistIds: newState.albumArtistIds.isNotEmpty ? newState.albumArtistIds : state?.albumArtistIds ?? [],
+    final fetched = response.body;
+    if (fetched is! AlbumModel) return response;
+
+    state = fetched.copyWith(
+      images: fetched.images ?? state?.images,
+      artistIds: fetched.artistIds.isNotEmpty ? fetched.artistIds : state?.artistIds ?? const [],
+      albumArtist: fetched.albumArtist.isNotEmpty ? fetched.albumArtist : state?.albumArtist ?? '',
+      albumArtistIds: fetched.albumArtistIds.isNotEmpty ? fetched.albumArtistIds : state?.albumArtistIds ?? const [],
       tracks: state?.tracks ?? const [],
       relatedAlbums: state?.relatedAlbums ?? const [],
       relatedTracks: state?.relatedTracks ?? const [],
     );
-    await fetchTracks();
-    await fetchArtistRelated();
+    await fetchTracks(fetchId: fetchId);
+    if (!mounted || fetchId != _fetchId) return response;
+    await fetchArtistRelated(fetchId: fetchId);
     return response;
   }
 
-  Future<void> fetchTracks() async {
-    if (!mounted || state == null) return;
+  Future<void> fetchTracks({int? fetchId}) async {
+    final current = state;
+    if (!mounted || current == null) return;
     if (ref.read(connectivityStatusProvider) == ConnectionState.offline) {
-      final tracks = (await ref.read(syncProvider.notifier).getChildren(state!.id))
+      final tracks = (await ref.read(syncProvider.notifier).getChildren(current.id))
           .map((item) => item.itemModel)
           .whereType<AudioModel>()
           .toList();
+      if (!mounted || (fetchId != null && fetchId != _fetchId)) return;
       state = state?.copyWith(tracks: tracks);
       return;
     }
 
     try {
       final response = await api.itemsGet(
-        parentId: state!.id,
+        parentId: current.id,
         includeItemTypes: [BaseItemKind.audio],
         enableUserData: true,
         enableImages: true,
@@ -77,6 +87,7 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
         sortOrder: [SortOrder.ascending],
         limit: 100,
       );
+      if (!mounted || (fetchId != null && fetchId != _fetchId)) return;
 
       final tracks = response.body?.items.whereType<AudioModel>().toList();
       if (tracks != null) {
@@ -88,28 +99,34 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
     }
   }
 
-  Future<void> fetchArtistRelated() async {
-    if (!mounted || state == null) return;
+  Future<void> fetchArtistRelated({int? fetchId}) async {
+    final current = state;
+    if (!mounted || current == null) return;
     if (ref.read(connectivityStatusProvider) == ConnectionState.offline) {
-      final parentId = state!.parentId;
+      final parentId = current.parentId;
       if (parentId == null) return;
 
       final albums = (await ref.read(syncProvider.notifier).getChildren(parentId))
           .map((item) => item.itemModel)
           .whereType<AlbumModel>()
-          .where((album) => album.id != state!.id)
+          .where((album) => album.id != current.id)
           .toList();
+      if (!mounted || (fetchId != null && fetchId != _fetchId)) return;
 
       state = state?.copyWith(relatedAlbums: albums);
       return;
     }
 
     try {
-      final artistIds = state!.artistIds.isNotEmpty ? state!.artistIds : state!.albumArtistIds;
+      final artistIds = <String>{
+        ...current.albumArtistIds,
+        ...current.artistIds,
+      }.where((id) => id.isNotEmpty).toList();
       if (artistIds.isEmpty) return;
 
       final albumsResponse = await api.itemsGet(
-        parentId: state!.parentId,
+        artistIds: artistIds,
+        recursive: true,
         includeItemTypes: [BaseItemKind.musicalbum],
         enableUserData: true,
         enableImages: true,
@@ -119,13 +136,14 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
         sortOrder: [SortOrder.ascending],
         limit: 25,
       );
+      if (!mounted || (fetchId != null && fetchId != _fetchId)) return;
 
       final relatedAlbums =
-          albumsResponse.body?.items.whereType<AlbumModel>().where((album) => album.id != state!.id).toList();
+          albumsResponse.body?.items.whereType<AlbumModel>().where((album) => album.id != current.id).toList();
 
       final songsResponse = await api.itemsGet(
         artistIds: artistIds,
-        parentId: state!.id,
+        recursive: true,
         includeItemTypes: [BaseItemKind.audio],
         enableUserData: true,
         enableImages: true,
@@ -135,14 +153,16 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
         sortOrder: [SortOrder.ascending],
         limit: 25,
       );
+      if (!mounted || (fetchId != null && fetchId != _fetchId)) return;
 
       final relatedTracks =
-          songsResponse.body?.items.whereType<AudioModel>().where((track) => track.albumId != state!.id).toList();
+          songsResponse.body?.items.whereType<AudioModel>().where((track) => track.albumId != current.id).toList();
 
-      if (relatedAlbums != null || relatedTracks != null) {
-        state = state?.copyWith(
-          relatedAlbums: relatedAlbums ?? state!.relatedAlbums,
-          relatedTracks: relatedTracks ?? state!.relatedTracks,
+      final latest = state;
+      if (latest != null && (relatedAlbums != null || relatedTracks != null)) {
+        state = latest.copyWith(
+          relatedAlbums: relatedAlbums ?? latest.relatedAlbums,
+          relatedTracks: relatedTracks ?? latest.relatedTracks,
         );
       }
     } catch (error, stack) {

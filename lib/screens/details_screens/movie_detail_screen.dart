@@ -50,6 +50,19 @@ class MovieDetailScreen extends ConsumerStatefulWidget {
 
 class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
   MovieDetailsProvider get providerInstance => movieDetailsProvider(widget.item.id);
+  bool _fetchFailed = false;
+
+  Future<void> _fetchForPhone() async {
+    if (!mounted) return;
+    if (_fetchFailed) {
+      setState(() => _fetchFailed = false);
+    }
+    await ref.read(providerInstance.notifier).fetchDetails(widget.item);
+    if (!mounted) return;
+    if (ref.read(providerInstance) == null) {
+      setState(() => _fetchFailed = true);
+    }
+  }
 
   @override
   void initState() {
@@ -57,7 +70,7 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (AppleHig.isPhoneLayout(context)) {
-        ref.read(providerInstance.notifier).fetchDetails(widget.item);
+        _fetchForPhone();
       }
     });
   }
@@ -66,10 +79,11 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
   void didUpdateWidget(covariant MovieDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.id != widget.item.id) {
+      _fetchFailed = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (AppleHig.isPhoneLayout(context)) {
-          ref.read(providerInstance.notifier).fetchDetails(widget.item);
+          _fetchForPhone();
         }
       });
     }
@@ -116,7 +130,7 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
         refreshOnStart: false,
         contextRefresh: true,
         serverUpdateItemId: widget.item.id,
-        onRefresh: () async => await ref.read(providerInstance.notifier).fetchDetails(widget.item),
+        onRefresh: _fetchForPhone,
         child: (_) => details == null
             ? FladderDarkScope(
                 child: Scaffold(
@@ -129,7 +143,24 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                       onPressed: () => context.router.popBack(),
                     ),
                   ),
-                  body: const Center(child: FladderAdaptiveSpinner(radius: 14)),
+                  body: Center(
+                    child: _fetchFailed
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 12,
+                            children: [
+                              Text(
+                                context.localized.somethingWentWrong,
+                                style: AppleHig.metaStyle(size: 14),
+                              ),
+                              FilledButton(
+                                onPressed: _fetchForPhone,
+                                child: Text(context.localized.retry),
+                              ),
+                            ],
+                          )
+                        : const FladderAdaptiveSpinner(radius: 14),
+                  ),
                 ),
               )
             : MobileMovieDetailView(
@@ -176,6 +207,7 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                       showPlaybackOption: true,
                       startPosition: restart ? Duration.zero : null,
                     );
+                    if (!mounted) return;
                     ref.read(providerInstance.notifier).fetchDetails(widget.item);
                   },
                   onPressed: (restart) async {
@@ -184,6 +216,7 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                       ref,
                       startPosition: restart ? Duration.zero : null,
                     );
+                    if (!mounted) return;
                     ref.read(providerInstance.notifier).fetchDetails(widget.item);
                   },
                 ),
@@ -236,7 +269,13 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                                 .generateActions(
                                   detailsContext,
                                   ref,
+                                  exclude: {ItemActions.details},
                                   otherActions: extraActions(detailsContext),
+                                  onDeleteSuccesFully: (item) {
+                                    if (detailsContext.mounted) {
+                                      detailsContext.router.popBack();
+                                    }
+                                  },
                                 )
                                 .listTileItems(context, useIcons: true),
                           ),
@@ -248,7 +287,7 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                   ],
                 ),
                 originalTitle: details.originalTitle,
-                productionYear: details.premiereDate.year.toString(),
+                productionYear: details.overview.productionYear?.toString(),
                 runTime: details.overview.runTime,
                 genres: details.overview.genreItems,
                 onGenreClicked: (genre) {
@@ -261,7 +300,7 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                 studios: details.overview.studios,
                 officialRating: details.overview.parentalRating,
                 communityRating: details.overview.communityRating,
-                mediaStreamHelper: details.mediaStreams.isNotEmpty
+                mediaStreamHelper: details.mediaStreams.versionStreams.isNotEmpty
                     ? MediaStreamHelper(
                         mediaStream: details.mediaStreams,
                         onItemChanged: (changed) {
@@ -288,12 +327,14 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                 ChapterRow(
                   chapters: details.chapters,
                   contentPadding: padding,
-                  onPressed: (chapter) {
-                    details.play(
+                  onPressed: (chapter) async {
+                    await details.play(
                       detailsContext,
                       ref,
                       startPosition: chapter.startPosition,
                     );
+                    if (!mounted) return;
+                    ref.read(providerInstance.notifier).fetchDetails(widget.item);
                   },
                 ),
               if (details.overview.people.actors.isNotEmpty)

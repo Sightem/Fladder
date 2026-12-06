@@ -1,129 +1,40 @@
-import 'dart:convert';
-
 import 'package:http/http.dart' as http;
 
 import 'package:fladder/models/items/images_models.dart';
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/models/seerr/seerr_extended_models.dart';
 import 'package:fladder/models/seerr_credentials_model.dart';
+import 'package:fladder/seerr/seerr_http_transport.dart';
 import 'package:fladder/seerr/seerr_models.dart';
-import 'package:fladder/util/network_http_config.dart';
 import 'package:fladder/util/seerr_helpers.dart';
-import 'package:fladder/util/seerr_http_client.dart'
-    if (dart.library.js_interop) 'package:fladder/util/seerr_http_client_web.dart';
 
-class SeerrApiException implements Exception {
-  final int? statusCode;
-  final String message;
-
-  const SeerrApiException(this.message, {this.statusCode});
-
-  @override
-  String toString() => statusCode != null ? 'Seerr API ($statusCode): $message' : message;
-}
+export 'package:fladder/seerr/seerr_http_transport.dart' show SeerrApiException;
 
 class SeerrExtendedApi {
   SeerrExtendedApi({
     required SeerrCredentialsModel? Function() readCredentials,
+    Map<String, String> Function()? readGlobalHeaders,
     http.Client? client,
-  })  : _readCredentials = readCredentials,
-        _ownsClient = client == null,
-        _client = client ?? createSeerrHttpClient();
+    SeerrHttpTransport? transport,
+  })  : _ownsTransport = transport == null,
+        _transport = transport ??
+            SeerrHttpTransport(
+              readCredentials: readCredentials,
+              readGlobalHeaders: readGlobalHeaders,
+              client: client,
+            );
 
-  static const Duration _requestTimeout = Duration(seconds: 20);
-
-  final SeerrCredentialsModel? Function() _readCredentials;
-  final bool _ownsClient;
-  final http.Client _client;
-  final Map<String, SeerrDashboardPosterModel> _posterCache = <String, SeerrDashboardPosterModel>{};
+  final bool _ownsTransport;
+  final SeerrHttpTransport _transport;
 
   void dispose() {
-    _posterCache.clear();
-    if (_ownsClient) {
-      _client.close();
+    if (_ownsTransport) {
+      _transport.dispose();
     }
   }
 
   void clearCache() {
-    _posterCache.clear();
-  }
-
-  Uri _buildUri(String path, [Map<String, String>? queryParameters]) {
-    final credentials = _readCredentials();
-    final serverUrl = SeerrHelpers.effectiveServerUrl(credentials);
-    if (serverUrl.isEmpty) {
-      throw const SeerrApiException('Seerr server not configured');
-    }
-    NetworkHttpConfig.registerServerUrl(serverUrl);
-    return SeerrHelpers.buildApiUri(serverUrl, path, queryParameters);
-  }
-
-  Map<String, String> _headers({bool hasBody = false}) {
-    final credentials = _readCredentials();
-    final baseHeaders = <String, String>{
-      'Accept': 'application/json',
-      if (hasBody) 'Content-Type': 'application/json',
-      ...SeerrHelpers.buildAuthHeaders(credentials),
-    };
-    return NetworkHttpConfig.mergeHeaders(NetworkHttpConfig.customHeaders, baseHeaders);
-  }
-
-  Future<dynamic> _sendJson(
-    String method,
-    String path, {
-    Map<String, String>? queryParameters,
-    Map<String, dynamic>? body,
-  }) async {
-    final uri = _buildUri(path, queryParameters);
-    final headers = _headers(hasBody: body != null);
-    final encodedBody = body != null ? jsonEncode(body) : null;
-
-    final http.Response response;
-    switch (method) {
-      case 'GET':
-        response = await _client.get(uri, headers: headers).timeout(_requestTimeout);
-      case 'POST':
-        response = await _client.post(uri, headers: headers, body: encodedBody).timeout(_requestTimeout);
-      case 'DELETE':
-        response = await _client.delete(uri, headers: headers, body: encodedBody).timeout(_requestTimeout);
-      default:
-        throw SeerrApiException('Unsupported HTTP method: $method');
-    }
-
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw SeerrApiException(
-        _extractErrorMessage(response),
-        statusCode: response.statusCode,
-      );
-    }
-
-    if (response.body.trim().isEmpty) return null;
-    try {
-      return jsonDecode(response.body);
-    } catch (_) {
-      return response.body;
-    }
-  }
-
-  String _extractErrorMessage(http.Response response) {
-    final raw = response.body.trim();
-    if (raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map<String, dynamic>) {
-          final msg = decoded['message'] ?? decoded['error'];
-          if (msg is String && msg.trim().isNotEmpty) {
-            return msg.trim();
-          }
-        }
-      } catch (_) {
-        // Fall back to status / raw text below.
-      }
-      if (raw.length <= 240) return raw;
-    }
-    final reason = response.reasonPhrase?.trim();
-    if (reason != null && reason.isNotEmpty) return reason;
-    return 'Request failed with HTTP ${response.statusCode}';
+    _transport.clearPosterCache();
   }
 
   Map<String, dynamic> _requireJsonMap(dynamic decoded, String endpoint) {
@@ -132,7 +43,7 @@ class SeerrExtendedApi {
   }
 
   SeerrIssue _resolveIssueAvatars(SeerrIssue issue) {
-    final creds = _readCredentials();
+    final creds = _transport.credentials;
     return issue.copyWith(
       createdBy: SeerrHelpers.resolveUserAvatar(issue.createdBy, creds),
       modifiedBy: SeerrHelpers.resolveUserAvatar(issue.modifiedBy, creds),
@@ -151,21 +62,7 @@ class SeerrExtendedApi {
   }
 
   SeerrMediaRequest _resolveRequestAvatars(SeerrMediaRequest request) {
-    final creds = _readCredentials();
-    return SeerrMediaRequest(
-      id: request.id,
-      status: request.status,
-      media: request.media,
-      createdAt: request.createdAt,
-      updatedAt: request.updatedAt,
-      requestedBy: SeerrHelpers.resolveUserAvatar(request.requestedBy, creds),
-      modifiedBy: SeerrHelpers.resolveUserAvatar(request.modifiedBy, creds),
-      is4k: request.is4k,
-      seasons: request.seasons,
-      serverId: request.serverId,
-      profileId: request.profileId,
-      rootFolder: request.rootFolder,
-    );
+    return SeerrHelpers.resolveRequestAvatars(request, _transport.credentials);
   }
 
   // ---- Issues API ----
@@ -176,7 +73,7 @@ class SeerrExtendedApi {
     String filter = 'all',
     String sort = 'added',
   }) async {
-    final data = await _sendJson(
+    final data = await _transport.sendJson(
       'GET',
       '/api/v1/issue',
       queryParameters: <String, String>{
@@ -194,12 +91,12 @@ class SeerrExtendedApi {
   }
 
   Future<SeerrIssueCount> getIssueCount() async {
-    final data = await _sendJson('GET', '/api/v1/issue/count');
+    final data = await _transport.sendJson('GET', '/api/v1/issue/count');
     return SeerrIssueCount.fromJson(_requireJsonMap(data, '/api/v1/issue/count'));
   }
 
   Future<SeerrIssue> getIssue(int issueId) async {
-    final data = await _sendJson('GET', '/api/v1/issue/$issueId');
+    final data = await _transport.sendJson('GET', '/api/v1/issue/$issueId');
     return _resolveIssueAvatars(SeerrIssue.fromJson(_requireJsonMap(data, '/api/v1/issue/$issueId')));
   }
 
@@ -210,7 +107,7 @@ class SeerrExtendedApi {
     int problemSeason = 0,
     int problemEpisode = 0,
   }) async {
-    final data = await _sendJson(
+    final data = await _transport.sendJson(
       'POST',
       '/api/v1/issue',
       body: <String, dynamic>{
@@ -228,7 +125,7 @@ class SeerrExtendedApi {
     required int issueId,
     required String message,
   }) async {
-    final data = await _sendJson(
+    final data = await _transport.sendJson(
       'POST',
       '/api/v1/issue/$issueId/comment',
       body: <String, dynamic>{
@@ -242,7 +139,7 @@ class SeerrExtendedApi {
     required int issueId,
     required SeerrIssueStatus status,
   }) async {
-    final data = await _sendJson(
+    final data = await _transport.sendJson(
       'POST',
       '/api/v1/issue/$issueId/${status.apiStatusPath}',
       body: const <String, dynamic>{},
@@ -253,7 +150,7 @@ class SeerrExtendedApi {
   }
 
   Future<void> deleteIssue(int issueId) async {
-    await _sendJson('DELETE', '/api/v1/issue/$issueId');
+    await _transport.sendJson('DELETE', '/api/v1/issue/$issueId', expectJson: false);
   }
 
   // ---- Requests API ----
@@ -274,7 +171,7 @@ class SeerrExtendedApi {
       'sortDirection': sortDirection,
       if (requestedBy != null) 'requestedBy': requestedBy.toString(),
     };
-    final data = await _sendJson('GET', '/api/v1/request', queryParameters: query);
+    final data = await _transport.sendJson('GET', '/api/v1/request', queryParameters: query);
     final parsed = SeerrRequestsResponse.fromJson(_requireJsonMap(data, '/api/v1/request'));
     return SeerrRequestsResponse(
       pageInfo: parsed.pageInfo,
@@ -283,51 +180,55 @@ class SeerrExtendedApi {
   }
 
   Future<SeerrRequestCount> getRequestCount() async {
-    final data = await _sendJson('GET', '/api/v1/request/count');
+    final data = await _transport.sendJson('GET', '/api/v1/request/count');
     return SeerrRequestCount.fromJson(_requireJsonMap(data, '/api/v1/request/count'));
   }
 
   Future<SeerrMediaRequest> approveRequest(int requestId) async {
-    final data = await _sendJson(
+    final data = await _transport.sendJson(
       'POST',
       '/api/v1/request/$requestId/approve',
       body: const <String, dynamic>{},
     );
+    _transport.clearPosterCache();
     return _resolveRequestAvatars(
       SeerrMediaRequest.fromJson(_requireJsonMap(data, '/api/v1/request/$requestId/approve')),
     );
   }
 
   Future<SeerrMediaRequest> declineRequest(int requestId) async {
-    final data = await _sendJson(
+    final data = await _transport.sendJson(
       'POST',
       '/api/v1/request/$requestId/decline',
       body: const <String, dynamic>{},
     );
+    _transport.clearPosterCache();
     return _resolveRequestAvatars(
       SeerrMediaRequest.fromJson(_requireJsonMap(data, '/api/v1/request/$requestId/decline')),
     );
   }
 
   Future<SeerrMediaRequest> retryRequest(int requestId) async {
-    final data = await _sendJson(
+    final data = await _transport.sendJson(
       'POST',
       '/api/v1/request/$requestId/retry',
       body: const <String, dynamic>{},
     );
+    _transport.clearPosterCache();
     return _resolveRequestAvatars(
       SeerrMediaRequest.fromJson(_requireJsonMap(data, '/api/v1/request/$requestId/retry')),
     );
   }
 
   Future<void> deleteRequest(int requestId) async {
-    await _sendJson('DELETE', '/api/v1/request/$requestId');
+    await _transport.sendJson('DELETE', '/api/v1/request/$requestId', expectJson: false);
+    _transport.clearPosterCache();
   }
 
   // ---- Watchlist API ----
 
   Future<List<SeerrDashboardPosterModel>> getWatchlist({int page = 1}) async {
-    final data = await _sendJson(
+    final data = await _transport.sendJson(
       'GET',
       '/api/v1/discover/watchlist',
       queryParameters: <String, String>{'page': page.toString()},
@@ -341,7 +242,7 @@ class SeerrExtendedApi {
     required SeerrMediaType mediaType,
     String? title,
   }) async {
-    await _sendJson(
+    await _transport.sendJson(
       'POST',
       '/api/v1/watchlist',
       body: <String, dynamic>{
@@ -349,30 +250,31 @@ class SeerrExtendedApi {
         'mediaType': mediaType == SeerrMediaType.tvshow ? 'tv' : 'movie',
         if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
       },
+      expectJson: false,
     );
   }
 
   Future<void> removeFromWatchlist(int tmdbId) async {
-    await _sendJson('DELETE', '/api/v1/watchlist/$tmdbId');
+    await _transport.sendJson('DELETE', '/api/v1/watchlist/$tmdbId', expectJson: false);
   }
 
   // ---- Media Details & Poster Resolution ----
 
   Future<SeerrMovieDetails?> getMovieDetails(int tmdbId) async {
-    final data = await _sendJson('GET', '/api/v1/movie/$tmdbId');
+    final data = await _transport.sendJson('GET', '/api/v1/movie/$tmdbId');
     if (data is! Map<String, dynamic>) return null;
     return SeerrMovieDetails.fromJson(data);
   }
 
   Future<SeerrTvDetails?> getTvDetails(int tvId) async {
-    final data = await _sendJson('GET', '/api/v1/tv/$tvId');
+    final data = await _transport.sendJson('GET', '/api/v1/tv/$tvId');
     if (data is! Map<String, dynamic>) return null;
     return SeerrTvDetails.fromJson(data);
   }
 
   Future<SeerrDiscoverResponse?> searchMedia(String query, {int page = 1}) async {
     if (query.trim().isEmpty) return null;
-    final data = await _sendJson(
+    final data = await _transport.sendJson(
       'GET',
       '/api/v1/search',
       queryParameters: <String, String>{
@@ -391,9 +293,8 @@ class SeerrExtendedApi {
     final rawType = media.mediaType?.toLowerCase();
     final isTv = rawType == 'tv' || rawType == 'tvshow' || (rawType == null && media.tvdbId != null);
     final mediaType = isTv ? SeerrMediaType.tvshow : SeerrMediaType.movie;
-    final cacheKey = '${mediaType.name}_$tmdbId';
 
-    final cached = _posterCache[cacheKey];
+    final cached = _transport.getCachedPoster(mediaType, tmdbId);
     if (cached != null) return cached;
 
     try {
@@ -419,10 +320,10 @@ class SeerrExtendedApi {
           mediaStatus: details.mediaInfo?.mediaStatus ?? SeerrMediaStatus.unknown,
           seasons: details.seasons,
           seasonStatuses: SeerrHelpers.buildSeasonStatusMap(details),
-          mediaInfo: details.mediaInfo,
+          mediaInfo: SeerrHelpers.resolveMediaInfoAvatars(details.mediaInfo, _transport.credentials),
           releaseYear: releaseYear,
         );
-        _posterCache[cacheKey] = poster;
+        _transport.putCachedPoster(mediaType, tmdbId, poster);
         return poster;
       } else {
         final details = await getMovieDetails(tmdbId);
@@ -444,10 +345,10 @@ class SeerrExtendedApi {
             backDrop: backdropUrl != null ? [ImageData(path: backdropUrl, key: '${keyPrefix}_backdrop')] : null,
           ),
           mediaStatus: details.mediaInfo?.mediaStatus ?? SeerrMediaStatus.unknown,
-          mediaInfo: details.mediaInfo,
+          mediaInfo: SeerrHelpers.resolveMediaInfoAvatars(details.mediaInfo, _transport.credentials),
           releaseYear: releaseYear,
         );
-        _posterCache[cacheKey] = poster;
+        _transport.putCachedPoster(mediaType, tmdbId, poster);
         return poster;
       }
     } catch (_) {

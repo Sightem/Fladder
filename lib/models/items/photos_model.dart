@@ -63,6 +63,7 @@ class PhotoAlbumModel extends ItemBaseModel with PhotoAlbumModelMappable {
       canDelete: item.canDelete,
       canDownload: item.canDownload,
       photos: [],
+      jellyType: item.type,
     );
   }
 }
@@ -97,7 +98,7 @@ class PhotoModel extends ItemBaseModel with PhotoModelMappable {
   PhotoAlbumModel get parentBaseModel => PhotoAlbumModel(
         photos: [],
         name: "",
-        id: parentId ?? "",
+        id: albumId ?? parentId ?? "",
         overview: overview,
         parentId: parentId,
         playlistId: playlistId,
@@ -124,6 +125,13 @@ class PhotoModel extends ItemBaseModel with PhotoModelMappable {
   bool get syncAble => true;
 
   factory PhotoModel.fromBaseDto(dto.BaseItemDto item, Ref? ref) {
+    final parsedAspectRatio = double.tryParse(item.aspectRatio ?? "");
+    final validAspectRatio =
+        (parsedAspectRatio != null && parsedAspectRatio > 0 && parsedAspectRatio.isFinite) ? parsedAspectRatio : null;
+    final dtoPrimaryRatio = item.primaryImageAspectRatio;
+    final validDtoRatio =
+        (dtoPrimaryRatio != null && dtoPrimaryRatio > 0 && dtoPrimaryRatio.isFinite) ? dtoPrimaryRatio : null;
+
     return PhotoModel(
       name: item.name ?? "",
       id: item.id ?? "",
@@ -132,13 +140,14 @@ class PhotoModel extends ItemBaseModel with PhotoModelMappable {
       userData: UserData.fromDto(item.userData),
       parentId: item.parentId,
       playlistId: item.playlistItemId,
-      primaryRatio: double.tryParse(item.aspectRatio ?? "") ?? item.primaryImageAspectRatio ?? 1.0,
+      primaryRatio: validAspectRatio ?? validDtoRatio ?? 1.0,
       dateTaken: item.dateCreated,
       albumId: item.albumId,
       thumbnail: ref != null ? ImagesData.fromBaseItem(item, ref) : null,
       images: ref != null ? ImagesData.fromBaseItem(item, ref, getOriginalSize: true) : null,
       canDelete: item.canDelete,
       canDownload: item.canDownload,
+      jellyType: item.type,
       internalType: switch (item.type) {
         BaseItemKind.video => FladderItemType.video,
         _ => FladderItemType.photo,

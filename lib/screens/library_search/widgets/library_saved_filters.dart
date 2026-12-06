@@ -28,7 +28,7 @@ Future<void> showSavedFilters(
   );
 }
 
-class LibrarySavedFiltersDialogue extends ConsumerWidget {
+class LibrarySavedFiltersDialogue extends ConsumerStatefulWidget {
   final Key providerKey;
 
   const LibrarySavedFiltersDialogue({
@@ -36,19 +36,32 @@ class LibrarySavedFiltersDialogue extends ConsumerWidget {
     required this.providerKey,
   });
 
+  @override
+  ConsumerState<LibrarySavedFiltersDialogue> createState() => _LibrarySavedFiltersDialogueState();
+}
+
+class _LibrarySavedFiltersDialogueState extends ConsumerState<LibrarySavedFiltersDialogue> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
   bool _isCurrentFilter(LibraryFilterModel filter, LibraryFilterModel currentFilters) {
     return filter == currentFilters;
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final controller = TextEditingController();
-    final provider = ref.watch(librarySearchProvider(providerKey).notifier);
+  Widget build(BuildContext context) {
+    final provider = ref.watch(librarySearchProvider(widget.providerKey).notifier);
 
-    final folderOverwrite = ref.watch(librarySearchProvider(providerKey).select((value) => value.folderOverwrite));
-    final views = ref.watch(librarySearchProvider(providerKey).select((value) => value.views.included));
+    final folderOverwrite =
+        ref.watch(librarySearchProvider(widget.providerKey).select((value) => value.folderOverwrite));
+    final views = ref.watch(librarySearchProvider(widget.providerKey).select((value) => value.views.included));
 
-    final currentFilters = ref.watch(librarySearchProvider(providerKey).select((value) => value.filters));
+    final currentFilters = ref.watch(librarySearchProvider(widget.providerKey).select((value) => value.filters));
 
     final filters = ref.watch(provider.filterProvider);
     final filterProvider = ref.watch(provider.filterProvider.notifier);
@@ -123,39 +136,48 @@ class LibrarySavedFiltersDialogue extends ConsumerWidget {
               const Divider(),
             ],
             if (!anyFilterSelected)
-              StatefulBuilder(builder: (context, setState) {
-                return Container(
-                  margin: const EdgeInsets.symmetric(vertical: 4),
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-                      child: Row(
-                        spacing: 8,
-                        children: [
-                          Expanded(
-                            child: OutlinedTextField(
-                              controller: controller,
-                              label: context.localized.name,
-                              onChanged: (value) => setState(() {}),
-                              onSubmitted: (value) => provider.saveFiltersNew(value),
-                            ),
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 4),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        Expanded(
+                          child: OutlinedTextField(
+                            controller: _controller,
+                            label: context.localized.name,
+                            onChanged: (value) => setState(() {}),
+                            onSubmitted: (value) {
+                              if (value.isNotEmpty) {
+                                provider.saveFiltersNew(value);
+                                _controller.clear();
+                              }
+                            },
                           ),
-                          FilledButton(
-                            onPressed: controller.text.isEmpty ? null : () => provider.saveFiltersNew(controller.text),
-                            child: Row(
-                              spacing: 8,
-                              children: [
-                                Text(context.localized.save),
-                                const Icon(IconsaxPlusLinear.save_2),
-                              ],
-                            ),
-                          )
-                        ],
-                      ),
+                        ),
+                        FilledButton(
+                          onPressed: _controller.text.isEmpty
+                              ? null
+                              : () {
+                                  provider.saveFiltersNew(_controller.text);
+                                  _controller.clear();
+                                  setState(() {});
+                                },
+                          child: Row(
+                            spacing: 8,
+                            children: [
+                              Text(context.localized.save),
+                              const Icon(IconsaxPlusLinear.save_2),
+                            ],
+                          ),
+                        )
+                      ],
                     ),
                   ),
-                );
-              })
+                ),
+              )
           ],
         ),
       ),
@@ -163,7 +185,7 @@ class LibrarySavedFiltersDialogue extends ConsumerWidget {
   }
 }
 
-class FilterListItem extends ConsumerWidget {
+class FilterListItem extends ConsumerStatefulWidget {
   final bool isCurrentFilter;
   final LibraryFiltersModel filter;
   final List<ItemActionButton> moreActions;
@@ -177,7 +199,29 @@ class FilterListItem extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FilterListItem> createState() => _FilterListItemState();
+}
+
+class _FilterListItemState extends ConsumerState<FilterListItem> {
+  late final TextEditingController _nameController = TextEditingController(text: widget.filter.name);
+
+  @override
+  void didUpdateWidget(covariant FilterListItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.filter.name != widget.filter.name && _nameController.text != widget.filter.name) {
+      _nameController.text = widget.filter.name;
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filter = widget.filter;
     final smallSize = AdaptiveLayout.viewSizeOf(context) <= ViewSize.phone;
     final filterProvider = ref.read(libraryFiltersProvider([]).notifier);
 
@@ -185,7 +229,7 @@ class FilterListItem extends ConsumerWidget {
 
     List<ItemActionButton> filterActions(LibraryFiltersModel filter) {
       return [
-        ...moreActions,
+        ...widget.moreActions,
         ItemActionButton(
           label: Text(context.localized.addTo),
           backgroundColor: filter.sortKeys.hasEnabled
@@ -216,6 +260,7 @@ class FilterListItem extends ConsumerWidget {
                 ),
               ),
             );
+            if (!mounted) return;
             filterProvider.saveFilter(filter.copyWith(
               sortKeys: {
                 for (final key in FilterSortKey.values) key: newItems.contains(key),
@@ -257,7 +302,7 @@ class FilterListItem extends ConsumerWidget {
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
-          color: isCurrentFilter
+          color: widget.isCurrentFilter
               ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.75)
               : Theme.of(context).colorScheme.surfaceContainer,
         ),
@@ -265,7 +310,7 @@ class FilterListItem extends ConsumerWidget {
         child: Row(
           spacing: 8,
           children: [
-            if (showIcon)
+            if (widget.showIcon)
               filter.createIcon(
                     context,
                     usePostersForLibrary: true,
@@ -276,7 +321,7 @@ class FilterListItem extends ConsumerWidget {
                   const SizedBox.shrink(),
             Expanded(
               child: OutlinedTextField(
-                controller: TextEditingController(text: filter.name),
+                controller: _nameController,
                 onSubmitted: (value) => filterProvider.saveFilter(
                   filter.copyWith(name: value),
                 ),

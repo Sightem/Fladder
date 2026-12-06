@@ -68,10 +68,16 @@ class _InputDetectorState extends State<InputDetector> {
 
   void _handlePointerEvent(PointerEvent event) {
     if (event is PointerDownEvent) {
-      if (event.kind == PointerDeviceKind.touch) {
-        _updateInputDevice(InputDevice.touch);
-      } else if (event.kind == PointerDeviceKind.mouse) {
-        _updateInputDevice(InputDevice.pointer);
+      switch (event.kind) {
+        case PointerDeviceKind.touch:
+        case PointerDeviceKind.stylus:
+        case PointerDeviceKind.invertedStylus:
+          _updateInputDevice(InputDevice.touch);
+        case PointerDeviceKind.mouse:
+        case PointerDeviceKind.trackpad:
+          _updateInputDevice(InputDevice.pointer);
+        case PointerDeviceKind.unknown:
+          break;
       }
     }
   }

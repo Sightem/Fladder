@@ -67,8 +67,8 @@ class CategoryChip<T> extends StatelessWidget {
     List<Widget> actions() => [
           FilledButton.tonal(
             onPressed: () {
-              Navigator.of(context).pop();
               newEntry = null;
+              Navigator.of(context).pop();
               onCancel?.call();
             },
             child: Text(context.localized.cancel),
@@ -76,8 +76,8 @@ class CategoryChip<T> extends StatelessWidget {
           if (onClear != null)
             ElevatedButton.icon(
               onPressed: () {
-                Navigator.of(context).pop();
                 newEntry = null;
+                Navigator.of(context).pop();
                 onClear!();
               },
               icon: const Icon(IconsaxPlusLinear.back_square),
@@ -96,8 +96,8 @@ class CategoryChip<T> extends StatelessWidget {
               children: [
                 FilledButton.tonal(
                   onPressed: () {
-                    Navigator.of(context).pop();
                     newEntry = null;
+                    Navigator.of(context).pop();
                     onCancel?.call();
                   },
                   child: Text(context.localized.cancel),
@@ -105,8 +105,8 @@ class CategoryChip<T> extends StatelessWidget {
                 if (onClear != null)
                   ElevatedButton.icon(
                     onPressed: () {
-                      Navigator.of(context).pop();
                       newEntry = null;
+                      Navigator.of(context).pop();
                       onClear!();
                     },
                     icon: const Icon(IconsaxPlusLinear.back_square),
@@ -130,9 +130,7 @@ class CategoryChip<T> extends StatelessWidget {
               newEntry = value;
             }),
         onDismiss: () {
-          if (newEntry != null) {
-            onSave?.call(newEntry!);
-          }
+          onDismiss?.call();
         },
       );
     } else {
@@ -149,15 +147,14 @@ class CategoryChip<T> extends StatelessWidget {
             const Divider(),
             CategoryChipEditor(
                 labelBuilder: labelBuilder,
-                controller: scrollController,
+                controller: null,
+                physics: const NeverScrollableScrollPhysics(),
                 items: items,
                 onChanged: (value) => newEntry = value),
           ],
         ),
         onDismiss: () {
-          if (newEntry != null) {
-            onSave?.call(newEntry!);
-          }
+          onDismiss?.call();
         },
       );
     }
@@ -170,11 +167,13 @@ class CategoryChipEditor<T> extends StatefulWidget {
   final Widget Function(T item) labelBuilder;
   final Function(Map<T, bool> value) onChanged;
   final ScrollController? controller;
+  final ScrollPhysics? physics;
   const CategoryChipEditor({
     required this.items,
     required this.labelBuilder,
     required this.onChanged,
     this.controller,
+    this.physics,
     super.key,
   });
 
@@ -191,6 +190,7 @@ class _CategoryChipEditorState<T> extends State<CategoryChipEditor<T>> {
     return ListView(
       shrinkWrap: true,
       controller: widget.controller,
+      physics: widget.physics,
       children: [
         if (activeItems.isNotEmpty == true) ...{
           Padding(

@@ -53,8 +53,15 @@ Future<AppBootstrapResult> bootstrapApplication(List<String> args) async {
   final crashProvider = CrashLogNotifier();
 
   if (kIsWeb) {
-    final configString = await rootBundle.loadString('config/config.json');
-    FladderConfig.fromJson(jsonDecode(configString) as Map<String, dynamic>);
+    try {
+      final configString = await rootBundle.loadString('config/config.json');
+      final decoded = jsonDecode(configString);
+      if (decoded is Map<String, dynamic>) {
+        FladderConfig.fromJson(decoded);
+      }
+    } catch (e) {
+      if (kDebugMode) print('Failed to load web config/config.json: $e');
+    }
   }
 
   await SvgUtils.preCacheSVGs();

@@ -36,7 +36,7 @@ import 'package:fladder/util/widget_extensions.dart';
 import 'package:fladder/widgets/shared/ensure_visible.dart';
 
 @RoutePage()
-class SeerrDetailsScreen extends ConsumerWidget {
+class SeerrDetailsScreen extends ConsumerStatefulWidget {
   final String mediaType;
   final int tmdbId;
   final SeerrDashboardPosterModel? poster;
@@ -49,16 +49,41 @@ class SeerrDetailsScreen extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SeerrDetailsScreen> createState() => _SeerrDetailsScreenState();
+}
+
+class _SeerrDetailsScreenState extends ConsumerState<SeerrDetailsScreen> {
+  SeerrMediaType get _resolvedMediaType =>
+      SeerrMediaType.tryFromString(widget.mediaType) ?? widget.poster?.type ?? SeerrMediaType.movie;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.poster != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref
+            .read(
+              seerrDetailsProvider(
+                tmdbId: widget.tmdbId,
+                mediaType: _resolvedMediaType,
+              ).notifier,
+            )
+            .seedPoster(widget.poster);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final provider = seerrDetailsProvider(
-      tmdbId: tmdbId,
-      mediaType: SeerrMediaType.fromString(mediaType),
-      poster: poster,
+      tmdbId: widget.tmdbId,
+      mediaType: _resolvedMediaType,
     );
     final state = ref.watch(provider);
     final notifier = ref.read(provider.notifier);
 
-    final currentPoster = state.poster;
+    final currentPoster = state.poster ?? widget.poster;
     final wrapAlignment =
         AdaptiveLayout.viewSizeOf(context) != ViewSize.phone ? WrapAlignment.start : WrapAlignment.center;
 
@@ -99,9 +124,8 @@ class SeerrDetailsScreen extends ConsumerWidget {
         canUseWatchlist ||
         (canManageRequest && currentPoster?.mediaInfo != null);
 
-    final canRequest4kMovie = state.currentUser != null &&
-        (state.currentUser!.hasPermission(SeerrPermission.request4k) ||
-            state.currentUser!.hasPermission(SeerrPermission.request4kMovie));
+    final canRequestMovie4k = state.currentUser?.canRequest4k(isTv: false) ?? false;
+    final hasRequestPermission = state.hasRequestPermission ?? true;
     final hasActiveStandardMovieRequest = requests.any(
           (SeerrMediaRequest r) =>
               !(r.is4k ?? false) &&
@@ -119,17 +143,32 @@ class SeerrDetailsScreen extends ConsumerWidget {
           r.requestStatus != SeerrRequestStatus.failed,
     );
 
-    final canRequestMore = switch (currentPoster?.type) {
-      SeerrMediaType.movie => !hasActiveStandardMovieRequest || (canRequest4kMovie && !hasActive4kMovieRequest),
-      SeerrMediaType.tvshow => true,
-      _ => !hasKnownStatus,
-    };
+    final hasAnyTvActivity = currentPoster?.type == SeerrMediaType.tvshow &&
+        (requests.isNotEmpty ||
+            state.seasonStatuses.values.any((s) => s.isKnown && s != SeerrMediaStatus.deleted) ||
+            hasKnownStatus);
+    final hasUnrequestedTvSeason = currentPoster?.type == SeerrMediaType.tvshow &&
+        ((currentPoster?.seasons?.isEmpty ?? true) ||
+            currentPoster!.seasons!.any(
+              (s) => s.seasonNumber != null && s.seasonNumber! > 0 && !state.isRequestedAlready(s.seasonNumber!),
+            ));
+    final canRequestTv4k = state.currentUser?.canRequest4k(isTv: true) ?? false;
+
+    final canRequestMore = hasRequestPermission &&
+        switch (currentPoster?.type) {
+          SeerrMediaType.movie =>
+            (!hasActiveStandardMovieRequest && (state.currentUser?.canRequestStandard(isTv: false) ?? true)) ||
+                (canRequestMovie4k && !hasActive4kMovieRequest),
+          SeerrMediaType.tvshow => hasUnrequestedTvSeason || canRequestTv4k,
+          _ => !hasKnownStatus,
+        };
 
     final mainButtonLabel = switch (currentPoster?.type) {
-      SeerrMediaType.movie => (hasActiveStandardMovieRequest && canRequest4kMovie && !hasActive4kMovieRequest)
+      SeerrMediaType.movie => (hasActiveStandardMovieRequest && canRequestMovie4k && !hasActive4kMovieRequest)
           ? 'Request 4K'
           : context.localized.request,
-      _ => canRequestMore ? context.localized.requestMore : context.localized.request,
+      SeerrMediaType.tvshow => hasAnyTvActivity ? context.localized.requestMore : context.localized.request,
+      _ => context.localized.request,
     };
 
     return DetailScaffold(
@@ -224,7 +263,15 @@ class SeerrDetailsScreen extends ConsumerWidget {
                   builder: (context) {
                     return FocusButton(
                       autoFocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-                      onTap: canRequestMore ? () => openSeerrRequestPopup(context, currentPoster) : null,
+                      onTap: canRequestMore
+                          ? () async {
+                              await openSeerrRequestPopup(context, currentPoster);
+                              if (!mounted) return;
+                              await notifier.fetch();
+                              if (!mounted) return;
+                              await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
+                            }
+                          : null,
                       borderRadius: radius,
                       onFocusChanged: (value) {
                         if (value) {
@@ -288,26 +335,30 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                       requests: requests,
                                       onApprove: (int requestId) async {
                                         await extendedApi.approveRequest(requestId);
-                                        if (!context.mounted) return;
+                                        if (!mounted) return;
                                         await notifier.fetch();
+                                        if (!mounted) return;
                                         await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
                                       },
                                       onDecline: (int requestId) async {
                                         await extendedApi.declineRequest(requestId);
-                                        if (!context.mounted) return;
+                                        if (!mounted) return;
                                         await notifier.fetch();
+                                        if (!mounted) return;
                                         await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
                                       },
                                       onRetry: (int requestId) async {
                                         await extendedApi.retryRequest(requestId);
-                                        if (!context.mounted) return;
+                                        if (!mounted) return;
                                         await notifier.fetch();
+                                        if (!mounted) return;
                                         await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
                                       },
                                       onDelete: (int requestId) async {
                                         await extendedApi.deleteRequest(requestId);
-                                        if (!context.mounted) return;
+                                        if (!mounted) return;
                                         await notifier.fetch();
+                                        if (!mounted) return;
                                         await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
                                       },
                                     );
@@ -332,7 +383,9 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                         spacing: 8,
                                         children: [
                                           Text(
-                                            context.localized.pendingRequests(pendingRequests.length),
+                                            pendingRequests.isNotEmpty
+                                                ? context.localized.pendingRequests(pendingRequests.length)
+                                                : '${context.localized.manageRequest} (${requests.length})',
                                             style: theme.textTheme.titleMedium?.copyWith(
                                               fontWeight: FontWeight.w700,
                                               color: theme.colorScheme.onTertiaryContainer,
@@ -401,8 +454,9 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                       seerrMediaId: seerrMediaId,
                                       availableSeasons: seasonNumbers,
                                     );
-                                    if (reported && context.mounted) {
+                                    if (reported && mounted) {
                                       await notifier.fetch();
+                                      if (!mounted) return;
                                       await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
                                     }
                                   },
@@ -449,6 +503,7 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                       context: context,
                                       filterMediaId: seerrMediaId,
                                       filterTmdbId: currentPoster.tmdbId,
+                                      filterMediaType: currentPoster.type,
                                       filterTitle: currentPoster.title,
                                     );
                                   },

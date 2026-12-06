@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -21,6 +22,7 @@ import 'package:fladder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:fladder/util/list_padding.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/people_extension.dart';
+import 'package:fladder/util/router_extension.dart';
 import 'package:fladder/util/smart_sync_helper.dart';
 import 'package:fladder/util/string_extensions.dart';
 import 'package:fladder/util/theme_extensions.dart';
@@ -70,6 +72,11 @@ class _SeasonDetailScreenState extends ConsumerState<SeasonDetailScreen> {
           otherActions: [
             ?downloadNextAction,
           ],
+          onDeleteSuccesFully: (item) {
+            if (context.mounted) {
+              context.router.popBack();
+            }
+          },
         );
       },
       onRefresh: () async {

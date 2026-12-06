@@ -116,7 +116,7 @@ class SeerrFilterChips extends ConsumerWidget {
           label: Text(ratingLabel(context, filters)),
           onPressed: () => openRatingDialog(context, notifier, filters),
         ),
-        if (filters.certifications.isNotEmpty)
+        if (searchMode == SeerrSearchMode.discoverMovies && filters.certifications.isNotEmpty)
           CategoryChip<SeerrCertification>(
             label: Text(context.localized.contentRating),
             items: filters.certifications,

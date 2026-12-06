@@ -76,13 +76,15 @@ class _AudioPlayerFullScreenState extends ConsumerState<AudioPlayerFullScreen> {
     _lyricsPositionTimer = Timer.periodic(
       const Duration(milliseconds: 120),
       (_) {
-        final position = ref.read(videoPlayerProvider).lastState?.position;
-        if (position != null) {
-          ref.read(audioLyricsProvider.notifier).updatePosition(position);
-        }
+        if (!mounted) return;
+        if (!ref.read(audioLyricsProvider).hasLyrics) return;
+        final playerState = ref.read(videoPlayerProvider).lastState;
+        if (playerState == null || !playerState.playing) return;
+        ref.read(audioLyricsProvider.notifier).updatePosition(playerState.position);
       },
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final playbackModel = ref.read(playBackModel);
       if (playbackModel?.item is AudioModel) {
         ref.read(audioLyricsProvider.notifier).loadForTrack(playbackModel?.item.id);

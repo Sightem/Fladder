@@ -26,21 +26,48 @@ class ChannelProgramItem extends StatefulWidget {
 }
 
 class _ChannelProgramItemState extends State<ChannelProgramItem> with SingleTickerProviderStateMixin {
-  bool _expanded = false;
+  static final Stream<int> _sharedMinuteTicker = Stream<int>.periodic(const Duration(minutes: 1), (tick) => tick)
+      .asBroadcastStream();
 
-  Timer? _timer;
+  bool _expanded = false;
+  StreamSubscription<int>? _tickerSub;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) setState(() {});
-    });
+    _syncTickerSubscription();
+  }
+
+  @override
+  void didUpdateWidget(covariant ChannelProgramItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.program.startDate != widget.program.startDate ||
+        oldWidget.program.endDate != widget.program.endDate) {
+      _syncTickerSubscription();
+    }
+  }
+
+  void _syncTickerSubscription() {
+    final now = DateTime.now().toUtc();
+    final needsTicker = !now.isAfter(widget.program.endDate.toUtc());
+    if (needsTicker && _tickerSub == null) {
+      _tickerSub = _sharedMinuteTicker.listen((_) {
+        if (!mounted) return;
+        setState(() {});
+        if (DateTime.now().toUtc().isAfter(widget.program.endDate.toUtc())) {
+          _tickerSub?.cancel();
+          _tickerSub = null;
+        }
+      });
+    } else if (!needsTicker && _tickerSub != null) {
+      _tickerSub?.cancel();
+      _tickerSub = null;
+    }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _tickerSub?.cancel();
     super.dispose();
   }
 
@@ -209,14 +236,19 @@ class _ChannelProgramItemState extends State<ChannelProgramItem> with SingleTick
 }
 
 double getTimeRemainingInPercentage(DateTime start, DateTime end) {
-  final now = DateTime.now().toUtc();
-  if (now.isBefore(start.toUtc())) {
+  final startUtc = start.toUtc();
+  final endUtc = end.toUtc();
+  final totalDuration = endUtc.difference(startUtc).inSeconds;
+  if (totalDuration <= 0) {
     return 0.0;
-  } else if (now.isAfter(end.toUtc())) {
+  }
+  final now = DateTime.now().toUtc();
+  if (now.isBefore(startUtc)) {
+    return 0.0;
+  } else if (now.isAfter(endUtc)) {
     return 1.0;
   } else {
-    final totalDuration = end.toUtc().difference(start.toUtc()).inSeconds;
-    final elapsedDuration = now.difference(start.toUtc()).inSeconds;
-    return elapsedDuration / totalDuration;
+    final elapsedDuration = now.difference(startUtc).inSeconds;
+    return (elapsedDuration / totalDuration).clamp(0.0, 1.0);
   }
 }

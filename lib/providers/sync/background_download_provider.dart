@@ -45,7 +45,10 @@ class BackgroundDownloader extends _$BackgroundDownloader {
               (state) => state.copyWith(status: status),
             );
 
-        if (status == TaskStatus.complete || status == TaskStatus.canceled) {
+        if (status == TaskStatus.complete ||
+            status == TaskStatus.canceled ||
+            status == TaskStatus.failed ||
+            status == TaskStatus.notFound) {
           ref.read(downloadTasksProvider(update.task.taskId).notifier).update((state) => DownloadStream.empty());
           ref
               .read(activeDownloadTasksProvider.notifier)

@@ -258,14 +258,17 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
     await _handleAction(
       () async {
         final mediaId = widget.poster.mediaInfo?.id;
         if (mediaId == null) throw Exception('Media ID is null');
 
-        await seerrService.deleteMediaFile(mediaId: mediaId);
+        final response = await seerrService.deleteMediaFile(mediaId: mediaId);
+        if (!response.isSuccessful) {
+          throw Exception(response.error ?? 'Failed to remove media (${response.statusCode})');
+        }
       },
       isTvSeries ? context.localized.removedFromSonarr : context.localized.removedFromRadarr,
     );
@@ -276,7 +279,7 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(context.localized.delete),
+        title: Text(isTvSeries ? context.localized.markAllSeasonsAsAvailable : context.localized.markAsAvailable),
         content: Text(
           isTvSeries ? context.localized.markAllSeasonsAsAvailableConfirm : context.localized.markAsAvailableConfirm,
         ),
@@ -293,17 +296,20 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
     await _handleAction(
       () async {
         final mediaId = widget.poster.mediaInfo?.id;
         if (mediaId == null) throw Exception('Media ID is null');
-        await seerrService.updateMediaStatus(
+        final response = await seerrService.updateMediaStatus(
           mediaId: mediaId,
           status: 'available',
           body: {},
         );
+        if (!response.isSuccessful) {
+          throw Exception(response.error ?? 'Failed to update media status (${response.statusCode})');
+        }
       },
       context.localized.markedAsAvailable,
     );
@@ -334,13 +340,16 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
     await _handleAction(
       () async {
         final mediaId = widget.poster.mediaInfo?.id;
         if (mediaId == null) throw Exception('Media ID is null');
-        await seerrService.deleteMedia(mediaId: mediaId);
+        final response = await seerrService.deleteMedia(mediaId: mediaId);
+        if (!response.isSuccessful) {
+          throw Exception(response.error ?? 'Failed to delete media data (${response.statusCode})');
+        }
       },
       context.localized.dataDeleted,
     );

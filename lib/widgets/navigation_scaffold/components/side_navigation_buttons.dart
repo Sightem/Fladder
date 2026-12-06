@@ -188,7 +188,11 @@ class SideNavigationButtons extends ConsumerWidget {
                         horizontal: true,
                       ),
                     ),
-                    itemBuilder: (context) => overFlowItems.sublist(overFlowItems.length - remainingCount).map(
+                    itemBuilder: (context) {
+                      final safeCount = remainingCount.clamp(0, overFlowItems.length);
+                      final derivePosterColor =
+                          ref.read(clientSettingsProvider.select((value) => value.dynamicPosterColors));
+                      return overFlowItems.sublist(overFlowItems.length - safeCount).map(
                       (e) {
                         if (e is ViewModel) {
                           return PopupMenuItem(
@@ -222,8 +226,6 @@ class SideNavigationButtons extends ConsumerWidget {
                             ),
                           );
                         } else if (e is PlaylistModel) {
-                          final derivePosterColor =
-                              ref.watch(clientSettingsProvider.select((value) => value.dynamicPosterColors));
                           final backgroundColor = derivePosterColor
                               ? e.name.toColor.harmonizeWith(Theme.of(context).colorScheme.surface)
                               : Theme.of(context).colorScheme.surface;
@@ -258,7 +260,8 @@ class SideNavigationButtons extends ConsumerWidget {
                           child: SizedBox.shrink(),
                         );
                       },
-                    ).toList(),
+                    ).toList();
+                    },
                   ),
                 ),
               ),

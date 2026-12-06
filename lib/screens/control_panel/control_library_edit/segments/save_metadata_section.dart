@@ -11,15 +11,21 @@ import 'package:fladder/widgets/shared/sortable_item_list.dart';
 
 class SaveMetadataSection extends ConsumerWidget {
   final LibraryOptions? currentOptions;
+  final LibraryOptionsResultDto? availableOptions;
 
   const SaveMetadataSection({
     required this.currentOptions,
+    this.availableOptions,
     super.key,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = ref.read(controlLibrariesProvider.notifier);
+    final availableSavers = <String>{
+      ...(availableOptions?.metadataSavers ?? []).map((e) => e.name).nonNulls,
+      ...currentOptions?.metadataSavers ?? [],
+    }.toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -34,7 +40,7 @@ class SaveMetadataSection extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: SortableItemList<String>(
-                  items: currentOptions?.localMetadataReaderOrder ?? [],
+                  items: availableSavers,
                   included: currentOptions?.metadataSavers,
                   itemBuilder: (item) => Text(item),
                   onIncludeChange: (items) {

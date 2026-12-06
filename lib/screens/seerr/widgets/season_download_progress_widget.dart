@@ -18,15 +18,16 @@ class SeasonDownloadProgressWidget extends StatelessWidget {
     int totalRemaining = 0;
 
     for (final download in downloads) {
-      if (download.size != null) {
-        totalSize += download.size!;
-        totalRemaining += download.sizeLeft ?? 0;
+      final size = download.size;
+      if (size != null && size > 0) {
+        totalSize += size;
+        totalRemaining += (download.sizeLeft ?? 0).clamp(0, size);
       }
     }
 
-    if (totalSize == 0) return const SizedBox.shrink();
+    if (totalSize <= 0) return const SizedBox.shrink();
 
-    final percentage = ((totalSize - totalRemaining) / totalSize) * 100;
+    final percentage = (((totalSize - totalRemaining) / totalSize) * 100).clamp(0.0, 100.0);
     final episodeCount = downloads.length;
 
     return Column(
@@ -57,7 +58,7 @@ class SeasonDownloadProgressWidget extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(2),
           child: LinearProgressIndicator(
-            value: percentage / 100,
+            value: (percentage / 100).clamp(0.0, 1.0),
             minHeight: 4,
             backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
             valueColor: AlwaysStoppedAnimation(

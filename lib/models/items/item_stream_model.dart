@@ -58,11 +58,15 @@ class ItemStreamModel extends ItemBaseModel with ItemStreamModelMappable {
       mediaStreams: ref != null
           ? MediaStreamsModel.fromMediaStreamsList(item.mediaSources, ref)
           : MediaStreamsModel(versionStreams: []),
+      jellyType: item.type,
     );
   }
 
   String? get videoPropertiesLabel {
-    if (mediaStreams.displayProfile == null && mediaStreams.resolution == null) return null;
-    return "${mediaStreams.displayProfile?.value}";
+    final profile = mediaStreams.displayProfile?.value;
+    if (profile != null && profile.isNotEmpty) return profile;
+    final res = mediaStreams.resolution?.value;
+    if (res != null && res.isNotEmpty) return res;
+    return null;
   }
 }

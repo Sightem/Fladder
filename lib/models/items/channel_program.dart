@@ -65,15 +65,21 @@ abstract class ChannelProgram with _$ChannelProgram {
         parentId: "",
         playlistId: "",
         childCount: 0,
-        primaryRatio: 0,
+        primaryRatio: null,
         userData: const UserData(),
         canDelete: false,
         canDownload: false,
       );
 
-  String subLabel(AppLocalizations l10n) => isSeries
-      ? "$episodeTitle - ${seasonAnnotation(l10n)}$parentIndexNumber: ${episodeAnnotation(l10n)}$indexNumber"
-      : name;
+  String subLabel(AppLocalizations l10n) {
+    if (!isSeries) return name;
+    final episodeLabel = "${seasonAnnotation(l10n)}$parentIndexNumber: ${episodeAnnotation(l10n)}$indexNumber";
+    final title = episodeTitle;
+    if (title == null || title.isEmpty) {
+      return episodeLabel;
+    }
+    return "$title - $episodeLabel";
+  }
 
   String seasonEpisodeLabel(AppLocalizations l10n) {
     return "${seasonAnnotation(l10n)}$parentIndexNumber - ${episodeAnnotation(l10n)}$indexNumber";
@@ -91,7 +97,7 @@ abstract class ChannelProgram with _$ChannelProgram {
       playlistId: "",
       images: images,
       childCount: 0,
-      primaryRatio: 0,
+      primaryRatio: null,
       userData: const UserData(),
       canDownload: false,
       canDelete: false,

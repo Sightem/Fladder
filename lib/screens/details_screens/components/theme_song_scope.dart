@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:fladder/providers/theme_song_provider.dart';
@@ -26,7 +27,19 @@ class ThemeSongScope extends ConsumerStatefulWidget {
 
 class _ThemeSongScopeState extends ConsumerState<ThemeSongScope> with RouteAware {
   PageRoute<dynamic>? _subscribedRoute;
+  RouteObserver<PageRoute<dynamic>>? _subscribedObserver;
   ThemeSongPlayer? _themeSongPlayer;
+  bool _hasStartedForInitialAttach = false;
+
+  RouteObserver<PageRoute<dynamic>> _resolveObserver(BuildContext context) {
+    try {
+      final scoped = RouterScope.of(context).firstObserverOfType<RouteObserver<PageRoute<dynamic>>>();
+      if (scoped != null) return scoped;
+    } catch (_) {
+      // Not inside an AutoRoute RouterScope; fall back to global observer.
+    }
+    return themeSongRouteObserver;
+  }
 
   void _scheduleStartIfCurrent() {
     Future.microtask(() {
@@ -49,15 +62,27 @@ class _ThemeSongScopeState extends ConsumerState<ThemeSongScope> with RouteAware
     _themeSongPlayer = ref.read(themeSongPlayerProvider.notifier);
 
     final route = ModalRoute.of(context);
-    if (route is PageRoute<dynamic> && !identical(route, _subscribedRoute)) {
-      if (_subscribedRoute != null) {
-        themeSongRouteObserver.unsubscribe(this);
+    var shouldScheduleStart = false;
+
+    if (route is PageRoute<dynamic>) {
+      final observer = _resolveObserver(context);
+      if (!identical(route, _subscribedRoute) || !identical(observer, _subscribedObserver)) {
+        if (_subscribedRoute != null) {
+          _subscribedObserver?.unsubscribe(this);
+        }
+        _subscribedRoute = route;
+        _subscribedObserver = observer;
+        observer.subscribe(this, route);
+        shouldScheduleStart = true;
       }
-      _subscribedRoute = route;
-      themeSongRouteObserver.subscribe(this, route);
+    } else if (!_hasStartedForInitialAttach) {
+      shouldScheduleStart = true;
     }
 
-    _scheduleStartIfCurrent();
+    if (shouldScheduleStart) {
+      _hasStartedForInitialAttach = true;
+      _scheduleStartIfCurrent();
+    }
   }
 
   @override
@@ -74,6 +99,11 @@ class _ThemeSongScopeState extends ConsumerState<ThemeSongScope> with RouteAware
   }
 
   @override
+  void didPop() {
+    unawaited(_themeSongPlayer?.stopForOwner(this, fadeOut: true));
+  }
+
+  @override
   void didPopNext() {
     _scheduleStartIfCurrent();
   }
@@ -81,8 +111,9 @@ class _ThemeSongScopeState extends ConsumerState<ThemeSongScope> with RouteAware
   @override
   void dispose() {
     if (_subscribedRoute != null) {
-      themeSongRouteObserver.unsubscribe(this);
+      _subscribedObserver?.unsubscribe(this);
       _subscribedRoute = null;
+      _subscribedObserver = null;
     }
     unawaited(_themeSongPlayer?.stopForOwner(this, fadeOut: true));
     super.dispose();

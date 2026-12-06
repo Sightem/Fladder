@@ -183,21 +183,29 @@ class _PipLifecycleControllerState extends ConsumerState<PipLifecycleController>
     final inPip = ref.watch(pipStateProvider).asData?.value ?? false;
     final state = ref.watch(mediaPlaybackProvider.select((v) => v.state));
     final useFlutterMinimizedPipSurface = kIsWeb || !Platform.isIOS;
-    if (useFlutterMinimizedPipSurface && inPip && state == VideoPlayerState.minimized) {
-      final player = ref.watch(videoPlayerProvider);
-      final video = player.videoWidget(const ValueKey('pip_minimized_video'), BoxFit.contain);
-      final subtitle = player.subtitleWidget(false);
-      return ColoredBox(
-        color: Colors.black,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ?video,
-            ?subtitle,
-          ],
+    final showMinimizedPipOverlay = useFlutterMinimizedPipSurface && inPip && state == VideoPlayerState.minimized;
+    final player = showMinimizedPipOverlay ? ref.watch(videoPlayerProvider) : null;
+    final video = player?.videoWidget(const ValueKey('pip_minimized_video'), BoxFit.contain);
+    final subtitle = player?.subtitleWidget(false);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          offstage: showMinimizedPipOverlay,
+          child: widget.child,
         ),
-      );
-    }
-    return widget.child;
+        if (showMinimizedPipOverlay)
+          ColoredBox(
+            color: Colors.black,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ?video,
+                ?subtitle,
+              ],
+            ),
+          ),
+      ],
+    );
   }
 }

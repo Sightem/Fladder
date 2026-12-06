@@ -73,6 +73,9 @@ class _AuthLinkDialogState extends State<AuthLinkDialog> {
 
   @override
   void dispose() {
+    serverTextController.dispose();
+    seerrTextController.dispose();
+    usernameController.dispose();
     passwordController.dispose();
     super.dispose();
   }
@@ -121,13 +124,28 @@ class _AuthLinkDialogState extends State<AuthLinkDialog> {
                         height: 275,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(12),
+                          color: Theme.of(context).colorScheme.surfaceContainer,
                         ),
                         clipBehavior: Clip.hardEdge,
-                        child: PrettyQrView(
-                          qrImage: QrImage(
-                            QrCode.fromData(data: linkUrl, errorCorrectLevel: QrErrorCorrectLevel.M),
-                          ),
-                          decoration: qrDecoration,
+                        child: Builder(
+                          builder: (context) {
+                            final qrImage = _tryBuildQrImage();
+                            if (qrImage == null) {
+                              return Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(16.0),
+                                  child: Text(
+                                    context.localized.invalidAuthLink,
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              );
+                            }
+                            return PrettyQrView(
+                              qrImage: qrImage,
+                              decoration: qrDecoration,
+                            );
+                          },
                         ),
                       ),
                       Flexible(
@@ -241,45 +259,68 @@ class _AuthLinkDialogState extends State<AuthLinkDialog> {
     linkUrl = buildAuthUrl(linkData);
   }
 
+  QrImage? _tryBuildQrImage() {
+    try {
+      return QrImage(
+        QrCode.fromData(data: linkUrl, errorCorrectLevel: QrErrorCorrectLevel.M),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _shareQr() async {
-    final qrCode = QrCode.fromData(
-      data: linkUrl,
-      errorCorrectLevel: QrErrorCorrectLevel.H,
-    );
-    final qrImage = QrImage(qrCode);
+    final qrImage = _tryBuildQrImage();
+    if (qrImage == null) {
+      if (mounted) {
+        FladderSnack.show(
+          context.localized.invalidAuthLink,
+          context: context,
+        );
+      }
+      return;
+    }
     final qrImageBytes = await qrImage.toImageAsBytes(
       size: 512,
       format: ui.ImageByteFormat.png,
       decoration: qrDecoration,
     );
+    if (!mounted) return;
     if (qrImageBytes == null) {
-      if (context.mounted) {
-        FladderSnack.show(
-          context.localized.invalidAuthLink,
-        );
-      }
+      FladderSnack.show(
+        context.localized.invalidAuthLink,
+        context: context,
+      );
       return;
     }
+    final title = context.localized.generateLoginLink(widget.user.name);
     final tempDir = await getTemporaryDirectory();
+    if (!mounted) return;
     final file = File('${tempDir.path}/auth_qr.png');
-    await file.writeAsBytes(qrImageBytes.buffer.asUint8List());
-    await SharePlus.instance.share(
-      ShareParams(
-        title: context.localized.generateLoginLink(widget.user.name),
-        uri: Uri.parse(linkUrl),
-        fileNameOverrides: [context.localized.generateLoginLink(widget.user.name)],
-        files: [XFile(file.path, bytes: qrImageBytes.buffer.asUint8List())],
-        previewThumbnail: XFile(file.path, bytes: qrImageBytes.buffer.asUint8List()),
-      ),
-    );
-    await file.delete();
+    try {
+      await file.writeAsBytes(qrImageBytes.buffer.asUint8List());
+      await SharePlus.instance.share(
+        ShareParams(
+          title: title,
+          uri: Uri.parse(linkUrl),
+          fileNameOverrides: [title],
+          files: [XFile(file.path, bytes: qrImageBytes.buffer.asUint8List())],
+          previewThumbnail: XFile(file.path, bytes: qrImageBytes.buffer.asUint8List()),
+        ),
+      );
+    } finally {
+      if (await file.exists()) {
+        await file.delete();
+      }
+    }
   }
 
   Future<void> _copyLink() async {
     await Clipboard.setData(ClipboardData(text: linkUrl));
-    if (context.mounted) {
+    if (mounted) {
       FladderSnack.show(
         context.localized.copiedToClipboard,
+        context: context,
       );
     }
   }

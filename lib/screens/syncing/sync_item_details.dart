@@ -13,6 +13,7 @@ import 'package:fladder/screens/shared/adaptive_dialog.dart';
 import 'package:fladder/screens/shared/default_alert_dialog.dart';
 import 'package:fladder/screens/shared/media/poster_widget.dart';
 import 'package:fladder/screens/syncing/sync_child_item.dart';
+import 'package:fladder/screens/syncing/sync_list_item.dart';
 import 'package:fladder/screens/syncing/sync_widgets.dart';
 import 'package:fladder/screens/syncing/widgets/sync_file_button.dart';
 import 'package:fladder/screens/syncing/widgets/sync_item_poster.dart';
@@ -66,6 +67,7 @@ class _SyncItemDetailsState extends ConsumerState<SyncItemDetails> {
       refreshOnStart: false,
       onRefresh: () async {
         final newItem = await ref.read(syncProvider.notifier).refreshSyncItem(syncedItem);
+        if (!mounted) return;
         setState(() {
           syncedItem = newItem;
         });
@@ -221,15 +223,26 @@ class _SyncItemDetailsState extends ConsumerState<SyncItemDetails> {
                         foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
                         iconColor: Theme.of(context).colorScheme.onErrorContainer,
                       ),
-                      onPressed: () {
+                      onPressed: () async {
+                        if (baseItem?.type == FladderItemType.playlist) {
+                          final deleted = await showPlaylistDeleteDialog(context, ref, syncedItem);
+                          if (deleted && context.mounted) {
+                            Navigator.pop(context);
+                          }
+                          return;
+                        }
                         showDefaultAlertDialog(
                           context,
                           context.localized.syncDeleteItemTitle,
                           context.localized.syncDeleteItemDesc(baseItem?.detailedName(context.localized) ?? ""),
                           (localContext) async {
-                            await ref.read(syncProvider.notifier).removeSync(context, syncedItem);
-                            Navigator.pop(localContext);
-                            Navigator.pop(context);
+                            final removed = await ref.read(syncProvider.notifier).removeSync(context, syncedItem);
+                            if (localContext.mounted) {
+                              Navigator.pop(localContext);
+                            }
+                            if (removed && context.mounted) {
+                              Navigator.pop(context);
+                            }
                           },
                           context.localized.delete,
                           (context) => Navigator.pop(context),

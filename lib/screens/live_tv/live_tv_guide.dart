@@ -35,6 +35,7 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
   final ScrollController _verticalScrollController = ScrollController();
   final List<ScrollController> _channelScrollControllers = [];
   bool _isSyncingScroll = false;
+  int _syncAnimationToken = 0;
 
   String? _lastScrolledChannelId;
   Timer? _nowTimer;
@@ -107,6 +108,10 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
   @override
   void didUpdateWidget(covariant LiveTvGuide oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.horizontalScrollController != widget.horizontalScrollController) {
+      oldWidget.horizontalScrollController.removeListener(_onHorizontalScroll);
+      widget.horizontalScrollController.addListener(_onHorizontalScroll);
+    }
     if (oldWidget.currentChannel?.id != widget.currentChannel?.id ||
         oldWidget.selectedProgram?.id != widget.selectedProgram?.id) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _maybeScrollToSelection());
@@ -114,6 +119,7 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
   }
 
   void _maybeScrollToSelection() {
+    if (!mounted) return;
     final state = ref.read(liveTvProvider);
     final channels = state.channels;
 
@@ -181,8 +187,11 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
                   controller: _verticalScrollController,
                   itemCount: channels.length,
                   itemBuilder: (context, index) {
+                    final initialOffset = widget.horizontalScrollController.hasClients
+                        ? widget.horizontalScrollController.offset
+                        : 0.0;
                     while (_channelScrollControllers.length <= index) {
-                      final controller = ScrollController();
+                      final controller = ScrollController(initialScrollOffset: initialOffset);
                       controller.addListener(() {
                         if (_isSyncingScroll) return;
                         _syncScrollPositions(controller);
@@ -250,7 +259,7 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
                                         scrollToPosition: (value) {
                                           if (value < 0) value = 0;
                                           _isSyncingScroll = true;
-                                          final offset = value;
+                                          final token = ++_syncAnimationToken;
 
                                           final allControllers = [
                                             widget.horizontalScrollController,
@@ -259,8 +268,9 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
 
                                           for (var controller in allControllers) {
                                             if (controller.hasClients) {
+                                              final clamped = value.clamp(0.0, controller.position.maxScrollExtent);
                                               controller.animateTo(
-                                                offset,
+                                                clamped,
                                                 duration: const Duration(milliseconds: 300),
                                                 curve: Curves.easeInOut,
                                               );
@@ -268,6 +278,7 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
                                           }
 
                                           Future.delayed(const Duration(milliseconds: 300), () {
+                                            if (!mounted || token != _syncAnimationToken) return;
                                             _isSyncingScroll = false;
                                           });
                                         },

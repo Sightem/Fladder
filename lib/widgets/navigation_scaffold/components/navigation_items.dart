@@ -276,7 +276,10 @@ class FilterNavigationItem extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final createdViews =
-        views.isNotEmpty ? views : filter.ids.map((e) => ViewModel.createEmpty(e, CollectionType.folders));
+        views.isNotEmpty ? views : filter.ids.map((e) => ViewModel.createEmpty(e, CollectionType.folders)).toList();
+    final targetView = createdViews.isNotEmpty
+        ? createdViews.last
+        : ViewModel.createEmpty(filter.id, CollectionType.folders);
 
     final selected = context.router.currentUrl.contains(filter.navKey.toString());
 
@@ -314,7 +317,7 @@ class FilterNavigationItem extends ConsumerWidget {
         ),
       ),
       position: toolTipPosition,
-      child: createdViews.last.toNavigationButton(
+      child: targetView.toNavigationButton(
         selected,
         true,
         shouldExpand,

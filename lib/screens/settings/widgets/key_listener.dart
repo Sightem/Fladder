@@ -108,10 +108,14 @@ class KeyListenerWidgetState extends ConsumerState<KeyListenerWidget> {
 
   @override
   void dispose() {
-    changingShortCut = false;
+    if (_isListening) {
+      changingShortCut = false;
+    }
     _isListening = false;
     _pressedKey = null;
     _pressedModifier = null;
+    focusNode.dispose();
+    buttonFocus.dispose();
     super.dispose();
   }
 
@@ -119,6 +123,15 @@ class KeyListenerWidgetState extends ConsumerState<KeyListenerWidget> {
     if (changingShortCut) return;
     setState(() {
       setIsListening(true);
+      _pressedKey = null;
+      _pressedModifier = null;
+    });
+  }
+
+  void _cancelListening() {
+    if (!_isListening) return;
+    setState(() {
+      setIsListening(false);
       _pressedKey = null;
       _pressedModifier = null;
     });
@@ -136,51 +149,64 @@ class KeyListenerWidgetState extends ConsumerState<KeyListenerWidget> {
       }
       _pressedKey = null;
       _pressedModifier = null;
-      buttonFocus.requestFocus();
+      focusNode.requestFocus();
     });
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (!_isListening) {
+      _pressedKey = null;
+      _pressedModifier = null;
+      if (event is KeyDownEvent &&
+          (event.logicalKey == LogicalKeyboardKey.enter ||
+              event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+              event.logicalKey == LogicalKeyboardKey.space ||
+              event.logicalKey == LogicalKeyboardKey.select ||
+              event.logicalKey == LogicalKeyboardKey.gameButtonA)) {
+        _startListening();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
     final videoHotKeys = ref.read(videoPlayerSettingsProvider.select((value) => value.currentShortcuts)).values;
     final clientHotKeys = ref.read(clientSettingsProvider.select((value) => value.currentShortcuts)).values;
     final activeHotKeys = [...videoHotKeys, ...clientHotKeys].toList();
 
-    if (_isListening) {
-      node.requestFocus();
-      setState(() {
-        if (event is KeyDownEvent) {
-          if (KeyCombination.modifierKeys.contains(event.logicalKey)) {
-            _pressedModifier = event.logicalKey;
-          } else {
-            final currentHotKey = KeyCombination(key: event.logicalKey, modifier: _pressedModifier);
-            bool isExistingHotkey = activeHotKeys.any((element) {
-              return element.containsSameSet(currentHotKey) && currentHotKey != widget.currentKey;
-            });
+    node.requestFocus();
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+      _cancelListening();
+      return KeyEventResult.handled;
+    }
+    setState(() {
+      if (event is KeyDownEvent) {
+        if (KeyCombination.modifierKeys.contains(event.logicalKey)) {
+          _pressedModifier = event.logicalKey;
+        } else {
+          final currentHotKey = KeyCombination(key: event.logicalKey, modifier: _pressedModifier);
+          bool isExistingHotkey = activeHotKeys.any((element) {
+            return element.containsSameSet(currentHotKey) && currentHotKey != widget.currentKey;
+          });
 
-            if (!isExistingHotkey) {
-              _pressedKey = event.logicalKey;
-              _stopListening();
-            } else {
-              if (context.mounted) {
-                FladderSnack.show(context.localized.shortCutAlreadyAssigned(currentHotKey.label), context: context);
-              }
-              _stopListening();
+          if (!isExistingHotkey) {
+            _pressedKey = event.logicalKey;
+            _stopListening();
+          } else {
+            if (context.mounted) {
+              FladderSnack.show(context.localized.shortCutAlreadyAssigned(currentHotKey.label), context: context);
             }
-          }
-        } else if (event is KeyUpEvent) {
-          if (KeyCombination.modifierKeys.contains(event.logicalKey) && _pressedModifier == event.logicalKey) {
-            _pressedModifier = null;
-          } else if (_pressedKey == event.logicalKey) {
-            _pressedKey = null;
+            _stopListening();
           }
         }
-      });
-      return KeyEventResult.handled;
-    } else {
-      _pressedKey = null;
-      _pressedModifier = null;
-      return KeyEventResult.ignored;
-    }
+      } else if (event is KeyUpEvent) {
+        if (KeyCombination.modifierKeys.contains(event.logicalKey) && _pressedModifier == event.logicalKey) {
+          _pressedModifier = null;
+        } else if (_pressedKey == event.logicalKey) {
+          _pressedKey = null;
+        }
+      }
+    });
+    return KeyEventResult.handled;
   }
 
   void showClearButton(bool value) {
@@ -200,6 +226,11 @@ class KeyListenerWidgetState extends ConsumerState<KeyListenerWidget> {
       onFocusChange: (value) {
         setState(() {
           _isFocused = value;
+          if (!value && _isListening) {
+            setIsListening(false);
+            _pressedKey = null;
+            _pressedModifier = null;
+          }
         });
         if (value) {
           context.ensureVisible();

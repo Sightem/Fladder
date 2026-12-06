@@ -85,7 +85,7 @@ class DirectPlaybackModel extends PlaybackModel {
   Future<PlaybackModel?> playbackStopped(Duration position, Duration? totalDuration, Ref ref) async {
     final stopPosition = resolvedStopPosition(position, totalDuration);
 
-    await ref.read(jellyApiProvider).sessionsPlayingStoppedPost(
+    final response = await ref.read(jellyApiProvider).sessionsPlayingStoppedPost(
           body: PlaybackStopInfo(
             itemId: item.id,
             mediaSourceId: resolvedMediaSourceId,
@@ -98,7 +98,7 @@ class DirectPlaybackModel extends PlaybackModel {
     if (effectiveDuration > Duration.zero && UserData.isPlayed(stopPosition, effectiveDuration) == true) {
       await ref.read(syncProvider.notifier).cleanupWatchedItemIfEnabled(
             item.id,
-            responseSuccessful: true,
+            responseSuccessful: response.isSuccessful,
           );
     }
 

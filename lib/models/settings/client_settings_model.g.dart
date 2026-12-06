@@ -10,14 +10,12 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
   Map<String, dynamic> json,
 ) => _ClientSettingsModel(
   syncPath: json['syncPath'] as String?,
-  transcodeDownloadModel: TranscodeDownloadModel.fromJson(
-    json['transcodeDownloadModel'] as Map<String, dynamic>,
+  transcodeDownloadModel: _transcodeDownloadModelFromJson(
+    json['transcodeDownloadModel'],
   ),
-  transcodeMusicDownloadModel: json['transcodeMusicDownloadModel'] == null
-      ? const TranscodeMusicDownloadModel()
-      : TranscodeMusicDownloadModel.fromJson(
-          json['transcodeMusicDownloadModel'] as Map<String, dynamic>,
-        ),
+  transcodeMusicDownloadModel: _transcodeMusicDownloadModelFromJson(
+    json['transcodeMusicDownloadModel'],
+  ),
   position: json['position'] == null
       ? const Vector2(x: 0, y: 0)
       : Vector2.fromJson(json['position'] as String),
@@ -36,9 +34,17 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
           microseconds: (json['updateNotificationsInterval'] as num).toInt(),
         ),
   themeMode:
-      $enumDecodeNullable(_$ThemeModeEnumMap, json['themeMode']) ??
+      $enumDecodeNullable(
+        _$ThemeModeEnumMap,
+        json['themeMode'],
+        unknownValue: ThemeMode.system,
+      ) ??
       ThemeMode.system,
-  themeColor: $enumDecodeNullable(_$ColorThemesEnumMap, json['themeColor']),
+  themeColor: $enumDecodeNullable(
+    _$ColorThemesEnumMap,
+    json['themeColor'],
+    unknownValue: JsonKey.nullForUndefinedEnumValue,
+  ),
   deriveColorsFromItem: json['deriveColorsFromItem'] as bool? ?? true,
   dynamicPosterColors: json['dynamicPosterColors'] as bool? ?? true,
   amoledBlack: json['amoledBlack'] as bool? ?? false,
@@ -60,10 +66,15 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
       $enumDecodeNullable(
         _$DynamicSchemeVariantEnumMap,
         json['schemeVariant'],
+        unknownValue: DynamicSchemeVariant.rainbow,
       ) ??
       DynamicSchemeVariant.rainbow,
   backgroundImage:
-      $enumDecodeNullable(_$BackgroundTypeEnumMap, json['backgroundImage']) ??
+      $enumDecodeNullable(
+        _$BackgroundTypeEnumMap,
+        json['backgroundImage'],
+        unknownValue: BackgroundType.blurred,
+      ) ??
       BackgroundType.blurred,
   enableBlurEffects: json['enableBlurEffects'] as bool? ?? false,
   checkForUpdates: json['checkForUpdates'] as bool? ?? true,
@@ -72,18 +83,15 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
   useTVExpandedLayout: json['useTVExpandedLayout'] as bool? ?? false,
   forceLeanBackMode: json['forceLeanBackMode'] as bool? ?? false,
   lowResourceMode:
-      $enumDecodeNullable(_$LowResourceModeEnumMap, json['lowResourceMode']) ??
+      $enumDecodeNullable(
+        _$LowResourceModeEnumMap,
+        json['lowResourceMode'],
+        unknownValue: LowResourceMode.auto,
+      ) ??
       LowResourceMode.auto,
   lastViewedUpdate: json['lastViewedUpdate'] as String?,
   libraryPageSize: (json['libraryPageSize'] as num?)?.toInt(),
-  shortcuts:
-      (json['shortcuts'] as Map<String, dynamic>?)?.map(
-        (k, e) => MapEntry(
-          $enumDecode(_$GlobalHotKeysEnumMap, k),
-          KeyCombination.fromJson(e as Map<String, dynamic>),
-        ),
-      ) ??
-      const {},
+  shortcuts: _globalHotKeysFromJson(json['shortcuts']),
 );
 
 Map<String, dynamic> _$ClientSettingsModelToJson(

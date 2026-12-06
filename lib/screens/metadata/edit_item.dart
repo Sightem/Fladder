@@ -57,7 +57,7 @@ Future<ItemBaseModel?> showEditItemPopup(
       );
     },
   );
-  if (shouldRefresh == true) {
+  if (shouldRefresh == true && context.mounted) {
     context.refreshData();
   }
   return updatedItem;
@@ -91,7 +91,9 @@ class _EditDialogSwitcherState extends ConsumerState<EditDialogSwitcher> with Ti
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => refreshEditor());
+    Future.microtask(() {
+      if (mounted) refreshEditor();
+    });
   }
 
   @override
@@ -104,13 +106,34 @@ class _EditDialogSwitcherState extends ConsumerState<EditDialogSwitcher> with Ti
 
     Map<MetaEditOptions, Widget> widgets = Map.fromEntries(
       {
-        MetaEditOptions.general: EditFields(fields: generalFields, json: state),
-        MetaEditOptions.primary: const EditImageContent(type: ImageType.primary),
-        MetaEditOptions.logo: const EditImageContent(type: ImageType.logo),
-        MetaEditOptions.backdrops: const EditImageContent(type: ImageType.backdrop),
-        MetaEditOptions.advanced: EditFields(fields: advancedFields, json: state),
+        MetaEditOptions.general: EditFields(
+          key: const ValueKey(MetaEditOptions.general),
+          fields: generalFields,
+          json: state,
+        ),
+        MetaEditOptions.primary: EditImageContent(
+          key: const ValueKey(ImageType.primary),
+          type: ImageType.primary,
+          onImageDeleted: () => widget.refreshOnClose(true),
+        ),
+        MetaEditOptions.logo: EditImageContent(
+          key: const ValueKey(ImageType.logo),
+          type: ImageType.logo,
+          onImageDeleted: () => widget.refreshOnClose(true),
+        ),
+        MetaEditOptions.backdrops: EditImageContent(
+          key: const ValueKey(ImageType.backdrop),
+          type: ImageType.backdrop,
+          onImageDeleted: () => widget.refreshOnClose(true),
+        ),
+        MetaEditOptions.advanced: EditFields(
+          key: const ValueKey(MetaEditOptions.advanced),
+          fields: advancedFields,
+          json: state,
+        ),
       }.entries.where((entry) => widget.options.contains(entry.key)),
     );
+    final safeTabIndex = widgets.isEmpty ? 0 : selectedTabIndex.clamp(0, widgets.length - 1);
 
     return Column(
       spacing: 8,
@@ -149,7 +172,7 @@ class _EditDialogSwitcherState extends ConsumerState<EditDialogSwitcher> with Ti
                   ),
                 )
                 .toList(),
-            selected: {widgets.keys.elementAt(selectedTabIndex)},
+            selected: {if (widgets.isNotEmpty) widgets.keys.elementAt(safeTabIndex)},
             showSelectedIcon: false,
             onSelectionChanged: (newSelection) {
               setState(() {
@@ -160,7 +183,7 @@ class _EditDialogSwitcherState extends ConsumerState<EditDialogSwitcher> with Ti
         ),
         Flexible(
           child: AnimatedFadeSize(
-            child: widgets.values.elementAt(selectedTabIndex),
+            child: widgets.isEmpty ? const SizedBox.shrink() : widgets.values.elementAt(safeTabIndex),
           ),
         ),
         Padding(
@@ -175,16 +198,23 @@ class _EditDialogSwitcherState extends ConsumerState<EditDialogSwitcher> with Ti
                 onPressed: saving
                     ? null
                     : () async {
-                        final response = await FladderSnack.showResponse(
-                          ref.read(editItemProvider.notifier).saveInformation(widgets.keys.toSet()),
-                          successTitle: context.localized.metaDataSavedFor(
-                            currentItem?.detailedName(context.localized) ?? currentItem?.name ?? "",
-                          ),
-                        );
-                        if (response.isSuccess) {
-                          widget.refreshOnClose(true);
+                        try {
+                          final response = await FladderSnack.showResponse(
+                            ref.read(editItemProvider.notifier).saveInformation(widgets.keys.toSet()),
+                            successTitle: context.localized.metaDataSavedFor(
+                              currentItem?.detailedName(context.localized) ?? currentItem?.name ?? "",
+                            ),
+                          );
+                          if (response.isSuccess) {
+                            widget.itemUpdated(response.data);
+                            widget.refreshOnClose(true);
+                            if (context.mounted) {
+                              Navigator.of(context).pop();
+                            }
+                          }
+                        } catch (_) {
+                          // FladderSnack.showResponse already notified the user; keep dialog open on failure.
                         }
-                        Navigator.of(context).pop();
                       },
                 child: saving
                     ? SizedBox(

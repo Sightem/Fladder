@@ -39,6 +39,7 @@ class _BackgroundImageState extends ConsumerState<BackgroundImage> {
 
   void updateItems() {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       final enabled = ref.read(
         clientSettingsProvider.select((value) => value.backgroundImage != BackgroundType.disabled),
       );
@@ -57,11 +58,15 @@ class _BackgroundImageState extends ConsumerState<BackgroundImage> {
         };
 
         if (itemId != null) {
-          final apiResponse = await ref.read(jellyApiProvider).usersUserIdItemsItemIdGet(itemId: itemId);
-
-          newImage = apiResponse.body?.parentBaseModel.getPosters?.randomBackDrop ??
-              apiResponse.body?.getPosters?.randomBackDrop ??
-              apiResponse.body?.getPosters?.primary;
+          try {
+            final apiResponse = await ref.read(jellyApiProvider).usersUserIdItemsItemIdGet(itemId: itemId);
+            if (!mounted) return;
+            newImage = apiResponse.body?.parentBaseModel.getPosters?.randomBackDrop ??
+                apiResponse.body?.getPosters?.randomBackDrop ??
+                apiResponse.body?.getPosters?.primary;
+          } catch (_) {
+            return;
+          }
         }
       }
 

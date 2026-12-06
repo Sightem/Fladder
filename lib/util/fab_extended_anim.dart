@@ -22,7 +22,6 @@ class FloatingActionButtonAnimated extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return FloatingActionButton.extended(
-      key: key,
       tooltip: tooltip,
       onPressed: onPressed,
       foregroundColor: alternate ? Theme.of(context).colorScheme.onSecondary : null,

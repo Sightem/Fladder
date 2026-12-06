@@ -46,11 +46,11 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
 
   @override
   Widget build(BuildContext context) {
-    final List<Chapter> chapters = ref.read(playBackModel.select((value) => value?.chapters ?? []));
+    final List<Chapter> chapters = ref.watch(playBackModel.select((value) => value?.chapters ?? []));
     final isVisible = (onDragStart ? true : onHoverStart);
     final player = ref.watch(videoPlayerProvider);
     final position = onDragStart ? currentDuration : widget.position;
-    final MediaSegmentsModel? mediaSegments = ref.read(playBackModel.select((value) => value?.mediaSegments));
+    final MediaSegmentsModel? mediaSegments = ref.watch(playBackModel.select((value) => value?.mediaSegments));
     final totalMs = widget.duration.inMilliseconds;
     final relativeFraction = totalMs > 0 ? (position.inMilliseconds / totalMs).clamp(0.0, 1.0) : 0.0;
     return LayoutBuilder(
@@ -309,7 +309,9 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
                                       )
                                     : const SizedBox.shrink()
                                 : AspectRatio(
-                                    aspectRatio: trickPlay.width.toDouble() / trickPlay.height.toDouble(),
+                                    aspectRatio: (trickPlay.width > 0 && trickPlay.height > 0)
+                                        ? trickPlay.width.toDouble() / trickPlay.height.toDouble()
+                                        : 16 / 9,
                                     child: TrickPlayImage(
                                       trickPlay,
                                       position: currentDuration,

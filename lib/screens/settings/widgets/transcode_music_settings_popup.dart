@@ -62,70 +62,77 @@ class _TranscodeMusicSettingsPopupState extends State<TranscodeMusicSettingsPopu
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const Divider(),
-          SingleChildScrollView(
-            child: Column(
-              children: [
-                SettingsListTile(
-                  label: Text(context.localized.enabled),
-                  trailing: Switch(
-                    value: currentModel.enabled,
-                    onChanged: (value) {
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  SettingsListTile(
+                    label: Text(context.localized.enabled),
+                    onTap: () {
                       setState(() {
-                        currentModel = currentModel.copyWith(enabled: value);
+                        currentModel = currentModel.copyWith(enabled: !currentModel.enabled);
                       });
                     },
+                    trailing: Switch(
+                      value: currentModel.enabled,
+                      onChanged: (value) {
+                        setState(() {
+                          currentModel = currentModel.copyWith(enabled: value);
+                        });
+                      },
+                    ),
                   ),
-                ),
-                SettingsListTileEnum(
-                  label: Text(context.localized.bitrateLabel),
-                  current: currentModel.maxBitrate.label(context),
-                  itemBuilder: (context) {
-                    return Bitrate.values
-                        .where((element) => element != Bitrate.auto)
-                        .map((e) => ItemActionButton(
-                              label: Text(e.label(context)),
-                              action: () {
-                                setState(() {
-                                  currentModel = currentModel.copyWith(maxBitrate: e);
-                                });
-                              },
-                            ))
-                        .toList();
-                  },
-                ),
-                SettingsListTileEnum(
-                  label: Text(context.localized.audioCodecLabel),
-                  current: currentModel.audioCodec.label,
-                  itemBuilder: (context) {
-                    return MusicAudioCodec.values
-                        .map((e) => ItemActionButton(
-                              label: Text(e.label),
-                              action: () {
-                                setState(() {
-                                  currentModel = currentModel.copyWith(audioCodec: e);
-                                });
-                              },
-                            ))
-                        .toList();
-                  },
-                ),
-                SettingsListTileEnum(
-                  label: Text(context.localized.containerLabel),
-                  current: currentModel.container.label,
-                  itemBuilder: (context) {
-                    return MusicContainer.values
-                        .map((e) => ItemActionButton(
-                              label: Text(e.label),
-                              action: () {
-                                setState(() {
-                                  currentModel = currentModel.copyWith(container: e);
-                                });
-                              },
-                            ))
-                        .toList();
-                  },
-                ),
-              ],
+                  SettingsListTileEnum(
+                    label: Text(context.localized.bitrateLabel),
+                    current: currentModel.maxBitrate.label(context),
+                    itemBuilder: (context) {
+                      return Bitrate.values
+                          .where((element) => element != Bitrate.auto)
+                          .map((e) => ItemActionButton(
+                                label: Text(e.label(context)),
+                                action: () {
+                                  setState(() {
+                                    currentModel = currentModel.copyWith(maxBitrate: e);
+                                  });
+                                },
+                              ))
+                          .toList();
+                    },
+                  ),
+                  SettingsListTileEnum(
+                    label: Text(context.localized.audioCodecLabel),
+                    current: currentModel.audioCodec.label,
+                    itemBuilder: (context) {
+                      return MusicAudioCodec.values
+                          .map((e) => ItemActionButton(
+                                label: Text(e.label),
+                                action: () {
+                                  setState(() {
+                                    currentModel = currentModel.copyWith(audioCodec: e);
+                                  });
+                                },
+                              ))
+                          .toList();
+                    },
+                  ),
+                  SettingsListTileEnum(
+                    label: Text(context.localized.containerLabel),
+                    current: currentModel.container.label,
+                    itemBuilder: (context) {
+                      return MusicContainer.values
+                          .map((e) => ItemActionButton(
+                                label: Text(e.label),
+                                action: () {
+                                  setState(() {
+                                    currentModel = currentModel.copyWith(container: e);
+                                  });
+                                },
+                              ))
+                          .toList();
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
           Row(

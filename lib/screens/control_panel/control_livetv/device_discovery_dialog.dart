@@ -16,17 +16,27 @@ class DeviceDiscoveryDialog extends ConsumerStatefulWidget {
 }
 
 class _DeviceDiscoveryDialogState extends ConsumerState<DeviceDiscoveryDialog> {
+  String? _errorMessage;
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(controlDeviceDiscoveryProvider.notifier).discoverDevices(widget.onDiscover);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final error = await ref.read(controlDeviceDiscoveryProvider.notifier).discoverDevices(widget.onDiscover);
+      if (!mounted) return;
+      if (error != null) {
+        setState(() {
+          _errorMessage = error;
+        });
+      }
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(controlDeviceDiscoveryProvider);
+    final error = _errorMessage ?? ref.read(controlDeviceDiscoveryProvider.notifier).lastError;
 
     return AlertDialog(
       title: Text(context.localized.discoveredDevices),
@@ -35,28 +45,42 @@ class _DeviceDiscoveryDialogState extends ConsumerState<DeviceDiscoveryDialog> {
         height: 300,
         child: state.isLoading
             ? const Center(child: CircularProgressIndicator())
-            : state.devices.isEmpty
+            : error != null
                 ? Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.devices_other, size: 48),
+                        Icon(Icons.error_outline, size: 48, color: Theme.of(context).colorScheme.error),
                         const SizedBox(height: 16),
-                        Text(context.localized.noDevicesFound),
+                        Text(
+                          error,
+                          textAlign: TextAlign.center,
+                        ),
                       ],
                     ),
                   )
-                : ListView.builder(
-                    itemCount: state.devices.length,
-                    itemBuilder: (context, index) {
-                      final device = state.devices[index];
-                      return ListTile(
-                        title: Text(device.friendlyName ?? device.url ?? context.localized.unknown),
-                        subtitle: Text('${device.type?.toUpperCase() ?? ''} • ${device.url ?? ''}'),
-                        onTap: () => Navigator.of(context).pop(device),
-                      );
-                    },
-                  ),
+                : state.devices.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.devices_other, size: 48),
+                            const SizedBox(height: 16),
+                            Text(context.localized.noDevicesFound),
+                          ],
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: state.devices.length,
+                        itemBuilder: (context, index) {
+                          final device = state.devices[index];
+                          return ListTile(
+                            title: Text(device.friendlyName ?? device.url ?? context.localized.unknown),
+                            subtitle: Text('${device.type?.toUpperCase() ?? ''} • ${device.url ?? ''}'),
+                            onTap: () => Navigator.of(context).pop(device),
+                          );
+                        },
+                      ),
       ),
       actions: [
         TextButton(

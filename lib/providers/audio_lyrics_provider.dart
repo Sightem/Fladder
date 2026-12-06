@@ -12,26 +12,36 @@ final audioLyricsProvider = StateNotifierProvider<AudioLyricsNotifier, AudioLyri
 class AudioLyricsState {
   final String? itemId;
   final List<SyncedLyricLine> rawLines;
+  final List<SyncedLyricLine> lines;
   final Duration? trackDuration;
   final int activeLineIndex;
   final bool loading;
   final bool autoFollow;
 
-  const AudioLyricsState({
+  const AudioLyricsState.empty()
+      : itemId = null,
+        rawLines = const <SyncedLyricLine>[],
+        lines = const <SyncedLyricLine>[],
+        trackDuration = null,
+        activeLineIndex = -1,
+        loading = false,
+        autoFollow = true;
+
+  AudioLyricsState({
     this.itemId,
     this.rawLines = const <SyncedLyricLine>[],
+    List<SyncedLyricLine>? lines,
     this.trackDuration,
     this.activeLineIndex = -1,
     this.loading = false,
     this.autoFollow = true,
-  });
-
-  List<SyncedLyricLine> get lines {
-    return AudioLyricsTimelineBuilder.injectInstrumentalGaps(
-      rawLines,
-      trackDuration: trackDuration,
-    );
-  }
+  }) : lines = lines ??
+            (rawLines.isEmpty
+                ? const <SyncedLyricLine>[]
+                : AudioLyricsTimelineBuilder.injectInstrumentalGaps(
+                    rawLines,
+                    trackDuration: trackDuration,
+                  ));
 
   bool get hasLyrics => rawLines.isNotEmpty;
 
@@ -43,10 +53,14 @@ class AudioLyricsState {
     bool? loading,
     bool? autoFollow,
   }) {
+    final nextRawLines = rawLines ?? this.rawLines;
+    final nextTrackDuration = trackDuration ?? this.trackDuration;
+    final timelineChanged = rawLines != null || trackDuration != null;
     return AudioLyricsState(
       itemId: itemId ?? this.itemId,
-      rawLines: rawLines ?? this.rawLines,
-      trackDuration: trackDuration ?? this.trackDuration,
+      rawLines: nextRawLines,
+      lines: timelineChanged ? null : lines,
+      trackDuration: nextTrackDuration,
       activeLineIndex: activeLineIndex ?? this.activeLineIndex,
       loading: loading ?? this.loading,
       autoFollow: autoFollow ?? this.autoFollow,
@@ -226,15 +240,17 @@ class AudioLyricsTimelineBuilder {
 }
 
 class AudioLyricsNotifier extends StateNotifier<AudioLyricsState> {
-  AudioLyricsNotifier(this.ref) : super(const AudioLyricsState());
+  AudioLyricsNotifier(this.ref) : super(const AudioLyricsState.empty());
 
   final Ref ref;
 
   final Map<String, List<SyncedLyricLine>> _cache = <String, List<SyncedLyricLine>>{};
+  int _loadGeneration = 0;
 
   Future<void> loadForTrack(String? itemId) async {
     if (itemId == null || itemId.isEmpty) {
-      state = const AudioLyricsState();
+      _loadGeneration++;
+      state = const AudioLyricsState.empty();
       return;
     }
 
@@ -242,6 +258,7 @@ class AudioLyricsNotifier extends StateNotifier<AudioLyricsState> {
       return;
     }
 
+    final generation = ++_loadGeneration;
     final cachedLines = _cache[itemId];
     final trackDuration = ref.read(playBackModel)?.item.overview.runTime;
     if (cachedLines != null) {
@@ -256,6 +273,7 @@ class AudioLyricsNotifier extends StateNotifier<AudioLyricsState> {
       state = AudioLyricsState(
         itemId: itemId,
         rawLines: cachedLines,
+        lines: timeline,
         trackDuration: trackDuration,
         activeLineIndex: activeIndex,
         loading: false,
@@ -267,40 +285,57 @@ class AudioLyricsNotifier extends StateNotifier<AudioLyricsState> {
     state = AudioLyricsState(
       itemId: itemId,
       rawLines: const <SyncedLyricLine>[],
+      lines: const <SyncedLyricLine>[],
       trackDuration: trackDuration,
       activeLineIndex: -1,
       loading: true,
       autoFollow: true,
     );
 
-    final response = await ref.read(jellyApiProvider).audioItemIdLyricsGet(itemId: itemId);
-    final body = response.body;
-    final rawLines = AudioLyricsTimelineBuilder.parseSyncedLines(body);
-    final timeline = AudioLyricsTimelineBuilder.injectInstrumentalGaps(rawLines, trackDuration: trackDuration);
+    try {
+      final response = await ref.read(jellyApiProvider).audioItemIdLyricsGet(itemId: itemId);
+      if (generation != _loadGeneration || !mounted) return;
+      final body = response.body;
+      final rawLines = AudioLyricsTimelineBuilder.parseSyncedLines(body);
+      final timeline = AudioLyricsTimelineBuilder.injectInstrumentalGaps(rawLines, trackDuration: trackDuration);
 
-    if (timeline.isEmpty) {
+      if (timeline.isEmpty) {
+        state = AudioLyricsState(
+          itemId: itemId,
+          rawLines: const <SyncedLyricLine>[],
+          lines: const <SyncedLyricLine>[],
+          trackDuration: trackDuration,
+          activeLineIndex: -1,
+          loading: false,
+          autoFollow: true,
+        );
+        return;
+      }
+
+      _cache[itemId] = rawLines;
+      final activeIndex = _findActiveIndex(ref.read(mediaPlaybackProvider).position, timeline);
+
+      state = AudioLyricsState(
+        itemId: itemId,
+        rawLines: rawLines,
+        lines: timeline,
+        trackDuration: trackDuration,
+        activeLineIndex: activeIndex,
+        loading: false,
+        autoFollow: true,
+      );
+    } catch (_) {
+      if (generation != _loadGeneration || !mounted) return;
       state = AudioLyricsState(
         itemId: itemId,
         rawLines: const <SyncedLyricLine>[],
+        lines: const <SyncedLyricLine>[],
         trackDuration: trackDuration,
         activeLineIndex: -1,
         loading: false,
         autoFollow: true,
       );
-      return;
     }
-
-    _cache[itemId] = rawLines;
-    final activeIndex = _findActiveIndex(ref.read(mediaPlaybackProvider).position, timeline);
-
-    state = AudioLyricsState(
-      itemId: itemId,
-      rawLines: rawLines,
-      trackDuration: trackDuration,
-      activeLineIndex: activeIndex,
-      loading: false,
-      autoFollow: true,
-    );
   }
 
   void updatePosition(Duration position) {
@@ -333,7 +368,8 @@ class AudioLyricsNotifier extends StateNotifier<AudioLyricsState> {
   }
 
   void clear() {
-    state = const AudioLyricsState();
+    _loadGeneration++;
+    state = const AudioLyricsState.empty();
   }
 
   Future<void> seekToLine(SyncedLyricLine line) async {

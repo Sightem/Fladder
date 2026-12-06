@@ -9,6 +9,7 @@ import 'package:fladder/models/api_result.dart';
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/item_editing_model.dart';
 import 'package:fladder/providers/api_provider.dart';
+import 'package:fladder/providers/service_provider.dart';
 import 'package:fladder/screens/metadata/edit_item.dart';
 
 final editItemProvider =
@@ -19,7 +20,7 @@ class EditItemNotifier extends StateNotifier<ItemEditingModel> {
 
   final Ref ref;
 
-  late final api = ref.read(jellyApiProvider);
+  JellyService get api => ref.read(jellyApiProvider);
 
   Map<String, dynamic>? get getFields => state.editAbleFields();
   Map<String, dynamic>? get advancedFields => state.editAdvancedAbleFields(ref);
@@ -29,14 +30,26 @@ class EditItemNotifier extends StateNotifier<ItemEditingModel> {
     final itemResponse = await api.usersUserIdItemsItemIdGet(
       itemId: id,
     );
+    if (!mounted) return;
     final itemModel = itemResponse.body;
     if (itemModel == null) return;
     final images = await api.itemsItemIdImagesGet(itemId: itemModel.id);
+    if (!mounted) return;
+
+    Map<String, dynamic>? decodedJson;
+    try {
+      final raw = jsonDecode(itemResponse.bodyString);
+      if (raw is Map<String, dynamic>) {
+        decodedJson = raw;
+      }
+    } catch (_) {
+      decodedJson = null;
+    }
 
     state = state.copyWith(
       item: () => itemModel,
-      json: () => jsonDecode(itemResponse.bodyString),
-      editedJson: () => jsonDecode(itemResponse.bodyString),
+      json: () => decodedJson != null ? Map<String, dynamic>.from(decodedJson) : null,
+      editedJson: () => decodedJson != null ? Map<String, dynamic>.from(decodedJson) : null,
       primary: state.primary.copyWith(
         serverImages: images.body
             ?.where((element) => element.imageType == ImageType.primary)
@@ -57,9 +70,12 @@ class EditItemNotifier extends StateNotifier<ItemEditingModel> {
       ),
     );
     final response = await api.itemsItemIdMetadataEditorGet(itemId: id);
-    state = state.copyWith(
-      editorInfo: () => response.bodyOrThrow,
-    );
+    if (!mounted) return;
+    if (response.isSuccessful && response.body != null) {
+      state = state.copyWith(
+        editorInfo: () => response.body,
+      );
+    }
   }
 
   Future<Response<dynamic>?> fetchRemoteImages({ImageType type = ImageType.primary}) async {
@@ -70,6 +86,7 @@ class EditItemNotifier extends StateNotifier<ItemEditingModel> {
       type: type,
       includeAllLanguages: state.includeAllImages,
     );
+    if (!mounted) return response;
     final newImages = (response.body?.images ?? []).map((e) => EditingImageModel.fromDto(e)).toList();
     switch (type) {
       case ImageType.backdrop:
@@ -85,20 +102,21 @@ class EditItemNotifier extends StateNotifier<ItemEditingModel> {
 
   Future<void> updateField(MapEntry<String, dynamic> field) async {
     final editedJson = state.editedJson;
-    editedJson?.update(
-      field.key,
-      (value) => field.value,
-      ifAbsent: () => editedJson.addEntries({field}),
-    );
+    if (editedJson == null) return;
+    final updatedJson = <String, dynamic>{
+      ...editedJson,
+      field.key: field.value,
+    };
 
     state = state.copyWith(
-      editedJson: () => editedJson,
+      editedJson: () => updatedJson,
     );
   }
 
   Future<void> resetChanged() async {
+    final original = state.json;
     state = state.copyWith(
-      editedJson: () => state.json,
+      editedJson: () => original != null ? Map<String, dynamic>.from(original) : null,
     );
   }
 
@@ -108,64 +126,109 @@ class EditItemNotifier extends StateNotifier<ItemEditingModel> {
     final jsonBody = state.editedJson;
     if (jsonBody == null) return null;
     state = state.copyWith(saving: true);
-    ApiResult<dynamic>? response;
-    if (options.contains(MetaEditOptions.general)) {
-      response = await api
-          .itemsItemIdPost(
-            itemId: currentItem.id,
-            body: BaseItemDto.fromJson(jsonBody),
-          )
-          .apiResult;
-    }
 
-    if (options.contains(MetaEditOptions.primary)) {
-      await state.primary.setImage(
-        ImageType.primary,
-        uploadData: uploadImage,
-        uploadUrl: _setImage,
-      );
-    }
-    if (options.contains(MetaEditOptions.logo)) {
-      await state.logo.setImage(
-        ImageType.logo,
-        uploadData: uploadImage,
-        uploadUrl: _setImage,
-      );
-    }
+    try {
+      ApiError? failure;
+      var anySucceeded = false;
 
-    if (options.contains(MetaEditOptions.backdrops)) {
-      await state.backdrop.setImage(
-        ImageType.backdrop,
-        uploadData: uploadImage,
-        uploadUrl: _setImage,
-      );
+      if (options.contains(MetaEditOptions.general) || options.contains(MetaEditOptions.advanced)) {
+        final response = await api
+            .itemsItemIdPost(
+              itemId: currentItem.id,
+              body: BaseItemDto.fromJson(jsonBody),
+            )
+            .apiResult;
+        if (!mounted) return null;
+        if (response.isSuccess) {
+          anySucceeded = true;
+        } else {
+          failure ??= response.error ?? ApiError(message: response.errorMessage.isNotEmpty ? response.errorMessage : "Unknown error");
+        }
+      }
+
+      if (options.contains(MetaEditOptions.primary)) {
+        final hadSelection = state.primary.hasSelection;
+        final error = await state.primary.setImage(
+          ImageType.primary,
+          uploadData: uploadImage,
+          uploadUrl: _setImage,
+        );
+        if (!mounted) return null;
+        if (error != null) {
+          failure ??= ApiError(message: error);
+        } else if (hadSelection) {
+          anySucceeded = true;
+        }
+      }
+
+      if (options.contains(MetaEditOptions.logo)) {
+        final hadSelection = state.logo.hasSelection;
+        final error = await state.logo.setImage(
+          ImageType.logo,
+          uploadData: uploadImage,
+          uploadUrl: _setImage,
+        );
+        if (!mounted) return null;
+        if (error != null) {
+          failure ??= ApiError(message: error);
+        } else if (hadSelection) {
+          anySucceeded = true;
+        }
+      }
+
+      if (options.contains(MetaEditOptions.backdrops)) {
+        final hadSelection = state.backdrop.hasSelection;
+        final error = await state.backdrop.setImage(
+          ImageType.backdrop,
+          uploadData: uploadImage,
+          uploadUrl: _setImage,
+        );
+        if (!mounted) return null;
+        if (error != null) {
+          failure ??= ApiError(message: error);
+        } else if (hadSelection) {
+          anySucceeded = true;
+        }
+      }
+
+      if (failure != null) {
+        return ApiResult.failure(failure);
+      }
+
+      final newItem = await api.usersUserIdItemsItemIdGet(itemId: currentItem.id);
+      if (!mounted) {
+        return ApiResult.success(newItem.body ?? currentItem);
+      }
+      if (anySucceeded || options.isNotEmpty) {
+        return ApiResult.success(newItem.body ?? currentItem);
+      }
+      return ApiResult.failure(ApiError(message: "Nothing selected to save"));
+    } catch (e) {
+      return ApiResult.failure(ApiError(message: e.toString()));
+    } finally {
+      if (mounted) {
+        state = state.copyWith(saving: false);
+      }
     }
-
-    final newItem = await api.usersUserIdItemsItemIdGet(itemId: currentItem.id);
-
-    state = state.copyWith(saving: false);
-    return response?.isSuccess == true
-        ? ApiResult.success(newItem.body)
-        : ApiResult.failure(ApiError(message: response?.errorMessage ?? "Unknown error"));
   }
 
   Future<Response<dynamic>?> uploadImage(EditingImageModel? imageModel) async {
     final currentItem = state.item;
-    if (currentItem == null || imageModel == null) return null;
+    final imageData = imageModel?.imageData;
+    if (currentItem == null || imageModel == null || imageData == null) return null;
     final response = await api.itemIdImagesImageTypePost(
       imageModel.type,
       currentItem.id,
-      imageModel.imageData!,
+      imageData,
     );
     return response;
   }
 
   Future<Response<dynamic>?> _setImage(EditingImageModel? imageModel) async {
     final currentItem = state.item;
-    if (currentItem == null) return null;
-    if (imageModel == null) return null;
+    if (currentItem == null || imageModel == null) return null;
     return await api.itemsItemIdRemoteImagesDownloadPost(
-      itemId: state.item?.id,
+      itemId: currentItem.id,
       type: imageModel.type,
       imageUrl: imageModel.url,
     );
@@ -226,24 +289,29 @@ class EditItemNotifier extends StateNotifier<ItemEditingModel> {
     final currentItem = state.item;
     if (currentItem == null) return null;
     final response = await api.itemsItemIdImagesImageTypeDelete(
-      itemId: state.item?.id,
+      itemId: currentItem.id,
       imageType: type,
       imageIndex: image.index,
     );
+    if (!mounted || !response.isSuccessful) return response;
     switch (type) {
       case ImageType.primary:
         state = state.copyWith(
-          primary: state.primary
-              .copyWith(serverImages: state.primary.serverImages..removeWhere((element) => element == image)),
+          primary: state.primary.copyWith(
+            serverImages: state.primary.serverImages.where((element) => element != image).toList(),
+          ),
         );
       case ImageType.logo:
         state = state.copyWith(
-          logo: state.logo.copyWith(serverImages: state.logo.serverImages..removeWhere((element) => element == image)),
+          logo: state.logo.copyWith(
+            serverImages: state.logo.serverImages.where((element) => element != image).toList(),
+          ),
         );
       case ImageType.backdrop:
         state = state.copyWith(
-          backdrop: state.backdrop
-              .copyWith(serverImages: state.backdrop.serverImages..removeWhere((element) => element == image)),
+          backdrop: state.backdrop.copyWith(
+            serverImages: state.backdrop.serverImages.where((element) => element != image).toList(),
+          ),
         );
       default:
     }

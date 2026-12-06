@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:collection/collection.dart';
@@ -69,54 +71,57 @@ class _SplitAreaState extends State<SplitArea> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        return Row(
-          children: widget.children
-              .mapIndexed(
-                (index, child) => Expanded(
-                  flex: (currentAreas[index] * 1000).toInt(),
-                  child: child,
-                ),
-              )
-              .toList()
-              .addInBetweenIndexed(
-                (index) => DragHandle(
-                  onDrag: (delta) {
-                    final totalSize = widget.axis == Axis.horizontal ? constraints.maxWidth : constraints.maxHeight;
-                    if (totalSize <= 0) return;
-
-                    final deltaPercent = delta / totalSize;
-
-                    final areaIndex = index;
-                    final nextAreaIndex = index + 1;
-
-                    final area = widget.areas[areaIndex];
-                    final nextArea = widget.areas[nextAreaIndex];
-
-                    final currentVal = currentAreas[areaIndex];
-                    final nextVal = currentAreas[nextAreaIndex];
-
-                    double allowedDelta = deltaPercent;
-
-                    if (deltaPercent > 0) {
-                      final maxGrow = area.maxArea - currentVal;
-                      final maxShrink = nextVal - nextArea.minArea;
-                      allowedDelta = deltaPercent.clamp(0.0, maxGrow < maxShrink ? maxGrow : maxShrink);
-                    } else {
-                      final maxShrink = currentVal - area.minArea;
-                      final maxGrow = nextArea.maxArea - nextVal;
-                      allowedDelta = deltaPercent.clamp(-(maxShrink < maxGrow ? maxShrink : maxGrow), 0.0);
-                    }
-
-                    if (allowedDelta != 0.0) {
-                      setState(() {
-                        currentAreas[areaIndex] += allowedDelta;
-                        currentAreas[nextAreaIndex] -= allowedDelta;
-                      });
-                    }
-                  },
-                ),
+        final isHorizontal = widget.axis == Axis.horizontal;
+        final flexChildren = widget.children
+            .mapIndexed(
+              (index, child) => Expanded(
+                flex: math.max(1, (currentAreas[index] * 1000).toInt()),
+                child: child,
               ),
-        );
+            )
+            .toList()
+            .addInBetweenIndexed(
+              (index) => DragHandle(
+                axis: widget.axis,
+                onDrag: (delta) {
+                  final totalSize = isHorizontal ? constraints.maxWidth : constraints.maxHeight;
+                  if (totalSize <= 0) return;
+
+                  final deltaPercent = delta / totalSize;
+
+                  final areaIndex = index;
+                  final nextAreaIndex = index + 1;
+
+                  final area = widget.areas[areaIndex];
+                  final nextArea = widget.areas[nextAreaIndex];
+
+                  final currentVal = currentAreas[areaIndex];
+                  final nextVal = currentAreas[nextAreaIndex];
+
+                  double allowedDelta = 0.0;
+
+                  if (deltaPercent > 0) {
+                    final maxGrow = math.max(0.0, area.maxArea - currentVal);
+                    final maxShrink = math.max(0.0, nextVal - nextArea.minArea);
+                    final upper = math.min(maxGrow, maxShrink);
+                    allowedDelta = deltaPercent.clamp(0.0, upper);
+                  } else if (deltaPercent < 0) {
+                    final maxShrink = math.max(0.0, currentVal - area.minArea);
+                    final maxGrow = math.max(0.0, nextArea.maxArea - nextVal);
+                    final lower = -math.min(maxShrink, maxGrow);
+                    allowedDelta = deltaPercent.clamp(lower, 0.0);
+                  }
+
+                  if (allowedDelta != 0.0) {
+                    setState(() {
+                      currentAreas[areaIndex] += allowedDelta;
+                      currentAreas[nextAreaIndex] -= allowedDelta;
+                    });
+                  }
+                },
+              ),
+            );
+        return isHorizontal ? Row(children: flexChildren) : Column(children: flexChildren);
       },
     );
   }
@@ -124,7 +129,8 @@ class _SplitAreaState extends State<SplitArea> {
 
 class DragHandle extends StatefulWidget {
   final Function(double delta)? onDrag;
-  const DragHandle({required this.onDrag, super.key});
+  final Axis axis;
+  const DragHandle({required this.onDrag, this.axis = Axis.horizontal, super.key});
 
   @override
   State<DragHandle> createState() => _DragHandleState();
@@ -136,27 +142,33 @@ class _DragHandleState extends State<DragHandle> {
   @override
   Widget build(BuildContext context) {
     final duration = const Duration(milliseconds: 250);
-    final width = 10.0;
+    final thickness = 10.0;
     final isActive = hover || dragging;
+    final isHorizontal = widget.axis == Axis.horizontal;
     return MouseRegion(
-      cursor: SystemMouseCursors.resizeColumn,
+      cursor: isHorizontal ? SystemMouseCursors.resizeColumn : SystemMouseCursors.resizeRow,
       onEnter: (_) => setState(() => hover = true),
       onExit: (_) => setState(() => hover = false),
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onHorizontalDragStart: (_) => setState(() => dragging = true),
-        onHorizontalDragEnd: (_) => setState(() => dragging = false),
-        onHorizontalDragUpdate: (details) => widget.onDrag?.call(details.delta.dx),
+        onHorizontalDragStart: isHorizontal ? (_) => setState(() => dragging = true) : null,
+        onHorizontalDragEnd: isHorizontal ? (_) => setState(() => dragging = false) : null,
+        onHorizontalDragCancel: isHorizontal ? () => setState(() => dragging = false) : null,
+        onHorizontalDragUpdate: isHorizontal ? (details) => widget.onDrag?.call(details.delta.dx) : null,
+        onVerticalDragStart: !isHorizontal ? (_) => setState(() => dragging = true) : null,
+        onVerticalDragEnd: !isHorizontal ? (_) => setState(() => dragging = false) : null,
+        onVerticalDragCancel: !isHorizontal ? () => setState(() => dragging = false) : null,
+        onVerticalDragUpdate: !isHorizontal ? (details) => widget.onDrag?.call(details.delta.dy) : null,
         child: AnimatedContainer(
           duration: duration,
-          width: width * (isActive ? 0.8 : 0.65),
-          height: double.infinity,
+          width: isHorizontal ? thickness * (isActive ? 0.8 : 0.65) : double.infinity,
+          height: isHorizontal ? double.infinity : thickness * (isActive ? 0.8 : 0.65),
           color: Colors.transparent,
           child: Center(
             child: AnimatedContainer(
               duration: duration,
-              width: width * 0.5,
-              height: 64,
+              width: isHorizontal ? thickness * 0.5 : 64,
+              height: isHorizontal ? 64 : thickness * 0.5,
               decoration: BoxDecoration(
                 color: (dragging ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurface)
                     .withAlpha(isActive ? 255 : 0),

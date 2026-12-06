@@ -61,17 +61,18 @@ class PersonModel extends ItemBaseModel with PersonModelMappable {
       series: [],
       seerrMovies: const [],
       seerrSeries: const [],
+      jellyType: item.type,
     );
   }
 
   int? get age {
-    if (dateOfBirth == null) return null;
+    final dob = dateOfBirth;
+    if (dob == null) return null;
     final today = DateTime.now();
-    final months = today.month - dateOfBirth!.month;
-    if (months < 0) {
-      return (dateOfBirth!.year - (DateTime.now().year - 1)).abs();
-    } else {
-      return (dateOfBirth!.year - DateTime.now().year).abs();
+    var years = today.year - dob.year;
+    if (today.month < dob.month || (today.month == dob.month && today.day < dob.day)) {
+      years--;
     }
+    return years < 0 ? null : years;
   }
 }

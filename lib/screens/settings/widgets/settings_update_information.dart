@@ -24,6 +24,7 @@ class _SettingsUpdateInformationState extends ConsumerState<SettingsUpdateInform
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((value) {
+      if (!mounted) return;
       final latestRelease = ref.read(updateProvider.select((value) => value.latestRelease));
       if (latestRelease == null) return;
       final lastViewedUpdate = ref.read(clientSettingsProvider.select((value) => value.lastViewedUpdate));

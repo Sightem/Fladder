@@ -73,6 +73,7 @@ class _UserSettingsPageState extends ConsumerState<ProfileSettingsPage> with Wid
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       checkBatteryOptimization();
       ref.read(homePreferencesProvider.notifier).load();
     });
@@ -81,6 +82,7 @@ class _UserSettingsPageState extends ConsumerState<ProfileSettingsPage> with Wid
   Future<bool> checkBatteryOptimization() async {
     if (!kIsWeb && Platform.isAndroid) {
       final optimizing = !(await BatteryOptimization.isIgnoringBatteryOptimizations());
+      if (!mounted) return optimizing;
       setState(() {
         enabledBatteryOptimization = optimizing;
       });
@@ -152,13 +154,15 @@ class _UserSettingsPageState extends ConsumerState<ProfileSettingsPage> with Wid
             SettingsListTile(
               label: Text(context.localized.settingSecurityApplockTitle),
               subLabel: Text(user?.authMethod.name(context) ?? ""),
-              onTap: () => showAuthOptionsDialogue(
-                context,
-                user!,
-                (newUser) {
-                  ref.read(userProvider.notifier).updateUser(newUser);
-                },
-              ),
+              onTap: user != null
+                  ? () => showAuthOptionsDialogue(
+                        context,
+                        user,
+                        (newUser) {
+                          ref.read(userProvider.notifier).updateUser(newUser);
+                        },
+                      )
+                  : null,
             ),
             SettingsListTileCheckbox(
               label: Text(context.localized.profileSettingsOpenAuthAtLaunch),
@@ -312,6 +316,7 @@ class _UserSettingsPageState extends ConsumerState<ProfileSettingsPage> with Wid
 
                   if (val) {
                     await NotificationService.requestPermission();
+                    if (!mounted) return;
                     await ref.read(updateNotificationsProvider).registerBackgroundTask();
                   } else {
                     await ref.read(updateNotificationsProvider).conditionallyUnregisterBackgroundTask();
@@ -368,6 +373,7 @@ class _UserSettingsPageState extends ConsumerState<ProfileSettingsPage> with Wid
 
                   if (val) {
                     await NotificationService.requestPermission();
+                    if (!mounted) return;
                     await ref.read(updateNotificationsProvider).registerBackgroundTask();
                   } else {
                     await ref.read(updateNotificationsProvider).conditionallyUnregisterBackgroundTask();
@@ -385,7 +391,9 @@ class _UserSettingsPageState extends ConsumerState<ProfileSettingsPage> with Wid
           [
             SettingsListTile(
               label: Text(context.localized.server),
-              subLabel: Text(user?.credentials.url.isNotEmpty == true ? user!.credentials.url : context.localized.none),
+              subLabel: Text(
+                (user?.credentials.url.isNotEmpty == true ? user?.credentials.url : null) ?? context.localized.none,
+              ),
               onTap: () {
                 openSimpleTextInput(
                   context,

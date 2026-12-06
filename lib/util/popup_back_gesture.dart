@@ -17,14 +17,21 @@ class PopupBackGestureObserver extends NavigatorObserver {
   }
 
   @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _routes.remove(route);
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routes.remove(route);
+    _PopupBackGestureHandler.clearActiveIfMatches(route);
+  }
 
   @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => _routes.remove(route);
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routes.remove(route);
+    _PopupBackGestureHandler.clearActiveIfMatches(route);
+  }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     _routes.remove(oldRoute);
+    _PopupBackGestureHandler.clearActiveIfMatches(oldRoute);
     if (newRoute is PopupRoute) _routes.add(newRoute);
   }
 }
@@ -38,6 +45,12 @@ class _PopupBackGestureHandler with WidgetsBindingObserver {
   }
 
   static void ensureObserving() => _instance;
+
+  static void clearActiveIfMatches(Route<dynamic>? route) {
+    if (route != null && identical(_instance._activeRoute, route)) {
+      _instance._activeRoute = null;
+    }
+  }
 
   PopupRoute<dynamic>? _activeRoute;
 

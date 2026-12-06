@@ -44,6 +44,11 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
     OpenGLESHelpers.deleteContext(context)
   }
 
+  public func dispose() {
+    disposeMPV()
+    disposePixelBuffer()
+  }
+
   public func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
     let textureContext = textureContexts.current
     if textureContext == nil {

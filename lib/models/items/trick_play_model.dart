@@ -22,12 +22,18 @@ abstract class TrickPlayModel with _$TrickPlayModel {
   int get imagesPerTile => tileWidth * tileHeight;
 
   String? getTile(Duration position) {
-    final int currentIndex = (position.inMilliseconds ~/ interval.inMilliseconds).clamp(0, thumbnailCount);
-    final int indexOfTile = (currentIndex ~/ imagesPerTile).clamp(0, images.length);
+    if (interval.inMilliseconds <= 0 || tileWidth <= 0 || tileHeight <= 0 || thumbnailCount <= 0 || images.isEmpty) {
+      return null;
+    }
+    final int currentIndex = (position.inMilliseconds ~/ interval.inMilliseconds).clamp(0, thumbnailCount - 1);
+    final int indexOfTile = (currentIndex ~/ imagesPerTile).clamp(0, images.length - 1);
     return images.elementAtOrNull(indexOfTile);
   }
 
   Offset offset(Duration position) {
+    if (interval.inMilliseconds <= 0 || tileWidth <= 0 || tileHeight <= 0 || thumbnailCount <= 0 || images.isEmpty) {
+      return Offset.zero;
+    }
     final int currentIndex = (position.inMilliseconds ~/ interval.inMilliseconds).clamp(0, thumbnailCount - 1);
     final int tileIndex = currentIndex % imagesPerTile;
     final int column = tileIndex % tileWidth;
@@ -39,24 +45,26 @@ abstract class TrickPlayModel with _$TrickPlayModel {
   }
 
   static Map<String, TrickPlayModel> toTrickPlayMap(Map<String, dynamic> map) {
-    Map<String, TrickPlayModel> newMap = {};
-    final firstMap = (((map.entries.first as MapEntry).value as Map<String, dynamic>));
-    newMap.addEntries(firstMap.entries.map(
-      (e) {
-        final map = e.value as Map<String, dynamic>;
-        return MapEntry(
-          e.key,
-          TrickPlayModel(
-            width: map['Width'] as int? ?? 0,
-            height: map['Height'] as int? ?? 0,
-            tileWidth: map['TileWidth'] as int? ?? 0,
-            tileHeight: map['TileHeight'] as int? ?? 0,
-            thumbnailCount: map['ThumbnailCount'] as int? ?? 0,
-            interval: Duration(milliseconds: map['Interval'] as int? ?? 0),
-          ),
+    final Map<String, TrickPlayModel> newMap = {};
+    if (map.isEmpty) return newMap;
+    for (final entry in map.entries) {
+      final firstValue = entry.value;
+      if (firstValue is! Map) continue;
+      for (final e in firstValue.entries) {
+        final key = e.key;
+        final info = e.value;
+        if (key is! String || info is! Map) continue;
+        newMap[key] = TrickPlayModel(
+          width: (info['Width'] as num?)?.toInt() ?? 0,
+          height: (info['Height'] as num?)?.toInt() ?? 0,
+          tileWidth: (info['TileWidth'] as num?)?.toInt() ?? 0,
+          tileHeight: (info['TileHeight'] as num?)?.toInt() ?? 0,
+          thumbnailCount: (info['ThumbnailCount'] as num?)?.toInt() ?? 0,
+          interval: Duration(milliseconds: (info['Interval'] as num?)?.toInt() ?? 0),
         );
-      },
-    ));
+      }
+      if (newMap.isNotEmpty) break;
+    }
     return newMap;
   }
 

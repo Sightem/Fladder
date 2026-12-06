@@ -4,11 +4,52 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:fladder/providers/control_panel/control_tuner_edit_provider.dart';
+import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/screens/shared/outlined_text_field.dart';
 import 'package:fladder/util/focus_provider.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/widgets/shared/enum_selection.dart';
 import 'package:fladder/widgets/shared/item_actions.dart';
+
+ListingsProviderInfo buildListingsProviderInfo({
+  ListingsProviderInfo? existing,
+  required EPGProviderType selectedType,
+  required String path,
+  required String username,
+  required String password,
+  required String userAgent,
+  required String moviePrefix,
+  required List<String> movieCategories,
+  required List<String> newsCategories,
+  required List<String> sportsCategories,
+  required List<String> kidsCategories,
+  required bool enableAllTuners,
+  required List<String> enabledTuners,
+}) {
+  final base = existing ?? const ListingsProviderInfo();
+  final trimmedPath = path.trim();
+  final trimmedUsername = username.trim();
+  final trimmedUserAgent = userAgent.trim();
+  final trimmedMoviePrefix = moviePrefix.trim();
+  final isXmltv = selectedType == EPGProviderType.xmltv;
+
+  return base.copyWithWrapped(
+    id: Wrapped.value(existing?.id),
+    type: Wrapped.value(selectedType.value),
+    path: isXmltv ? Wrapped.value(trimmedPath.isEmpty ? null : trimmedPath) : null,
+    username: !isXmltv ? Wrapped.value(trimmedUsername.isEmpty ? null : trimmedUsername) : null,
+    password: !isXmltv ? Wrapped.value(password.isEmpty ? null : password) : null,
+    userAgent: isXmltv ? Wrapped.value(trimmedUserAgent.isEmpty ? null : trimmedUserAgent) : null,
+    moviePrefix: isXmltv ? Wrapped.value(trimmedMoviePrefix.isEmpty ? null : trimmedMoviePrefix) : null,
+    movieCategories: isXmltv ? Wrapped.value(movieCategories.isEmpty ? null : List<String>.from(movieCategories)) : null,
+    newsCategories: isXmltv ? Wrapped.value(newsCategories.isEmpty ? null : List<String>.from(newsCategories)) : null,
+    sportsCategories:
+        isXmltv ? Wrapped.value(sportsCategories.isEmpty ? null : List<String>.from(sportsCategories)) : null,
+    kidsCategories: isXmltv ? Wrapped.value(kidsCategories.isEmpty ? null : List<String>.from(kidsCategories)) : null,
+    enableAllTuners: isXmltv ? Wrapped.value(enableAllTuners) : null,
+    enabledTuners: isXmltv ? Wrapped.value(enabledTuners.isEmpty ? null : List<String>.from(enabledTuners)) : null,
+  );
+}
 
 class ListingProviderEditDialog extends StatefulWidget {
   final ListingsProviderInfo? provider;
@@ -241,20 +282,28 @@ class _ListingProviderEditDialogState extends State<ListingProviderEditDialog> {
         ),
         TextButton(
           onPressed: () {
-            final provider = ListingsProviderInfo(
-              id: widget.provider?.id,
-              type: _selectedType.value,
-              path: _pathController.text.isEmpty ? null : _pathController.text,
-              username: _usernameController.text.isEmpty ? null : _usernameController.text,
-              password: _passwordController.text.isEmpty ? null : _passwordController.text,
-              userAgent: _userAgentController.text.isEmpty ? null : _userAgentController.text,
-              moviePrefix: _moviePrefixController.text.isEmpty ? null : _moviePrefixController.text,
-              movieCategories: _movieCategories.isEmpty ? null : _movieCategories,
-              newsCategories: _newsCategories.isEmpty ? null : _newsCategories,
-              sportsCategories: _sportsCategories.isEmpty ? null : _sportsCategories,
-              kidsCategories: _kidsCategories.isEmpty ? null : _kidsCategories,
+            if (_selectedType == EPGProviderType.xmltv && _pathController.text.trim().isEmpty) {
+              FladderSnack.show(context.localized.xmltvPathUrl, context: context);
+              return;
+            }
+            if (_selectedType == EPGProviderType.schedulesDirect && _usernameController.text.trim().isEmpty) {
+              FladderSnack.show(context.localized.username, context: context);
+              return;
+            }
+            final provider = buildListingsProviderInfo(
+              existing: widget.provider,
+              selectedType: _selectedType,
+              path: _pathController.text,
+              username: _usernameController.text,
+              password: _passwordController.text,
+              userAgent: _userAgentController.text,
+              moviePrefix: _moviePrefixController.text,
+              movieCategories: _movieCategories,
+              newsCategories: _newsCategories,
+              sportsCategories: _sportsCategories,
+              kidsCategories: _kidsCategories,
               enableAllTuners: _enableAllTuners,
-              enabledTuners: _enabledTuners.isEmpty ? null : _enabledTuners,
+              enabledTuners: _enabledTuners,
             );
             Navigator.of(context).pop(provider);
           },

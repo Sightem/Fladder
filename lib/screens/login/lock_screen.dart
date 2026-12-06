@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -10,7 +13,7 @@ import 'package:fladder/models/account_model.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
 import 'package:fladder/screens/login/widgets/login_icon.dart';
-import 'package:fladder/screens/shared/passcode_input.dart';
+import 'package:fladder/screens/login/widgets/verify_local_code_dialog.dart';
 import 'package:fladder/screens/shared/route_wrapper.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/auth_service.dart';
@@ -40,6 +43,7 @@ class _LockScreenState extends ConsumerState<LockScreen> with WidgetsBindingObse
   }
 
   void hackyFixForBlackNavbar() {
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge, overlays: []);
     SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -53,6 +57,7 @@ class _LockScreenState extends ConsumerState<LockScreen> with WidgetsBindingObse
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       ref.read(lockScreenActiveProvider.notifier).update((state) => true);
       final user = ref.read(userProvider);
       if (user != null && user.authMethod != Authentication.none && user.askForAuthOnLaunch) {
@@ -60,6 +65,12 @@ class _LockScreenState extends ConsumerState<LockScreen> with WidgetsBindingObse
       }
     });
     hackyFixForBlackNavbar();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   void handleLogin(AccountModel user) {
@@ -81,7 +92,16 @@ class _LockScreenState extends ConsumerState<LockScreen> with WidgetsBindingObse
         break;
       case Authentication.passcode:
       case Authentication.pattern:
-        if (await verifyLocalCode(context, user) && context.mounted) {
+        final verified = await verifyLocalCodeHashed(
+          context,
+          user,
+          onMigrated: (upgraded) async {
+            if (mounted) {
+              ref.read(userProvider.notifier).updateUser(upgraded);
+            }
+          },
+        );
+        if (verified && context.mounted) {
           handleLogin(user);
         }
         break;

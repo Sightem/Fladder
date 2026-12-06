@@ -3,6 +3,7 @@ import 'package:fladder/models/seerr/seerr_item_models.dart';
 import 'package:fladder/models/seerr_credentials_model.dart';
 import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/util/fladder_config.dart';
+import 'package:fladder/util/network_http_config.dart';
 
 const String seerrBrowserManagedCookie = '__browser_managed__';
 
@@ -26,6 +27,30 @@ class SeerrHelpers {
     return apiKey.isNotEmpty || cookie.isNotEmpty;
   }
 
+  /// Parses and validates a Seerr server base URL, ensuring `http` or `https`
+  /// scheme, non-empty host, and stripping any query string or fragment.
+  static Uri parseValidatedServerUri(String serverUrl) {
+    final cleanBase = serverUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+    if (cleanBase.isEmpty) {
+      throw const FormatException('Seerr server URL is empty');
+    }
+    final parsed = Uri.tryParse(cleanBase);
+    if (parsed == null) {
+      throw FormatException('Invalid Seerr server URL: $cleanBase');
+    }
+    final scheme = parsed.scheme.toLowerCase();
+    if ((scheme != 'http' && scheme != 'https') || parsed.host.isEmpty) {
+      throw FormatException('Seerr server URL must use http or https with a valid host: $cleanBase');
+    }
+    return Uri(
+      scheme: scheme,
+      userInfo: parsed.userInfo,
+      host: parsed.host,
+      port: parsed.hasPort ? parsed.port : null,
+      path: parsed.path.replaceFirst(RegExp(r'/+$'), ''),
+    );
+  }
+
   /// Builds a web URL under the configured Seerr server for opening items in the browser.
   static String? buildWebUrl(SeerrCredentialsModel? credentials, String path) {
     final base = effectiveServerUrl(credentials);
@@ -41,8 +66,7 @@ class SeerrHelpers {
     String apiPath, [
     Map<String, String>? queryParameters,
   ]) {
-    final cleanBase = serverUrl.trim().replaceFirst(RegExp(r'/+$'), '');
-    final baseUri = Uri.parse(cleanBase);
+    final baseUri = parseValidatedServerUri(serverUrl);
     final cleanApiPath = apiPath.replaceFirst(RegExp(r'^/+'), '');
     final basePath = baseUri.path.replaceFirst(RegExp(r'/+$'), '');
     final fullPath = '$basePath/$cleanApiPath';
@@ -52,23 +76,95 @@ class SeerrHelpers {
     );
   }
 
+  /// Returns only valid HTTP headers, dropping any entries with invalid names or CRLF values.
+  static Map<String, String> sanitizeHeaders(Map<String, String>? rawHeaders) {
+    if (rawHeaders == null || rawHeaders.isEmpty) return const <String, String>{};
+    final sanitized = <String, String>{};
+    for (final entry in rawHeaders.entries) {
+      final key = entry.key.trim();
+      final value = entry.value;
+      if (NetworkHttpConfig.validateHeaderName(key) != null) continue;
+      if (NetworkHttpConfig.validateHeaderValue(value) != null) continue;
+      final lowerKey = key.toLowerCase();
+      sanitized.removeWhere((existing, _) => existing.toLowerCase() == lowerKey);
+      sanitized[key] = value;
+    }
+    return sanitized;
+  }
+
   /// Builds authentication and custom headers for Seerr REST requests.
+  ///
+  /// Custom headers are sanitized and merged case-insensitively with Seerr's
+  /// authentication headers (`X-Api-Key` / `Cookie`) taking precedence so
+  /// custom headers cannot duplicate or overwrite Seerr auth credentials.
   static Map<String, String> buildAuthHeaders(SeerrCredentialsModel? credentials) {
-    final headers = <String, String>{};
+    final customHeaders = sanitizeHeaders(credentials?.customHeaders);
+    final authHeaders = _credentialAuthHeaders(credentials);
+    return NetworkHttpConfig.mergeHeaders(customHeaders, authHeaders);
+  }
+
+  /// Builds the full request header map for a Seerr HTTP call with deterministic
+  /// case-insensitive precedence:
+  /// `globalHeaders` -> `credentials.customHeaders` -> `extraHeaders` -> `authHeaders` (if [includeAuth]).
+  static Map<String, String> buildRequestHeaders({
+    required SeerrCredentialsModel? credentials,
+    Map<String, String>? globalHeaders,
+    Map<String, String>? extraHeaders,
+    bool includeAuth = true,
+    bool hasBody = false,
+  }) {
+    var merged = <String, String>{
+      'Accept': 'application/json',
+      if (hasBody) 'Content-Type': 'application/json',
+    };
+
+    final cleanGlobal = sanitizeHeaders(globalHeaders);
+    if (cleanGlobal.isNotEmpty) {
+      merged = NetworkHttpConfig.mergeHeaders(merged, cleanGlobal);
+    }
+
+    final cleanCustom = sanitizeHeaders(credentials?.customHeaders);
+    if (cleanCustom.isNotEmpty) {
+      merged = NetworkHttpConfig.mergeHeaders(merged, cleanCustom);
+    }
+
+    final cleanExtra = sanitizeHeaders(extraHeaders);
+    if (cleanExtra.isNotEmpty) {
+      merged = NetworkHttpConfig.mergeHeaders(merged, cleanExtra);
+    }
+
+    if (includeAuth) {
+      final authHeaders = _credentialAuthHeaders(credentials);
+      if (authHeaders.isNotEmpty) {
+        merged = NetworkHttpConfig.mergeHeaders(merged, authHeaders);
+      }
+    } else {
+      merged.removeWhere((key, _) {
+        final lower = key.toLowerCase();
+        return lower == 'x-api-key' || lower == 'cookie';
+      });
+    }
+
+    return merged;
+  }
+
+  static Map<String, String> _credentialAuthHeaders(SeerrCredentialsModel? credentials) {
     final apiKey = credentials?.apiKey.trim() ?? '';
     final cookie = credentials?.sessionCookie.trim() ?? '';
 
     if (apiKey.isNotEmpty) {
-      headers['X-Api-Key'] = apiKey;
-    } else if (cookie.isNotEmpty && cookie != seerrBrowserManagedCookie) {
-      headers['Cookie'] = cookie;
+      if (NetworkHttpConfig.validateHeaderValue(apiKey) != null) {
+        return const <String, String>{};
+      }
+      return <String, String>{'X-Api-Key': apiKey};
     }
-
-    final customHeaders = credentials?.customHeaders;
-    if (customHeaders != null && customHeaders.isNotEmpty) {
-      headers.addAll(customHeaders);
+    if (cookie.isNotEmpty && cookie != seerrBrowserManagedCookie) {
+      if (NetworkHttpConfig.validateHeaderValue(cookie) != null) {
+        return const <String, String>{};
+      }
+      return <String, String>{'Cookie': cookie};
     }
-    return headers;
+    return const <String, String>{};
   }
 
   /// Extracts `name=value` cookies from a single or comma-joined `Set-Cookie` header.
@@ -115,8 +211,62 @@ class SeerrHelpers {
     return user.copyWith(avatar: resolved);
   }
 
-  /// Builds a season status map from TV details, incorporating both mediaInfo seasons and requests
-  static Map<int, SeerrMediaStatus> buildSeasonStatusMap(SeerrTvDetails details) {
+  /// Resolves user avatars on all requests within a [SeerrMediaInfo].
+  static SeerrMediaInfo? resolveMediaInfoAvatars(
+    SeerrMediaInfo? mediaInfo,
+    SeerrCredentialsModel? credentials,
+  ) {
+    if (mediaInfo == null) return null;
+    final requests = mediaInfo.requests;
+    if (requests == null || requests.isEmpty) return mediaInfo;
+    final resolvedRequests = requests
+        .map((request) => resolveRequestAvatars(request, credentials))
+        .toList(growable: false);
+    return mediaInfo.copyWith(requests: resolvedRequests);
+  }
+
+  /// Resolves user avatars on a single [SeerrMediaRequest].
+  static SeerrMediaRequest resolveRequestAvatars(
+    SeerrMediaRequest request,
+    SeerrCredentialsModel? credentials,
+  ) {
+    return SeerrMediaRequest(
+      id: request.id,
+      status: request.status,
+      media: request.media,
+      createdAt: request.createdAt,
+      updatedAt: request.updatedAt,
+      requestedBy: resolveUserAvatar(request.requestedBy, credentials),
+      modifiedBy: resolveUserAvatar(request.modifiedBy, credentials),
+      is4k: request.is4k,
+      seasons: request.seasons,
+      serverId: request.serverId,
+      profileId: request.profileId,
+      rootFolder: request.rootFolder,
+    );
+  }
+
+  static int _statusPrecedence(SeerrMediaStatus status) {
+    return switch (status) {
+      SeerrMediaStatus.unknown => 0,
+      SeerrMediaStatus.deleted => 1,
+      SeerrMediaStatus.pending => 2,
+      SeerrMediaStatus.processing => 3,
+      SeerrMediaStatus.partiallyAvailable => 4,
+      SeerrMediaStatus.available => 5,
+      SeerrMediaStatus.blacklisted => 6,
+    };
+  }
+
+  /// Builds a season status map from TV details, incorporating both mediaInfo seasons and requests.
+  ///
+  /// Only requests matching [is4k] are folded into the map, and higher-precedence
+  /// statuses (e.g. `available`, `partiallyAvailable`, `processing`) are never
+  /// downgraded by lower-precedence requests (e.g. `pending`).
+  static Map<int, SeerrMediaStatus> buildSeasonStatusMap(
+    SeerrTvDetails details, {
+    bool is4k = false,
+  }) {
     final Map<int, SeerrMediaStatus> seasonStatusMap = {
       for (final season in details.mediaInfo?.seasons ?? const <SeerrMediaInfoSeason>[])
         if (season.seasonNumber != null) season.seasonNumber!: SeerrMediaStatus.fromRaw(season.status),
@@ -130,6 +280,7 @@ class SeerrHelpers {
     final requests = details.mediaInfo?.requests ?? const <SeerrMediaRequest>[];
     if (requests.isNotEmpty) {
       for (final request in requests) {
+        if ((request.is4k ?? false) != is4k) continue;
         final requestStatus = SeerrRequestStatus.fromRaw(request.status);
         final mediaStatusFromRequest = _mediaStatusFromRequestStatus(requestStatus);
         if (mediaStatusFromRequest == null || !mediaStatusFromRequest.isKnown) continue;
@@ -139,7 +290,10 @@ class SeerrHelpers {
             (requestSeasonNumbers == null || requestSeasonNumbers.isEmpty) ? knownSeasonNumbers : requestSeasonNumbers;
         for (final seasonNumber in seasonsToUpdate) {
           final current = seasonStatusMap[seasonNumber];
-          if (current == SeerrMediaStatus.available || current == SeerrMediaStatus.deleted) continue;
+          if (current == SeerrMediaStatus.deleted || current == SeerrMediaStatus.blacklisted) continue;
+          if (current != null && _statusPrecedence(current) >= _statusPrecedence(mediaStatusFromRequest)) {
+            continue;
+          }
           seasonStatusMap[seasonNumber] = mediaStatusFromRequest;
         }
       }
@@ -191,13 +345,18 @@ class SeerrHelpers {
     return usFallback ?? anyFallback;
   }
 
-  /// Determines if a TV show is anime based on keywords and genres
+  /// TMDB keyword ID for "anime" (matches Overseerr/Jellyseerr/Seerr server logic).
+  static const int _tmdbAnimeKeywordId = 210024;
+
+  /// Determines if a TV show is anime based on TMDB anime keyword (ID 210024 / "anime")
+  /// or explicit "anime" genre, avoiding false positives on general Western animation.
   static bool isAnime(SeerrTvDetails details) {
-    final keywordHit = details.keywords?.any((k) => (k.name ?? '').toLowerCase() == 'anime') ?? false;
-    if (keywordHit) return true;
-    final genreHit = details.genres
-            ?.any((g) => (g.name ?? '').toLowerCase() == 'animation' || (g.name ?? '').toLowerCase() == 'anime') ??
+    final keywordHit = details.keywords?.any(
+          (k) => k.id == _tmdbAnimeKeywordId || (k.name ?? '').trim().toLowerCase() == 'anime',
+        ) ??
         false;
+    if (keywordHit) return true;
+    final genreHit = details.genres?.any((g) => (g.name ?? '').trim().toLowerCase() == 'anime') ?? false;
     return genreHit;
   }
 }

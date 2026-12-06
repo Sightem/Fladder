@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:fladder/models/items/images_models.dart';
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/providers/api_provider.dart';
+import 'package:fladder/providers/auth_provider.dart';
 import 'package:fladder/providers/favourites_provider.dart';
 import 'package:fladder/providers/seerr_extended_provider.dart';
 import 'package:fladder/providers/sync_provider.dart';
@@ -88,7 +89,7 @@ class _MobileMyFladderViewState extends ConsumerState<MobileMyFladderView> {
                 isDestructiveAction: true,
                 onPressed: () async {
                   Navigator.of(popupContext).pop();
-                  await ref.read(userProvider.notifier).logoutUser();
+                  await ref.read(authProvider.notifier).switchUser();
                   if (context.mounted) {
                     context.router.replaceAll([LoginRoute()]);
                   }
@@ -138,7 +139,7 @@ class _MobileMyFladderViewState extends ConsumerState<MobileMyFladderView> {
                 title: const Text('Switch Profile'),
                 onTap: () async {
                   Navigator.of(sheetContext).pop();
-                  await ref.read(userProvider.notifier).logoutUser();
+                  await ref.read(authProvider.notifier).switchUser();
                   if (context.mounted) {
                     context.router.replaceAll([LoginRoute()]);
                   }

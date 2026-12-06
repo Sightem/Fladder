@@ -34,6 +34,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> with DashboardFiltersMi
   @override
   final Ref ref;
   bool _refreshRequested = false;
+  int _refreshGeneration = 0;
 
   late final JellyService api = ref.read(jellyApiProvider);
 
@@ -161,38 +162,48 @@ class DashboardNotifier extends StateNotifier<HomeModel> with DashboardFiltersMi
       _refreshRequested = true;
       return;
     }
+    final generation = ++_refreshGeneration;
     state = state.copyWith(loading: true);
 
-    await ref.read(viewsProvider.notifier).fetchViews();
+    try {
+      await ref.read(viewsProvider.notifier).fetchViews();
+      if (!mounted || _refreshGeneration != generation) return;
 
-    final dashboardSorting = ref.read(userProvider.select((value) => value?.userSettings?.dashboardSorting)) ??
-        DashboardSorting.defaultSorting;
-    final showBanner = ref.read(homeSettingsProvider.select((value) => value.homeBanner)) != HomeBanner.hide;
+      final dashboardSorting = ref.read(userProvider.select((value) => value?.userSettings?.dashboardSorting)) ??
+          DashboardSorting.defaultSorting;
+      final showBanner = ref.read(homeSettingsProvider.select((value) => value.homeBanner)) != HomeBanner.hide;
 
-    // Load sections in the order they're shown, the banner (next-up/resume) first, hidden sections last
-    final sections = {
-      if (showBanner) DashboardSorting.nextUp,
-      ...dashboardSorting.entries.where((e) => e.value).map((e) => e.key),
-      ...DashboardSorting.values,
-    };
+      // Load sections in the order they're shown, the banner (next-up/resume) first, hidden sections last
+      final sections = {
+        if (showBanner) DashboardSorting.nextUp,
+        ...dashboardSorting.entries.where((e) => e.value).map((e) => e.key),
+        ...DashboardSorting.values,
+      };
 
-    for (final section in sections) {
-      switch (section) {
-        case DashboardSorting.liveTV:
-          await _fetchLiveTV();
-        case DashboardSorting.nextUp:
-          await _fetchNextUpAndResume();
-        case DashboardSorting.recentlyAdded:
-          await ref.read(viewsProvider.notifier).fetchRecentlyAdded();
-        case DashboardSorting.filters:
-          await fetchDashboardFilters();
+      for (final section in sections) {
+        if (!mounted || _refreshGeneration != generation) return;
+        try {
+          switch (section) {
+            case DashboardSorting.liveTV:
+              await _fetchLiveTV();
+            case DashboardSorting.nextUp:
+              await _fetchNextUpAndResume();
+            case DashboardSorting.recentlyAdded:
+              await ref.read(viewsProvider.notifier).fetchRecentlyAdded();
+            case DashboardSorting.filters:
+              await fetchDashboardFilters();
+          }
+        } catch (_) {}
+        if (!mounted || _refreshGeneration != generation) return;
+        state = state.copyWith(loadedSections: {...state.loadedSections, section});
       }
-      state = state.copyWith(loadedSections: {...state.loadedSections, section});
+    } finally {
+      if (mounted && _refreshGeneration == generation) {
+        state = state.copyWith(loading: false);
+      }
     }
 
-    state = state.copyWith(loading: false);
-
-    if (_refreshRequested) {
+    if (mounted && _refreshGeneration == generation && _refreshRequested) {
       _refreshRequested = false;
       await refreshDashboard();
     }
@@ -230,8 +241,11 @@ class DashboardNotifier extends StateNotifier<HomeModel> with DashboardFiltersMi
   }
 
   Future<void> _fetchLiveTV() async {
+    final revision = requests.start(DashboardSorting.liveTV);
     if (!_viewTypes.containsAny([CollectionType.livetv])) {
-      state = state.copyWith(activePrograms: []);
+      if (mounted && requests.isLatest(DashboardSorting.liveTV, revision)) {
+        state = state.copyWith(activePrograms: const []);
+      }
       return;
     }
 
@@ -241,6 +255,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> with DashboardFiltersMi
             ?.map((e) => ChannelModel.fromBaseDto(e, ref))
             .toList() ??
         [];
+    if (!mounted || !requests.isLatest(DashboardSorting.liveTV, revision)) return;
 
     channels = await Future.wait(
       channels.map(
@@ -252,6 +267,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> with DashboardFiltersMi
         },
       ),
     );
+    if (!mounted || !requests.isLatest(DashboardSorting.liveTV, revision)) return;
 
     state = state.copyWith(activePrograms: channels);
   }
@@ -275,9 +291,13 @@ class DashboardNotifier extends StateNotifier<HomeModel> with DashboardFiltersMi
     final (resumeVideo, resumeAudio, resumeBooks) = await (
       viewTypes.containsAny([CollectionType.movies, CollectionType.tvshows])
           ? _fetchResume(MediaType.video)
-          : Future.value(null),
-      viewTypes.contains(CollectionType.music) ? _fetchResume(MediaType.audio) : Future.value(null),
-      viewTypes.contains(CollectionType.books) ? _fetchResume(MediaType.book) : Future.value(null),
+          : Future<List<ItemBaseModel>?>.value(const <ItemBaseModel>[]),
+      viewTypes.contains(CollectionType.music)
+          ? _fetchResume(MediaType.audio)
+          : Future<List<ItemBaseModel>?>.value(const <ItemBaseModel>[]),
+      viewTypes.contains(CollectionType.books)
+          ? _fetchResume(MediaType.book)
+          : Future<List<ItemBaseModel>?>.value(const <ItemBaseModel>[]),
     ).wait;
 
     final nextResponse = await api.showsNextUpGet(
@@ -297,17 +317,19 @@ class DashboardNotifier extends StateNotifier<HomeModel> with DashboardFiltersMi
             .toList() ??
         [];
 
-    if (!requests.isLatest(DashboardSorting.nextUp, revision)) return;
+    if (!mounted || !requests.isLatest(DashboardSorting.nextUp, revision)) return;
 
     state = state.copyWith(
-      resumeVideo: resumeVideo,
-      resumeAudio: resumeAudio,
-      resumeBooks: resumeBooks,
+      resumeVideo: resumeVideo ?? const [],
+      resumeAudio: resumeAudio ?? const [],
+      resumeBooks: resumeBooks ?? const [],
       nextUp: next,
     );
   }
 
   void clear() {
+    _refreshGeneration++;
+    _refreshRequested = false;
     _userDataTimer?.cancel();
     requests.clear();
     state = HomeModel();

@@ -33,10 +33,6 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginPageState extends ConsumerState<LoginScreen> {
-  late final TextEditingController serverTextController = TextEditingController(text: '');
-  final usernameController = TextEditingController();
-  final passwordController = TextEditingController();
-  final FocusNode focusNode = FocusNode();
   bool editUsersMode = false;
   bool loggingIn = false;
 

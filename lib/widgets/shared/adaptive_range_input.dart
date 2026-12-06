@@ -69,17 +69,24 @@ class _AdaptiveRangeInputState extends State<AdaptiveRangeInput> {
     final useTextFields = inputDevice == InputDevice.dPad;
 
     if (!useTextFields) {
-      final sliderStart = (widget.start ?? widget.min).clamp(widget.min, widget.max);
-      final sliderEnd = (widget.end ?? widget.max).clamp(widget.min, widget.max);
+      final minVal = widget.min <= widget.max ? widget.min : widget.max;
+      final maxVal = widget.min <= widget.max ? widget.max : widget.min;
+      double sliderStart = (widget.start ?? minVal).clamp(minVal, maxVal).toDouble();
+      double sliderEnd = (widget.end ?? maxVal).clamp(minVal, maxVal).toDouble();
+      if (sliderStart > sliderEnd) {
+        final tmp = sliderStart;
+        sliderStart = sliderEnd;
+        sliderEnd = tmp;
+      }
 
       return RangeSlider(
         values: RangeValues(sliderStart, sliderEnd),
-        min: widget.min,
-        max: widget.max,
+        min: minVal,
+        max: maxVal,
         divisions: widget.divisions,
         labels: widget.labels,
         onChanged: (values) {
-          if (widget.end == null && widget.allowEmpty && values.end == widget.max) {
+          if (widget.end == null && widget.allowEmpty && values.end == maxVal) {
             widget.onChanged(values.start, null);
             return;
           }
@@ -129,8 +136,16 @@ class _AdaptiveRangeInputState extends State<AdaptiveRangeInput> {
       end = end?.roundToDouble();
     }
 
-    start = start?.clamp(widget.min, widget.max);
-    end = end?.clamp(widget.min, widget.max);
+    final minVal = widget.min <= widget.max ? widget.min : widget.max;
+    final maxVal = widget.min <= widget.max ? widget.max : widget.min;
+    start = start?.clamp(minVal, maxVal).toDouble();
+    end = end?.clamp(minVal, maxVal).toDouble();
+
+    if (start != null && end != null && start > end) {
+      final tmp = start;
+      start = end;
+      end = tmp;
+    }
 
     if (_formatValue(start) != _startController.text) {
       _startController.text = _formatValue(start);

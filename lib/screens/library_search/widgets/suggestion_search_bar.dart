@@ -37,6 +37,7 @@ class SuggestionSearchBar extends ConsumerStatefulWidget {
 
 class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
   late final Debouncer debouncer = Debouncer(widget.debounceDuration);
+  late final bool _ownsSuggestionsController = widget.suggestionsBoxController == null;
   late final SuggestionsController<ItemBaseModel> suggestionsBoxController =
       widget.suggestionsBoxController ?? SuggestionsController<ItemBaseModel>();
   final TextEditingController textEditingController = TextEditingController();
@@ -47,20 +48,42 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      textEditingController.text =
-          ref.read(librarySearchProvider(widget.key!).select((value) => value.filters.searchQuery));
+      if (!mounted) return;
+      final providerKey = widget.key;
+      if (providerKey == null) return;
+      final query = ref.read(librarySearchProvider(providerKey).select((value) => value.filters.searchQuery));
+      textEditingController.text = query;
+      if (isEmpty != query.isEmpty) {
+        setState(() {
+          isEmpty = query.isEmpty;
+        });
+      }
     });
   }
 
   @override
+  void dispose() {
+    textEditingController.dispose();
+    focusNode.dispose();
+    if (_ownsSuggestionsController) {
+      suggestionsBoxController.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    ref.listen(librarySearchProvider(widget.key!).select((value) => value.filters.searchQuery), (previous, next) {
-      if (textEditingController.text != next) {
-        setState(() {
-          textEditingController.text = next;
-        });
-      }
-    });
+    final providerKey = widget.key;
+    if (providerKey != null) {
+      ref.listen(librarySearchProvider(providerKey).select((value) => value.filters.searchQuery), (previous, next) {
+        if (textEditingController.text != next) {
+          setState(() {
+            textEditingController.text = next;
+            isEmpty = next.isEmpty;
+          });
+        }
+      });
+    }
     return Container(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerLow,
@@ -89,7 +112,7 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
           autoFocus: widget.autoFocus,
           controller: controller,
           onSubmitted: (value) {
-            widget.onSubmited!(value);
+            widget.onSubmited?.call(value);
             suggestionsBoxController.close();
           },
           onChanged: (value) {
@@ -99,9 +122,9 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
           },
           searchQuery: (query) async {
             if (query.isEmpty) return [];
-            if (widget.key != null) {
-              final items =
-                  await ref.read(librarySearchProvider(widget.key!).notifier).fetchSuggestions(query, limit: 5);
+            final key = widget.key;
+            if (key != null) {
+              final items = await ref.read(librarySearchProvider(key).notifier).fetchSuggestions(query, limit: 5);
               return items.map((e) => e.name).toList();
             }
             return [];
@@ -173,10 +196,10 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           )),
-                          if (suggestion.overview.yearAired.toString().isNotEmpty)
+                          if (suggestion.overview.yearAired != null)
                             Flexible(
                                 child: Opacity(
-                                    opacity: 0.45, child: Text(suggestion.overview.yearAired?.toString() ?? ""))),
+                                    opacity: 0.45, child: Text(suggestion.overview.yearAired.toString()))),
                         ],
                       ),
                     ),
@@ -188,8 +211,9 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
         },
         suggestionsCallback: (pattern) async {
           if (pattern.isEmpty) return [];
-          if (widget.key != null) {
-            return (await ref.read(librarySearchProvider(widget.key!).notifier).fetchSuggestions(pattern));
+          final key = widget.key;
+          if (key != null) {
+            return (await ref.read(librarySearchProvider(key).notifier).fetchSuggestions(pattern));
           }
           return [];
         },

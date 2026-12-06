@@ -46,14 +46,29 @@ class PhotoViewSettingsModel {
   }
 
   factory PhotoViewSettingsModel.fromMap(Map<String, dynamic> map) {
+    final timerMs = (map['timer'] as num?)?.toInt();
     return PhotoViewSettingsModel(
-      repeat: map['repeat'] ?? false,
-      mute: map['mute'] ?? false,
-      autoPlay: map['autoPlay'] ?? false,
-      theaterMode: map['theaterMode'] ?? false,
-      timer: map['timer'] != null ? Duration(milliseconds: map['timer'] as int) : const Duration(seconds: 15),
+      repeat: map['repeat'] as bool? ?? true,
+      mute: map['mute'] as bool? ?? false,
+      autoPlay: map['autoPlay'] as bool? ?? false,
+      theaterMode: map['theaterMode'] as bool? ?? false,
+      timer: timerMs != null && timerMs > 0 ? Duration(milliseconds: timerMs) : const Duration(seconds: 15),
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is PhotoViewSettingsModel &&
+        other.repeat == repeat &&
+        other.mute == mute &&
+        other.autoPlay == autoPlay &&
+        other.theaterMode == theaterMode &&
+        other.timer == timer;
+  }
+
+  @override
+  int get hashCode => Object.hash(repeat, mute, autoPlay, theaterMode, timer);
 
   String toJson() => json.encode(toMap());
 

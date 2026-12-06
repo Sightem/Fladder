@@ -43,31 +43,33 @@ class PosterListItem extends ConsumerWidget {
     this.onUserDataChanged,
   });
 
-  void pressedWidget(BuildContext context) {
+  void pressedWidget(BuildContext context, Object heroTag) {
     if (onPressed != null) {
       onPressed?.call(() {
-        poster.navigateTo(context);
+        poster.navigateTo(context, tag: heroTag);
       }, poster);
     } else {
-      poster.navigateTo(context);
+      poster.navigateTo(context, tag: heroTag);
     }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final posterSize = ref.watch(clientSettingsProvider.select((value) => value.posterSize));
+    final heroTag = UniqueKey();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Card(
         color: Theme.of(context).colorScheme.surface,
         child: SizedBox(
-          height: 75 * ref.read(clientSettingsProvider.select((value) => value.posterSize)),
+          height: 75 * posterSize,
           child: Container(
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.primary.withValues(alpha: selected == true ? 0.25 : 0),
               borderRadius: BorderRadius.circular(6),
             ),
             child: FocusButton(
-              onTap: () => pressedWidget(context),
+              onTap: () => pressedWidget(context, heroTag),
               autoFocus:
                   FocusProvider.autoFocusOf(context) && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
               onFocusChanged: (focus) {
@@ -129,7 +131,7 @@ class PosterListItem extends ConsumerWidget {
                           child: AspectRatio(
                             aspectRatio: 1.0,
                             child: Hero(
-                              tag: poster.id,
+                              tag: heroTag,
                               child: Card(
                                 margin: EdgeInsets.zero,
                                 child: FladderImage(
@@ -152,19 +154,20 @@ class PosterListItem extends ConsumerWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                             Row(
+                              spacing: 8,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                if (subTitle != null) ...[
-                                  subTitle!,
-                                  const Spacer(),
-                                ],
+                                if (subTitle != null) Flexible(child: subTitle!),
                                 if (poster.subText != null && poster.subText != poster.name)
-                                  ClickableText(
-                                    opacity: 0.45,
-                                    text: poster.subText!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style:
-                                        Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                                  Flexible(
+                                    child: ClickableText(
+                                      opacity: 0.45,
+                                      text: poster.subText!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style:
+                                          Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                                    ),
                                   ),
                               ],
                             ),

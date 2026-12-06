@@ -1,10 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:fladder/models/items/chapters_model.dart';
@@ -54,17 +52,13 @@ class AppDatabase extends _$AppDatabase {
   int get schemaVersion => 1;
 
   Future<void> clearDatabase() async {
-    final dbPath = await getApplicationSupportDirectory();
-    final dbFile = File(p.join(dbPath.path, '$_databseName.sqlite'));
-
-    if (await dbFile.exists()) {
-      await dbFile.delete(recursive: true);
-    }
+    await delete(databaseItems).go();
   }
 
   Future<List<SyncedItem>> getNestedChildrenRecursive(String rootId) async {
     final currentUserId = userId;
     final allChildren = <SyncedItem>[];
+    final visited = <String>{rootId};
     var currentLevelIds = {rootId};
 
     while (currentLevelIds.isNotEmpty) {
@@ -74,7 +68,11 @@ class AppDatabase extends _$AppDatabase {
 
       if (nextLevel.isEmpty) break;
 
-      final syncedItems = nextLevel.map(databaseConverter).toList();
+      final syncedItems = nextLevel
+          .where((item) => visited.add(item.id))
+          .map(databaseConverter)
+          .toList();
+      if (syncedItems.isEmpty) break;
       allChildren.addAll(syncedItems);
       currentLevelIds = syncedItems.map((e) => e.id).toSet();
     }

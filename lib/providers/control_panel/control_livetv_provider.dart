@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -5,6 +6,7 @@ import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:fladder/models/api_result.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/service_provider.dart';
+import 'package:fladder/providers/user_provider.dart';
 
 part 'control_livetv_provider.freezed.dart';
 part 'control_livetv_provider.g.dart';
@@ -15,6 +17,7 @@ class ControlLiveTv extends _$ControlLiveTv {
 
   @override
   ControlLiveTvModel build() {
+    ref.watch(userProvider.select((u) => (u?.id, u?.credentials.url)));
     return ControlLiveTvModel();
   }
 
@@ -22,9 +25,11 @@ class ControlLiveTv extends _$ControlLiveTv {
     try {
       final response = await api.getLiveTvConfiguration();
       if (!ref.mounted) return;
-      state = state.copyWith(
-        liveTvOptions: response.body,
-      );
+      if (response.isSuccessful && response.body != null) {
+        state = state.copyWith(
+          liveTvOptions: response.body,
+        );
+      }
     } catch (e) {
       rethrow;
     }

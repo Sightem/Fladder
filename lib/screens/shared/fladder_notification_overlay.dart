@@ -19,8 +19,13 @@ class FladderSnack {
 
   static void setContext(BuildContext context) {
     _storedContext = context;
-    while (_pendingNotifications.isNotEmpty) {
-      _pendingNotifications.removeFirst()();
+    if (!context.mounted || Overlay.maybeOf(context) == null) {
+      return;
+    }
+    final pending = List<void Function()>.from(_pendingNotifications);
+    _pendingNotifications.clear();
+    for (final callback in pending) {
+      callback();
     }
   }
 
@@ -74,20 +79,34 @@ class FladderSnack {
 
     late OverlayEntry overlayEntry;
     Timer? timer;
+    bool removed = false;
     final widgetKey = GlobalKey<_NotificationOverlayWidgetState>();
 
-    void removeNotification() async {
+    void finalizeRemoval() {
+      timer?.cancel();
+      if (overlayEntry.mounted) {
+        overlayEntry.remove();
+      }
+      overlayEntry.dispose();
+      instance._notifications.removeWhere((entry) => entry.id == id);
+      instance._updatePositions();
+    }
+
+    void removeImmediately() {
+      if (removed) return;
+      removed = true;
+      finalizeRemoval();
+    }
+
+    Future<void> removeNotification() async {
+      if (removed) return;
+      removed = true;
+      timer?.cancel();
       final state = widgetKey.currentState;
       if (state != null && state.mounted) {
         await state.dismiss();
       }
-
-      if (overlayEntry.mounted) {
-        overlayEntry.remove();
-      }
-      timer?.cancel();
-      instance._notifications.removeWhere((entry) => entry.id == id);
-      instance._updatePositions();
+      finalizeRemoval();
     }
 
     overlayEntry = OverlayEntry(
@@ -96,6 +115,7 @@ class FladderSnack {
         id: id,
         message: message,
         onDismiss: removeNotification,
+        onSwipedDismiss: removeImmediately,
         actionLabel: actionLabel,
         onActionPressed: onActionPressed,
         showCloseButton: showCloseButton,
@@ -105,6 +125,15 @@ class FladderSnack {
     final entry = _NotificationEntry(
       id: id,
       overlayEntry: overlayEntry,
+      onClear: () {
+        if (removed) return;
+        removed = true;
+        timer?.cancel();
+        if (overlayEntry.mounted) {
+          overlayEntry.remove();
+        }
+        overlayEntry.dispose();
+      },
       timer: timer,
     );
 
@@ -169,10 +198,7 @@ class FladderSnack {
 
   void clearAll() {
     for (final entry in _notifications) {
-      entry.timer?.cancel();
-      if (entry.overlayEntry.mounted) {
-        entry.overlayEntry.remove();
-      }
+      entry.onClear();
     }
     _notifications.clear();
   }
@@ -190,11 +216,13 @@ class FladderSnack {
 class _NotificationEntry {
   final int id;
   final OverlayEntry overlayEntry;
+  final VoidCallback onClear;
   Timer? timer;
 
   _NotificationEntry({
     required this.id,
     required this.overlayEntry,
+    required this.onClear,
     this.timer,
   });
 }
@@ -203,6 +231,7 @@ class _NotificationOverlayWidget extends StatefulWidget {
   final int id;
   final String message;
   final VoidCallback onDismiss;
+  final VoidCallback onSwipedDismiss;
   final String? actionLabel;
   final VoidCallback? onActionPressed;
   final bool showCloseButton;
@@ -212,6 +241,7 @@ class _NotificationOverlayWidget extends StatefulWidget {
     required this.id,
     required this.message,
     required this.onDismiss,
+    required this.onSwipedDismiss,
     this.actionLabel,
     this.onActionPressed,
     this.showCloseButton = false,
@@ -297,14 +327,17 @@ class _NotificationOverlayWidgetState extends State<_NotificationOverlayWidget> 
                   notificationId: widget.id,
                   message: widget.message,
                   onDismiss: widget.onDismiss,
+                  onSwipedDismiss: widget.onSwipedDismiss,
                   actionLabel: widget.actionLabel,
-                  onActionPressed: () {
-                    if (inputDevice == InputDevice.dPad && widget.onActionPressed != null) {
-                      _showActionDialog(context);
-                    } else {
-                      widget.onActionPressed?.call();
-                    }
-                  },
+                  onActionPressed: widget.onActionPressed != null
+                      ? () {
+                          if (inputDevice == InputDevice.dPad) {
+                            _showActionDialog(context);
+                          } else {
+                            widget.onActionPressed?.call();
+                          }
+                        }
+                      : null,
                   showCloseButton: widget.showCloseButton,
                   showActionInline: inputDevice != InputDevice.dPad,
                 ),
@@ -322,6 +355,10 @@ class _NotificationOverlayWidgetState extends State<_NotificationOverlayWidget> 
       builder: (dialogContext) => AlertDialog(
         title: Text(widget.message),
         actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(context.localized.cancel),
+          ),
           FilledButton(
             autofocus: true,
             onPressed: () {
@@ -398,6 +435,7 @@ class _NotificationCard extends StatelessWidget {
   final int notificationId;
   final String message;
   final VoidCallback onDismiss;
+  final VoidCallback onSwipedDismiss;
   final String? actionLabel;
   final VoidCallback? onActionPressed;
   final bool showCloseButton;
@@ -407,6 +445,7 @@ class _NotificationCard extends StatelessWidget {
     required this.notificationId,
     required this.message,
     required this.onDismiss,
+    required this.onSwipedDismiss,
     this.actionLabel,
     this.onActionPressed,
     this.showCloseButton = false,
@@ -416,7 +455,6 @@ class _NotificationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasAction = actionLabel != null && onActionPressed != null;
-    final showAction = hasAction && showActionInline;
     final isPhone = AppleHig.isPhoneLayout(context);
 
     final dismissDirection = isPhone ? DismissDirection.vertical : DismissDirection.horizontal;
@@ -430,7 +468,7 @@ class _NotificationCard extends StatelessWidget {
     return Dismissible(
       key: ValueKey(notificationId),
       direction: dismissDirection,
-      onDismissed: (_) => onDismiss(),
+      onDismissed: (_) => onSwipedDismiss(),
       child: Container(
         decoration: BoxDecoration(
           color: backgroundColor,
@@ -470,7 +508,7 @@ class _NotificationCard extends StatelessWidget {
                         ),
                   ),
                 ),
-              if (showAction)
+              if (hasAction)
                 FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: colorScheme.primary,
@@ -478,11 +516,13 @@ class _NotificationCard extends StatelessWidget {
                   ),
                   onPressed: () {
                     onActionPressed!();
-                    onDismiss();
+                    if (showActionInline) {
+                      onDismiss();
+                    }
                   },
                   child: Text(actionLabel!),
                 ),
-              if (showCloseButton && !showAction)
+              if (showCloseButton && !hasAction)
                 IconButton(
                   icon: const Icon(Icons.close),
                   onPressed: onDismiss,

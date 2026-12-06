@@ -107,10 +107,14 @@ class LibraryOrderEditor extends ConsumerWidget {
                     FilledButtonAwait(
                       onPressed: hasChanges
                           ? () async {
-                              await FladderSnack.showResponse(
-                                ref.read(homePreferencesProvider.notifier).save(),
-                                successTitle: context.localized.saved,
-                              );
+                              try {
+                                await FladderSnack.showResponse(
+                                  ref.read(homePreferencesProvider.notifier).save(),
+                                  successTitle: context.localized.saved,
+                                );
+                              } catch (_) {
+                                // FladderSnack.showResponse already notified the user.
+                              }
                             }
                           : null,
                       child: Text(context.localized.save),

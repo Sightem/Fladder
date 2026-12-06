@@ -119,10 +119,6 @@ class RequestConfigurationSection extends ConsumerWidget {
             current: requestState.selectedUser?.label ?? requestState.currentUser?.label ?? context.localized.unknown,
             currentWidget: SeerrUserLabel(user: requestState.selectedUser ?? requestState.currentUser),
             itemBuilder: (context) {
-              if (requestState.availableUsers.isEmpty) {
-                Future.microtask(() => notifier.loadUsers());
-              }
-
               final baseUser = requestState.currentUser!;
               final others = requestState.availableUsers.where((u) => u.id != baseUser.id).toList();
 

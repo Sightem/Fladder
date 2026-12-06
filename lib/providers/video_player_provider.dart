@@ -12,6 +12,7 @@ import 'package:fladder/models/media_playback_model.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/playback/playback_queue_state.dart';
 import 'package:fladder/models/playback/transcode_playback_model.dart';
+import 'package:fladder/models/playback/tv_playback_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/low_resource_provider.dart';
 import 'package:fladder/providers/series_track_memory_provider.dart';
@@ -36,6 +37,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   final Ref ref;
 
   List<StreamSubscription> subscriptions = [];
+  Future<void>? _pendingInit;
 
   Duration? _pendingStartPosition;
   DateTime? _pendingStartDeadline;
@@ -55,7 +57,25 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     }
   }
 
-  Future<void> init() async {
+  Future<void> ensureInitialized() async {
+    if (state.hasPlayer && subscriptions.isNotEmpty) return;
+    await init();
+  }
+
+  Future<void> init() {
+    final inFlight = _pendingInit;
+    if (inFlight != null) return inFlight;
+    final future = _initInternal();
+    _pendingInit = future;
+    future.whenComplete(() {
+      if (identical(_pendingInit, future)) {
+        _pendingInit = null;
+      }
+    });
+    return future;
+  }
+
+  Future<void> _initInternal() async {
     await state.stop();
     await state.dispose();
     await state.init();
@@ -74,6 +94,16 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     });
 
     subscriptions.add(subscription);
+  }
+
+  @override
+  void dispose() {
+    for (final s in subscriptions) {
+      s.cancel();
+    }
+    subscriptions.clear();
+    unawaited(state.dispose());
+    super.dispose();
   }
 
   Future<void> updateBuffering(bool event) async =>
@@ -106,7 +136,11 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     mediaState.update(
       (state) => state.copyWith(playing: event),
     );
-    ref.read(playBackModel)?.updatePlaybackPosition(currentState.position, event, ref);
+    try {
+      await ref.read(playBackModel)?.updatePlaybackPosition(currentState.position, event, ref);
+    } catch (_) {
+      // Ignore transient network errors when reporting play/pause state.
+    }
   }
 
   Future<void> updatePosition(Duration event) async {
@@ -159,6 +193,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
 
   Future<bool> loadPlaybackItem(PlaybackModel model, Duration startPosition) async {
     await state.waitForPendingStop();
+    ref.read(tvSessionControllerProvider).stopTracking();
     ref.read(playBackModel)?.dispose();
     await state.stop(keepMediaSession: true);
     ref.read(playbackRateProvider.notifier).state = 1.0;
@@ -243,6 +278,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       }
     }
 
+    await state.stop(keepMediaSession: false);
     mediaState.update((state) => state.copyWith(
           state: VideoPlayerState.disposed,
           buffering: false,
@@ -257,9 +293,22 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     int currentIndex,
     Duration startPosition,
   ) async {
+    await state.waitForPendingStop();
     final currentPlayerState = ref.read(mediaPlaybackProvider).state;
     final keepFullScreenLayout = currentPlayerState == VideoPlayerState.fullScreen;
     final playbackSettings = ref.read(mediaPlaybackProvider);
+
+    ref.read(tvSessionControllerProvider).stopTracking();
+    ref.read(playBackModel)?.dispose();
+    if (ref.read(playBackModel) != null) {
+      await state.stop(keepMediaSession: true);
+    }
+
+    ref.read(subtitleTimingOffsetProvider.notifier).state = Duration.zero;
+    ref.read(audioDelayOffsetProvider.notifier).state = Duration.zero;
+    ref.read(secondarySubtitleProvider.notifier).state = null;
+    ref.read(audioOnlyModeProvider.notifier).state = false;
+    ref.read(abLoopProvider.notifier).clear();
 
     final initializedQueueState = PlaybackQueueState.fromQueue(
       queue,
@@ -285,9 +334,10 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     await state.loadAudioQueue(queue, currentIndex, effectiveStartPosition, true);
     await state.setVolume(ref.read(videoPlayerSettingsProvider).volume);
 
-    mediaState.update((state) => state.copyWith(
-          buffering: false,
-          playing: true,
+    final loadedState = state.lastState;
+    mediaState.update((s) => s.copyWith(
+          buffering: loadedState?.buffering ?? false,
+          playing: loadedState?.playing ?? true,
           position: effectiveStartPosition,
           duration: queuedModel.item.overview.runTime ?? Duration.zero,
         ));

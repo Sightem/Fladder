@@ -274,16 +274,17 @@ class LibraryRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isAdmin = ref.watch(userProvider.select((value) => value?.policy?.isAdministrator ?? false));
+    final selectedIndex = selectedView != null ? views.indexWhere((v) => v.id == selectedView!.id) : -1;
     return HorizontalList(
       label: context.localized.library(views.length),
       items: views,
       height: 155,
       autoFocus: true,
-      startIndex: selectedView != null ? views.indexOf(selectedView!) : null,
+      startIndex: selectedIndex >= 0 ? selectedIndex : null,
       contentPadding: padding,
       itemBuilder: (context, index) {
         final view = views[index];
-        final isSelected = selectedView == view;
+        final isSelected = selectedView?.id == view.id;
         final List<ItemActionButton> combinedViewActions = [
           ItemActionButton(
             label: Text(context.localized.search),

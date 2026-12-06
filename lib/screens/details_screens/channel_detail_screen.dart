@@ -98,11 +98,24 @@ class _ChannelDetailScreenState extends ConsumerState<ChannelDetailScreen> {
                               onPressed: () async {
                                 await showBottomSheetPill(
                                   context: context,
-                                  content: (context, scrollController) => ListView(
+                                  content: (sheetContext, scrollController) => ListView(
                                     controller: scrollController,
                                     shrinkWrap: true,
-                                    children:
-                                        channel.generateActions(context, ref).listTileItems(context, useIcons: true),
+                                    children: channel
+                                        .generateActions(
+                                          context,
+                                          ref,
+                                          exclude: {
+                                            ItemActions.openShow,
+                                            ItemActions.details,
+                                          },
+                                          onDeleteSuccesFully: (item) {
+                                            if (context.mounted) {
+                                              context.router.popBack();
+                                            }
+                                          },
+                                        )
+                                        .listTileItems(sheetContext, useIcons: true),
                                   ),
                                 );
                               },

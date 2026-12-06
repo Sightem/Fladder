@@ -68,6 +68,7 @@ class _SeasonsSeerrSheetContent extends ConsumerStatefulWidget {
 class _SeasonsSeerrSheetContentState extends ConsumerState<_SeasonsSeerrSheetContent> {
   bool _initializing = false;
   bool _submitting = false;
+  String? _initError;
 
   @override
   void initState() {
@@ -81,13 +82,16 @@ class _SeasonsSeerrSheetContentState extends ConsumerState<_SeasonsSeerrSheetCon
   Future<void> _initializeSeerr() async {
     final poster = widget.seerrPoster;
     if (!mounted || poster == null) return;
-    if (!_initializing) {
-      setState(() => _initializing = true);
-    }
+    setState(() {
+      _initializing = true;
+      _initError = null;
+    });
     try {
       await ref.read(seerrRequestProvider.notifier).initialize(poster);
-    } catch (_) {
-      // Allow browsing library seasons even if Seerr request initialization fails.
+    } catch (e) {
+      if (mounted) {
+        _initError = 'Could not load Seerr request options.';
+      }
     } finally {
       if (mounted) {
         setState(() => _initializing = false);
@@ -202,6 +206,16 @@ class _SeasonsSeerrSheetContentState extends ConsumerState<_SeasonsSeerrSheetCon
 
   Future<void> _submit(BuildContext context, List<int> selectedToRequest) async {
     if (_submitting || _initializing || selectedToRequest.isEmpty) return;
+    final expectedPoster = widget.seerrPoster;
+    final activePoster = ref.read(seerrRequestProvider).poster;
+    if (expectedPoster == null ||
+        activePoster?.tmdbId != expectedPoster.tmdbId ||
+        activePoster?.type != SeerrMediaType.tvshow) {
+      if (context.mounted) {
+        FladderSnack.show('Seerr request context changed. Please retry.', context: context);
+      }
+      return;
+    }
     setState(() => _submitting = true);
     AppleHig.mediumHaptic();
     try {
@@ -236,7 +250,9 @@ class _SeasonsSeerrSheetContentState extends ConsumerState<_SeasonsSeerrSheetCon
     final seerrAvailable = widget.seerrPoster != null && SeerrHelpers.isConfigured(seerrCreds) && !isOffline;
 
     final rawReqState = seerrAvailable ? ref.watch(seerrRequestProvider) : null;
-    final reqState = (rawReqState != null && rawReqState.poster?.tmdbId == widget.seerrPoster?.tmdbId)
+    final reqState = (rawReqState != null &&
+            rawReqState.poster?.tmdbId == widget.seerrPoster?.tmdbId &&
+            rawReqState.poster?.type == SeerrMediaType.tvshow)
         ? rawReqState
         : SeerrRequestModel(poster: widget.seerrPoster);
     final seerrUser = seerrAvailable ? (reqState.currentUser ?? ref.watch(seerrUserProvider)) : null;
@@ -272,7 +288,8 @@ class _SeasonsSeerrSheetContentState extends ConsumerState<_SeasonsSeerrSheetCon
 
     final canRequest = seerrAvailable &&
         !_initializing &&
-        reqState.hasRequestPermission != false &&
+        _initError == null &&
+        reqState.hasRequestPermission == true &&
         !reqState.isQuotaRestricted;
 
     final selectedToRequest = canRequest
@@ -378,6 +395,24 @@ class _SeasonsSeerrSheetContentState extends ConsumerState<_SeasonsSeerrSheetCon
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: FladderAdaptiveSpinner(radius: 12),
+              )
+            else if (_initError != null && seerrAvailable)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _initError!,
+                        style: AppleHig.metaStyle(color: FladderPalette.textSecondary, size: 12.5),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _initializeSeerr,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
               ),
             if (allNumbers.isEmpty)
               Padding(

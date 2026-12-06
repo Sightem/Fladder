@@ -37,17 +37,20 @@ class BookViewerReader extends ConsumerWidget {
       required Size size,
       double? initialScale,
     }) {
+      if (imageSize.width <= 0 || imageSize.height <= 0 || size.width <= 0 || size.height <= 0) {
+        return initialScale;
+      }
       final double n1 = imageSize.height / imageSize.width;
       final double n2 = size.height / size.width;
       if (n1 > n2) {
         final FittedSizes fittedSizes = applyBoxFit(BoxFit.cover, imageSize, size);
-        //final Size sourceSize = fittedSizes.source;
         final Size destinationSize = fittedSizes.destination;
+        if (destinationSize.width <= 0) return initialScale;
         return size.width / destinationSize.width;
       } else if (n1 / n2 < 1 / 4) {
         final FittedSizes fittedSizes = applyBoxFit(BoxFit.cover, imageSize, size);
-        //final Size sourceSize = fittedSizes.source;
         final Size destinationSize = fittedSizes.destination;
+        if (destinationSize.height <= 0) return initialScale;
         return size.height / destinationSize.height;
       }
 
@@ -58,11 +61,12 @@ class BookViewerReader extends ConsumerWidget {
       behavior: HitTestBehavior.translucent,
       onTapUp: (tapDetails) {
         double screenWidth = MediaQuery.of(context).size.width;
+        if (screenWidth <= 0) return;
         double tapPosition = tapDetails.globalPosition.dx;
         double tapPercentage = tapPosition / screenWidth;
         if (tapPercentage < 0.22) {
           bookViewSettings.readDirection == ReadDirection.leftToRight ? previousPage() : nextPage();
-        } else if (tapPercentage < 0.88) {
+        } else if (tapPercentage < 0.78) {
           viewController.toggleControls();
         } else {
           bookViewSettings.readDirection == ReadDirection.leftToRight ? nextPage() : previousPage();
@@ -88,23 +92,27 @@ class BookViewerReader extends ConsumerWidget {
                     state.extendedImageInfo!.image.width.toDouble(), state.extendedImageInfo!.image.height.toDouble()));
           }
 
+          final double resolvedScale = (initialScale != null && initialScale.isFinite && initialScale > 0)
+              ? initialScale
+              : 1.0;
+
           return GestureConfig(
             inertialSpeed: 300,
             inPageView: true,
-            initialScale: initialScale!,
-            initialAlignment: bookViewSettings.initZoomState == InitZoomState.contained && initialScale == 1.0
+            initialScale: resolvedScale,
+            initialAlignment: bookViewSettings.initZoomState == InitZoomState.contained && resolvedScale == 1.0
                 ? InitialAlignment.center
                 : switch (bookViewSettings.readDirection) {
                     ReadDirection.rightToLeft => InitialAlignment.topRight,
                     ReadDirection.leftToRight => InitialAlignment.topLeft,
                   },
             reverseMousePointerScrollDirection: true,
-            maxScale: math.max(initialScale, 5.0),
-            minScale: math.min(initialScale, 1),
-            animationMaxScale: math.max(initialScale, 5.0),
+            maxScale: math.max(resolvedScale, 5.0),
+            minScale: math.min(resolvedScale, 1),
+            animationMaxScale: math.max(resolvedScale, 5.0),
             gestureDetailsIsChanged: (details) {
               if (bookViewSettings.keepPageZoom) {
-                if (lastScale != (details?.totalScale ?? initialScale)) {
+                if (lastScale != (details?.totalScale ?? resolvedScale)) {
                   newScale(details?.totalScale ?? 1.0);
                 }
               }

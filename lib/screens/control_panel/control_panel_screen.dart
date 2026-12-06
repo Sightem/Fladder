@@ -25,6 +25,13 @@ class _ControlPanelScreenState extends ConsumerState<ControlPanelScreen> {
   final scrollController = ScrollController();
   final minVerticalPadding = 20.0;
   late LayoutMode lastAdaptiveLayout = AdaptiveLayout.layoutModeOf(context);
+  bool _nullIndexCheckScheduled = false;
+
+  @override
+  void dispose() {
+    scrollController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -70,10 +77,20 @@ class _ControlPanelScreenState extends ConsumerState<ControlPanelScreen> {
 
   //We have to navigate to the first screen after switching layouts && index == 0 otherwise the dual-layout is empty
   void checkForNullIndex(BuildContext context) {
+    if (_nullIndexCheckScheduled) return;
+    if (AdaptiveLayout.layoutModeOf(context) != LayoutMode.dual || context.tabsRouter.activeIndex != 0) {
+      return;
+    }
+    _nullIndexCheckScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await Future.delayed(const Duration(milliseconds: 125));
-      if (AdaptiveLayout.layoutModeOf(context) == LayoutMode.dual && context.tabsRouter.activeIndex == 0) {
-        const ControlDashboardRoute().navigate(context);
+      try {
+        await Future.delayed(const Duration(milliseconds: 125));
+        if (!mounted || !context.mounted) return;
+        if (AdaptiveLayout.layoutModeOf(context) == LayoutMode.dual && context.tabsRouter.activeIndex == 0) {
+          const ControlDashboardRoute().navigate(context);
+        }
+      } finally {
+        _nullIndexCheckScheduled = false;
       }
     });
   }

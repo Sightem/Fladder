@@ -88,7 +88,9 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
   void didUpdateWidget(covariant HorizontalList oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.height != widget.height) {
+      _firstItemWidth = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         _measureFirstItem();
       });
     }
@@ -105,11 +107,14 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
   void _measureFirstItem() {
     if (_firstItemWidth != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final itemContext = _firstItemKey.currentContext;
       if (itemContext != null) {
-        final box = itemContext.findRenderObject() as RenderBox;
-        _firstItemWidth = box.size.width;
-        _scrollToPosition(widget.startIndex ?? 0);
+        final box = itemContext.findRenderObject();
+        if (box is RenderBox && box.hasSize) {
+          _firstItemWidth = box.size.width;
+          _scrollToPosition(widget.startIndex ?? 0);
+        }
       }
 
       if ((FocusProvider.autoFocusOf(context) || widget.autoFocus) &&
@@ -152,6 +157,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
   }
 
   double? _liveOffsetFor(FocusNode node) {
+    if (!_scrollController.hasClients) return null;
     final listBox = _listViewKey.currentContext?.findRenderObject() as RenderBox?;
     final itemBox = node.context?.findRenderObject() as RenderBox?;
     if (listBox == null || itemBox == null || !listBox.attached || !itemBox.attached) return null;
@@ -177,6 +183,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
   }
 
   bool _focusPreviousOffscreen(FocusNode node) {
+    if (!_scrollController.hasClients) return false;
     final index = _getCorrectIndexForNode(node);
     if (index <= 0) return false;
     final targetIndex = index - 1;
@@ -193,6 +200,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
   }
 
   void _scrollToStart() {
+    if (!_scrollController.hasClients) return;
     _scrollController.animateTo(
       0,
       duration: const Duration(milliseconds: 250),
@@ -201,6 +209,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
   }
 
   Future<void> _scrollToEnd() async {
+    if (!_scrollController.hasClients) return;
     final offset = (_firstItemWidth ?? 200) * widget.items.length + 200;
     _scrollController.animateTo(
       math.min(offset, _scrollController.position.maxScrollExtent),
@@ -249,6 +258,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !hasFocus) return;
       final revealContext = widget.revealContext ?? context;
+      if (!revealContext.mounted) return;
       final box = revealContext.findRenderObject();
       if (box is! RenderBox || !box.attached) return;
       final scrollable = Scrollable.maybeOf(revealContext, axis: Axis.vertical);
@@ -266,7 +276,9 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
   }
 
   double _pendingCollapse(RenderBox below) {
-    final revealBox = widget.revealContext?.findRenderObject();
+    final revealCtx = widget.revealContext;
+    if (revealCtx == null || !revealCtx.mounted) return 0;
+    final revealBox = revealCtx.findRenderObject();
     final railBox = context.findRenderObject();
     if (revealBox is! RenderBox || railBox is! RenderBox || !revealBox.attached || !railBox.attached) return 0;
     if (revealBox.localToGlobal(Offset.zero).dy >= below.localToGlobal(Offset.zero).dy) return 0;
@@ -323,6 +335,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
                         onLongPress: () => _scrollToStart(),
                         child: IconButton(
                             onPressed: () {
+                              if (!_scrollController.hasClients) return;
                               _scrollController.animateTo(
                                   _scrollController.offset + -(MediaQuery.of(context).size.width / 1.75),
                                   duration: const Duration(milliseconds: 250),
@@ -346,6 +359,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
                         onLongPress: () => _scrollToEnd(),
                         child: IconButton(
                             onPressed: () {
+                              if (!_scrollController.hasClients) return;
                               _scrollController.animateTo(
                                   _scrollController.offset + (MediaQuery.of(context).size.width / 1.75),
                                   duration: const Duration(milliseconds: 250),
@@ -394,7 +408,14 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
                 height: widget.height ??
                     ((AdaptiveLayout.poster(context).size *
                                 ref.watch(clientSettingsProvider.select((value) => value.posterSize))) /
-                            math.pow((widget.dominantRatio ?? 1.0), 0.55)) *
+                            math.pow(
+                              (widget.dominantRatio != null &&
+                                      widget.dominantRatio!.isFinite &&
+                                      widget.dominantRatio! > 0)
+                                  ? widget.dominantRatio!
+                                  : 1.0,
+                              0.55,
+                            )) *
                         0.72,
                 child: ListView.separated(
                   key: _listViewKey,
@@ -409,7 +430,11 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
                     child: index == widget.items.length
                         ? PosterPlaceHolder(
                             onTap: widget.onLabelClick ?? () {},
-                            aspectRatio: widget.dominantRatio ?? AdaptiveLayout.poster(context).ratio,
+                            aspectRatio: (widget.dominantRatio != null &&
+                                    widget.dominantRatio!.isFinite &&
+                                    widget.dominantRatio! > 0)
+                                ? widget.dominantRatio!
+                                : AdaptiveLayout.poster(context).ratio,
                           )
                         : widget.itemBuilder(context, index),
                   ),
@@ -522,7 +547,9 @@ class HorizontalRailFocus extends WidgetOrderTraversalPolicy {
 
   @override
   bool inDirection(FocusNode currentNode, TraversalDirection direction) {
-    final isRtl = Directionality.of(currentNode.context!) == TextDirection.rtl;
+    final nodeContext = currentNode.context;
+    if (nodeContext == null) return super.inDirection(currentNode, direction);
+    final isRtl = Directionality.of(nodeContext) == TextDirection.rtl;
     final towardsSidebar = isRtl ? TraversalDirection.right : TraversalDirection.left;
     final rowNodes = _nodesInRow(parentNode);
     final index = rowNodes.indexOf(currentNode);

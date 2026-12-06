@@ -24,6 +24,7 @@ class LibMDK extends BasePlayer {
 
   bool externalSubEnabled = false;
   bool _lowResourceMode = false;
+  int _loadGeneration = 0;
   AudioSession? _audioSession;
 
   final StreamController<PlayerState> _stateController = StreamController.broadcast();
@@ -42,7 +43,7 @@ class LibMDK extends BasePlayer {
 
   @override
   Future<void> init(VideoPlayerSettingsModel settings, {bool lowResourceMode = false}) async {
-    dispose();
+    await dispose();
     _lowResourceMode = lowResourceMode;
     await _setupAudioSession();
 
@@ -102,6 +103,7 @@ class LibMDK extends BasePlayer {
 
   @override
   Future<void> dispose() async {
+    _loadGeneration++;
     unawaited(_audioSession?.setActive(false));
     final oldController = _controller;
     _controller = null;
@@ -110,30 +112,37 @@ class LibMDK extends BasePlayer {
 
   @override
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
+    final generation = ++_loadGeneration;
     final oldController = _controller;
     _controller = null;
     _disposeControllerSafely(oldController);
 
     final validUrl = isValidUrl(url);
-    if (validUrl != null) {
-      _controller = VideoPlayerController.networkUrl(validUrl);
-    } else {
-      _controller = VideoPlayerController.file(File(url));
+    final controller = validUrl != null
+        ? VideoPlayerController.networkUrl(validUrl)
+        : VideoPlayerController.file(File(url));
+
+    await controller.initialize();
+    if (generation != _loadGeneration) {
+      _disposeControllerSafely(controller);
+      return;
     }
 
-    await _controller?.initialize();
+    _controller = controller;
     _controllerListener = () => updateState();
-    _controller?.addListener(_controllerListener!);
+    controller.addListener(_controllerListener!);
 
     if (startPosition != Duration.zero) {
-      await _controller?.seekTo(startPosition);
+      await controller.seekTo(startPosition);
+      if (generation != _loadGeneration) return;
     }
 
     if (play) {
       unawaited(_audioSession?.setActive(true));
-      await _controller?.play();
+      await controller.play();
+      if (generation != _loadGeneration) return;
     }
-    _controller?.setBufferRange(
+    controller.setBufferRange(
       min: Duration(seconds: _lowResourceMode ? 5 : 15).inMilliseconds,
       max: Duration(seconds: _lowResourceMode ? 15 : 30).inMilliseconds,
     );
@@ -212,7 +221,7 @@ class LibMDK extends BasePlayer {
       return -1;
     } else {
       final indexOf = playbackModel.audioStreams?.indexOf(wantedAudioStream);
-      if (indexOf != null) {
+      if (indexOf != null && indexOf >= 1) {
         _controller?.setAudioTracks([indexOf - 1]);
       }
       return wantedAudioStream.index;
@@ -240,7 +249,7 @@ class LibMDK extends BasePlayer {
         _controller?.setExternalSubtitle("");
       }
       final indexOf = playbackModel.subStreams?.indexOf(wantedSubtitle);
-      if (indexOf != null) {
+      if (indexOf != null && indexOf >= 1) {
         _controller?.setSubtitleTracks([indexOf - 1]);
       }
       return wantedSubtitle.index;
@@ -250,7 +259,8 @@ class LibMDK extends BasePlayer {
   @override
   Future<Uint8List?> takeScreenshot() async {
     final snapshotData = await _controller?.snapshot();
-    final videoCodec = _controller?.getMediaInfo()?.video?[0].codec;
+    final videoTracks = _controller?.getMediaInfo()?.video;
+    final videoCodec = (videoTracks != null && videoTracks.isNotEmpty) ? videoTracks.first.codec : null;
 
     if (snapshotData != null && videoCodec != null) {
       final imgWidth = videoCodec.width;

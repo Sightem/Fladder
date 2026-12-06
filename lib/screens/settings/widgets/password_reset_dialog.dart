@@ -28,6 +28,14 @@ class _PasswordResetDialogState extends ConsumerState<PasswordResetDialog> {
   final currentPasswordController = TextEditingController();
   final newPasswordController = TextEditingController();
   final confirmPasswordController = TextEditingController();
+
+  @override
+  void dispose() {
+    currentPasswordController.dispose();
+    newPasswordController.dispose();
+    confirmPasswordController.dispose();
+    super.dispose();
+  }
   @override
   Widget build(BuildContext context) {
     final controlUserProvider = ref.read(controlUsersProvider.notifier);
@@ -61,6 +69,8 @@ class _PasswordResetDialogState extends ConsumerState<PasswordResetDialog> {
                             Flexible(
                               child: OutlinedTextField(
                                 controller: currentPasswordController,
+                                keyboardType: TextInputType.visiblePassword,
+                                autocorrect: false,
                               ),
                             )
                           ],
@@ -72,6 +82,8 @@ class _PasswordResetDialogState extends ConsumerState<PasswordResetDialog> {
                           Flexible(
                             child: OutlinedTextField(
                               controller: newPasswordController,
+                              keyboardType: TextInputType.visiblePassword,
+                              autocorrect: false,
                             ),
                           )
                         ],
@@ -83,6 +95,8 @@ class _PasswordResetDialogState extends ConsumerState<PasswordResetDialog> {
                           Flexible(
                             child: OutlinedTextField(
                               controller: confirmPasswordController,
+                              keyboardType: TextInputType.visiblePassword,
+                              autocorrect: false,
                             ),
                           ),
                         ],
@@ -108,23 +122,36 @@ class _PasswordResetDialogState extends ConsumerState<PasswordResetDialog> {
                         );
                         return;
                       }
-                      final responseMessage = await controlUserProvider.setUserPassword(
-                        ref.read(userProvider)?.id,
-                        current: currentPasswordController.text,
-                        newPassword: newPasswordController.text,
-                        confirmPassword: confirmPasswordController.text,
-                      );
-                      if (responseMessage == null) {
+                      try {
+                        final responseMessage = await controlUserProvider.setUserPassword(
+                          ref.read(userProvider)?.id,
+                          current: currentPasswordController.text,
+                          newPassword: newPasswordController.text,
+                          confirmPassword: confirmPasswordController.text,
+                        );
+                        if (!mounted) return;
+                        if (responseMessage == null) {
+                          FladderSnack.show(
+                            context.localized.passwordChangeSuccess,
+                            context: context,
+                          );
+                          Navigator.of(context).pop();
+                        } else {
+                          FladderSnack.show(
+                            responseMessage,
+                            context: context,
+                          );
+                        }
+                      } catch (e) {
+                        if (!mounted) return;
                         FladderSnack.show(
-                          context.localized.passwordChangeSuccess,
+                          e.toString(),
                           context: context,
                         );
-                        Navigator.of(context).pop();
-                      } else {
-                        FladderSnack.show(
-                          responseMessage,
-                          context: context,
-                        );
+                      } finally {
+                        if (mounted) {
+                          setState(() {});
+                        }
                       }
                     },
                     child: Text(context.localized.savePassword),

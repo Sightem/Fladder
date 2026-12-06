@@ -22,10 +22,10 @@ Color? colorFromJson(dynamic color) {
 
   if (color is Map<String, dynamic>) {
     return Color.from(
-      alpha: color['alpha'] ?? 1.0,
-      red: color['red'] ?? 1.0,
-      green: color['green'] ?? 1.0,
-      blue: color['blue'] ?? 1.0,
+      alpha: (color['alpha'] as num?)?.toDouble() ?? 1.0,
+      red: (color['red'] as num?)?.toDouble() ?? 1.0,
+      green: (color['green'] as num?)?.toDouble() ?? 1.0,
+      blue: (color['blue'] as num?)?.toDouble() ?? 1.0,
     );
   }
 

@@ -24,8 +24,10 @@ class _ResolutionCheckerState extends ConsumerState<ResolutionChecker> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((value) async {
+      if (!mounted) return;
       if (ref.read(argumentsStateProvider).htpcMode) {
         lastResolution = (await screenRetriever.getPrimaryDisplay()).size;
+        if (!mounted) return;
         _timer = Timer.periodic(const Duration(seconds: 2), (timer) => checkResolution());
       }
     });

@@ -28,6 +28,8 @@ class DesktopAppWrapper extends BaseAppWrapper {
 }
 
 class _DesktopAppWrapperState extends BaseAppWrapperState<DesktopAppWrapper> with WindowListener {
+  Timer? _windowBoundsSaveTimer;
+
   @override
   bool get enableAppLinks => !ref.read(argumentsStateProvider).newWindow;
 
@@ -68,42 +70,54 @@ class _DesktopAppWrapperState extends BaseAppWrapperState<DesktopAppWrapper> wit
 
   @override
   void dispose() {
+    _windowBoundsSaveTimer?.cancel();
+    _windowBoundsSaveTimer = null;
     windowManager.removeListener(this);
     super.dispose();
   }
 
+  void _scheduleWindowBoundsSave() {
+    _windowBoundsSaveTimer?.cancel();
+    _windowBoundsSaveTimer = Timer(const Duration(milliseconds: 250), () async {
+      if (!mounted) return;
+      final size = await windowManager.getSize();
+      final position = await windowManager.getPosition();
+      if (!mounted) return;
+      final settings = ref.read(clientSettingsProvider.notifier);
+      settings.setWindowSize(size);
+      settings.setWindowPosition(position);
+    });
+  }
+
   @override
   void onWindowClose() {
+    _windowBoundsSaveTimer?.cancel();
     ref.read(videoPlayerProvider).stop();
     ref.read(clientSettingsProvider.notifier).closeDirectory();
     super.onWindowClose();
   }
 
   @override
-  void onWindowResize() async {
-    final size = await windowManager.getSize();
-    ref.read(clientSettingsProvider.notifier).setWindowSize(size);
+  void onWindowResize() {
+    _scheduleWindowBoundsSave();
     super.onWindowResize();
   }
 
   @override
-  void onWindowResized() async {
-    final size = await windowManager.getSize();
-    ref.read(clientSettingsProvider.notifier).setWindowSize(size);
+  void onWindowResized() {
+    _scheduleWindowBoundsSave();
     super.onWindowResized();
   }
 
   @override
-  void onWindowMove() async {
-    final position = await windowManager.getPosition();
-    ref.read(clientSettingsProvider.notifier).setWindowPosition(position);
+  void onWindowMove() {
+    _scheduleWindowBoundsSave();
     super.onWindowMove();
   }
 
   @override
-  void onWindowMoved() async {
-    final position = await windowManager.getPosition();
-    ref.read(clientSettingsProvider.notifier).setWindowPosition(position);
+  void onWindowMoved() {
+    _scheduleWindowBoundsSave();
     super.onWindowMoved();
   }
 

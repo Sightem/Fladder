@@ -20,6 +20,7 @@ import 'package:fladder/providers/dashboard_provider.dart';
 import 'package:fladder/providers/jellyfin_websocket_provider.dart';
 import 'package:fladder/providers/library_filters_provider.dart';
 import 'package:fladder/providers/music_dashboard_provider.dart';
+import 'package:fladder/providers/seerr_extended_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/home_settings_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
@@ -39,6 +40,7 @@ import 'package:fladder/util/continue_row_merge.dart';
 import 'package:fladder/util/focus_provider.dart';
 import 'package:fladder/util/list_padding.dart';
 import 'package:fladder/util/localization_helper.dart';
+import 'package:fladder/util/seerr_helpers.dart';
 import 'package:fladder/util/sliver_list_padding.dart';
 import 'package:fladder/widgets/navigation_scaffold/components/background_image.dart';
 import 'package:fladder/widgets/shared/pinch_poster_zoom.dart';
@@ -61,8 +63,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   bool _visible = true;
   final GlobalKey<RefreshIndicatorState> _refreshIndicatorKey = GlobalKey<RefreshIndicatorState>();
 
-  final textController = TextEditingController();
-
   final selectedPoster = ValueNotifier<ItemBaseModel?>(null);
 
   bool _refreshing = false;
@@ -72,7 +72,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     super.initState();
     _lifecycleListener = AppLifecycleListener(onResume: _refreshOnReturn);
     _refreshTimer = Timer.periodic(const Duration(minutes: 2), (timer) {
-      if (!_canRefresh) return;
+      if (!mounted || !_canRefresh) return;
       if (!ref.read(jellyfinWebSocketConnectedProvider)) {
         _refresh();
       } else if (!ref.read(musicDashboardModeProvider)) {
@@ -82,16 +82,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   void _refresh() {
+    if (!mounted) return;
     ref.read(musicDashboardModeProvider)
         ? ref.read(musicDashboardProvider.notifier).fetchMusicHome(silent: true)
         : ref.read(dashboardProvider.notifier).refreshLoadedSections();
   }
 
   void _refreshOnReturn() {
+    if (!mounted) return;
     if (_canRefresh) _refresh();
   }
 
   bool get _canRefresh {
+    if (!mounted) return false;
     final appInForeground = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     final videoFullScreen = ref.read(mediaPlaybackProvider).state == VideoPlayerState.fullScreen;
     return _visible && appInForeground && !videoFullScreen;
@@ -110,6 +113,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   void dispose() {
     _refreshTimer.cancel();
     _lifecycleListener.dispose();
+    selectedPoster.dispose();
     super.dispose();
   }
 
@@ -122,6 +126,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       await ref.read(dashboardProvider.notifier).refreshDashboard();
     } finally {
       _refreshing = false;
+    }
+  }
+
+  Future<void> _refreshMobileHome() async {
+    await _refreshHome();
+    if (!mounted) return;
+    final creds = ref.read(userProvider)?.seerrCredentials;
+    if (SeerrHelpers.isConfigured(creds)) {
+      await ref.read(seerrDashboardSummaryProvider.notifier).refresh(includeWatchlist: false);
     }
   }
 
@@ -199,7 +212,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         refreshKey: _refreshIndicatorKey,
         refreshOnStart: false,
         contextRefresh: false,
-        onRefresh: _refreshHome,
+        onRefresh: _refreshMobileHome,
         child: (_) => homeView,
       );
     }

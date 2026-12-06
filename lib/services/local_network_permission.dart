@@ -92,7 +92,10 @@ Future<LocalNetworkPermissionStatus> openLocalNetworkPermissionSettings() async 
   try {
     final opened = await openAppSettings();
     if (!opened) return await checkLocalNetworkPermission();
-    await resumed.future;
+    await resumed.future.timeout(
+      const Duration(minutes: 5),
+      onTimeout: () {},
+    );
     return await checkLocalNetworkPermission();
   } finally {
     lifecycleListener.dispose();
@@ -117,5 +120,9 @@ bool isLocalNetworkUrl(String url) {
         (first == 192 && second == 168);
   }
 
-  return host == '::1' || host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd');
+  if (host == '::1') return true;
+  if (host.contains(':')) {
+    return host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd');
+  }
+  return false;
 }

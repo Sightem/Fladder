@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
+import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:fladder/jellyfin/jellyfin_open_api.enums.swagger.dart';
@@ -25,35 +26,49 @@ class EditItemsProvider {
     this.selection = const [],
   });
 
-  Future<void> setImage(
+  bool get hasSelection => selected != null || selection.isNotEmpty;
+
+  Future<String?> setImage(
     jelly.ImageType type, {
-    required Function(EditingImageModel? imageModel) uploadData,
-    required Function(EditingImageModel? imageModel) uploadUrl,
+    required Future<Response<dynamic>?> Function(EditingImageModel? imageModel) uploadData,
+    required Future<Response<dynamic>?> Function(EditingImageModel? imageModel) uploadUrl,
   }) async {
+    Future<String?> uploadSingle(EditingImageModel imageModel) async {
+      Response<dynamic>? response;
+      if (imageModel.imageData != null) {
+        response = await uploadData(imageModel.copyWith(type: type));
+      } else if (imageModel.url != null && imageModel.url!.isNotEmpty) {
+        response = await uploadUrl(imageModel.copyWith(type: type));
+      } else {
+        return null;
+      }
+
+      if (response == null) {
+        return 'Failed to upload ${type.value} image';
+      }
+      if (!response.isSuccessful) {
+        return response.error?.toString() ??
+            response.base.reasonPhrase ??
+            'Failed to upload ${type.value} image (${response.statusCode})';
+      }
+      return null;
+    }
+
     switch (type) {
       case jelly.ImageType.primary:
       case jelly.ImageType.logo:
-        {
-          if (selected == null) return;
-          if (selected?.imageData != null) {
-            await uploadData(selected!.copyWith(type: type));
-          } else if (selected?.url != null) {
-            await uploadUrl(selected!.copyWith(type: type));
-          }
-        }
+        final target = selected;
+        if (target == null) return null;
+        return uploadSingle(target);
       case jelly.ImageType.backdrop:
-        {
-          for (var element in selection) {
-            if (element.imageData != null) {
-              await uploadData(element.copyWith(type: type));
-            } else if (element.url != null) {
-              await uploadUrl(element.copyWith(type: type));
-            }
-          }
+        for (final element in selection) {
+          final error = await uploadSingle(element);
+          if (error != null) return error;
         }
+        return null;
       default:
+        return null;
     }
-    return;
   }
 
   EditItemsProvider copyWith({
@@ -101,8 +116,10 @@ class ItemEditingModel {
         : {
             "Name": editedJson?["Name"] as String?,
             "OriginalTitle": editedJson?["OriginalTitle"] as String?,
-            "PremiereDate": editedJson?["PremiereDate"] != null ? DateTime.tryParse(editedJson!["PremiereDate"]) : null,
-            "DateCreated": editedJson?["DateCreated"] != null ? DateTime.tryParse(editedJson!["DateCreated"]) : null,
+            "PremiereDate":
+                editedJson?["PremiereDate"] is String ? DateTime.tryParse(editedJson!["PremiereDate"] as String) : null,
+            "DateCreated":
+                editedJson?["DateCreated"] is String ? DateTime.tryParse(editedJson!["DateCreated"] as String) : null,
             "ProductionYear": editedJson?["ProductionYear"] as int?,
             "Path": editedJson?["Path"] as String?,
             "Overview": editedJson?["Overview"] as String? ?? "",
@@ -132,31 +149,38 @@ class ItemEditingModel {
                 element: (editedJson?["CustomRating"] as String?) == element
             },
           },
-          "People": editedJson?["People"] != null
+          "People": editedJson?["People"] is List
               ? (editedJson!["People"] as List<dynamic>)
                   .map((e) => Person.fromBasePerson(jelly.BaseItemPerson.fromJson(e), ref))
                   .toList()
               : null,
-          "ExternalUrls": editedJson?["ExternalUrls"] != null
+          "ExternalUrls": editedJson?["ExternalUrls"] is List
               ? (editedJson!["ExternalUrls"] as List<dynamic>).map((e) => ExternalUrls.fromMap(e)).toList()
               : null,
-          "CommunityRating": double.tryParse((editedJson?["CommunityRating"] as num?).toString()),
+          "CommunityRating": editedJson?["CommunityRating"] is num
+              ? (editedJson!["CommunityRating"] as num).toDouble()
+              : double.tryParse(editedJson?["CommunityRating"]?.toString() ?? ''),
           "SeriesName": editedJson?["SeriesName"] as String?,
           "IndexNumber": editedJson?["IndexNumber"] as int?,
-          "RunTimeTicks": (editedJson?["RunTimeTicks"] == null)
-              ? null
-              : Duration(milliseconds: editedJson?["RunTimeTicks"] ~/ 10000),
+          "RunTimeTicks": (editedJson?["RunTimeTicks"] is int)
+              ? Duration(milliseconds: (editedJson!["RunTimeTicks"] as int) ~/ 10000)
+              : null,
           "ParentIndexNumber": editedJson?["ParentIndexNumber"] as int?,
           if (item is SeriesModel) "Status": ShowStatus.fromMap(editedJson?["Status"] as String?),
-          "Genres": editedJson?["Genres"] != null ? (List<String>.from(editedJson!["Genres"])) : null,
-          "Tags": editedJson?["Tags"] != null ? (List<String>.from(editedJson?["Tags"])) : null,
-          "Studios": editedJson?["Studios"] != null
+          "Genres": editedJson?["Genres"] is List
+              ? (editedJson!["Genres"] as List).map((e) => e.toString()).toList()
+              : null,
+          "Tags":
+              editedJson?["Tags"] is List ? (editedJson!["Tags"] as List).map((e) => e.toString()).toList() : null,
+          "Studios": editedJson?["Studios"] is List
               ? (editedJson!["Studios"] as List<dynamic>).map((e) => Studio.fromMap(e)).toList()
               : null,
           "SeriesStudio": editedJson?["SeriesStudio"] as String?,
           "LockData": editedJson?["LockData"] as bool? ?? false,
           "LockedFields": ((editedJson?["LockData"] as bool?) == false)
-              ? EditorLockedFields.enabled(List<String>.from(editedJson?["LockedFields"]))
+              ? EditorLockedFields.enabled(
+                  ((editedJson?["LockedFields"] as List?) ?? const []).map((e) => e.toString()).toList(),
+                )
               : null,
         }
     ..removeWhere((key, value) => value == null);
@@ -213,9 +237,9 @@ class EditingImageModel {
   });
 
   double get ratio {
-    if (width == 0 && height == 0) return 1;
+    if (width <= 0 || height <= 0) return 1;
     final ratio = (width.toDouble() / height.toDouble()).clamp(0.1, 5).toDouble();
-    if (ratio < 0) {
+    if (ratio <= 0 || ratio.isNaN || ratio.isInfinite) {
       return 1;
     } else {
       return ratio;

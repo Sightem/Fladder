@@ -24,7 +24,7 @@ class FladderScrollBehavior extends MaterialScrollBehavior {
   }
 }
 
-class MiddleMouseAutoscroll extends StatelessWidget {
+class MiddleMouseAutoscroll extends StatefulWidget {
   final ScrollController controller;
   final AxisDirection axisDirection;
   final Widget child;
@@ -49,48 +49,78 @@ class MiddleMouseAutoscroll extends StatelessWidget {
   // for the current pointer is the nearest one. One session is shared by every listener.
   static _AutoscrollSession? _session;
 
-  Axis get _axis => axisDirectionToAxis(axisDirection);
-
-  ScrollPosition? get _position => controller.positions.length == 1 ? controller.position : null;
-
   static bool _isMiddleButton(PointerEvent event) =>
       event.kind == PointerDeviceKind.mouse && event.buttons & kMiddleMouseButton != 0;
 
+  static void _endSession() {
+    _session?.dispose();
+    _session = null;
+  }
+
+  @override
+  State<MiddleMouseAutoscroll> createState() => _MiddleMouseAutoscrollState();
+}
+
+class _MiddleMouseAutoscrollState extends State<MiddleMouseAutoscroll> {
+  Axis get _axis => axisDirectionToAxis(widget.axisDirection);
+
+  ScrollPosition? get _position =>
+      widget.controller.positions.length == 1 ? widget.controller.position : null;
+
+  @override
+  void didUpdateWidget(covariant MiddleMouseAutoscroll oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller || oldWidget.axisDirection != widget.axisDirection) {
+      MiddleMouseAutoscroll._session?.releaseOwner(this);
+    }
+  }
+
+  @override
+  void deactivate() {
+    MiddleMouseAutoscroll._session?.releaseOwner(this);
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    MiddleMouseAutoscroll._session?.releaseOwner(this);
+    super.dispose();
+  }
+
   void _onPointerDown(BuildContext context, PointerDownEvent event) {
-    if (!_isMiddleButton(event)) return;
-    var session = _session;
+    if (!MiddleMouseAutoscroll._isMiddleButton(event)) return;
+    var session = MiddleMouseAutoscroll._session;
     if (session == null || session.pointer != event.pointer) {
       session?.dispose();
-      session = _session = _AutoscrollSession(pointer: event.pointer, origin: event.position);
+      session = MiddleMouseAutoscroll._session = _AutoscrollSession(pointer: event.pointer, origin: event.position);
     }
     final position = _position;
-    if (position == null || session.claimed.containsKey(_axis)) return;
+    if (position == null || !position.hasPixels || session.claimed.containsKey(_axis)) return;
     final canScroll = position.hasContentDimensions &&
         position.maxScrollExtent > position.minScrollExtent &&
         position.physics.shouldAcceptUserOffset(position);
     if (!canScroll) return;
-    session.claimed[_axis] = _ClaimedAxis(position, reversed: axisDirectionIsReversed(axisDirection));
+    session.claimed[_axis] = _ClaimedAxis(
+      position,
+      owner: this,
+      reversed: axisDirectionIsReversed(widget.axisDirection),
+    );
     session.ensureStarted(context);
   }
 
   void _onPointerMove(PointerMoveEvent event) {
-    final session = _session;
+    final session = MiddleMouseAutoscroll._session;
     if (session == null || event.pointer != session.pointer) return;
-    if (!_isMiddleButton(event)) {
-      _endSession();
+    if (!MiddleMouseAutoscroll._isMiddleButton(event)) {
+      MiddleMouseAutoscroll._endSession();
       return;
     }
     session.current = event.position;
   }
 
   void _onPointerEnd(PointerEvent event) {
-    if (_session?.pointer != event.pointer) return;
-    _endSession();
-  }
-
-  static void _endSession() {
-    _session?.dispose();
-    _session = null;
+    if (MiddleMouseAutoscroll._session?.pointer != event.pointer) return;
+    MiddleMouseAutoscroll._endSession();
   }
 
   @override
@@ -100,16 +130,17 @@ class MiddleMouseAutoscroll extends StatelessWidget {
       onPointerMove: _onPointerMove,
       onPointerUp: _onPointerEnd,
       onPointerCancel: _onPointerEnd,
-      child: child,
+      child: widget.child,
     );
   }
 }
 
 class _ClaimedAxis {
   final ScrollPosition position;
+  final _MiddleMouseAutoscrollState owner;
   final bool reversed;
 
-  const _ClaimedAxis(this.position, {required this.reversed});
+  const _ClaimedAxis(this.position, {required this.owner, required this.reversed});
 }
 
 class _AutoscrollSession {
@@ -121,11 +152,15 @@ class _AutoscrollSession {
   Ticker? _ticker;
   Duration _lastTick = Duration.zero;
   OverlayEntry? _marker;
+  bool _hasGlobalRoute = false;
+  bool _disposed = false;
 
   _AutoscrollSession({required this.pointer, required this.origin}) : current = origin;
 
   void ensureStarted(BuildContext context) {
-    if (_ticker != null) return;
+    if (_disposed || _ticker != null) return;
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_handleGlobalPointerEvent);
+    _hasGlobalRoute = true;
     _ticker = Ticker(_onTick, debugLabel: 'MiddleMouseAutoscroll')..start();
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay != null) {
@@ -134,17 +169,57 @@ class _AutoscrollSession {
     }
   }
 
+  void _handleGlobalPointerEvent(PointerEvent event) {
+    if (_disposed || event.pointer != pointer) return;
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      MiddleMouseAutoscroll._endSession();
+      return;
+    }
+    if (event is PointerMoveEvent) {
+      if (!MiddleMouseAutoscroll._isMiddleButton(event)) {
+        MiddleMouseAutoscroll._endSession();
+      } else {
+        current = event.position;
+      }
+    }
+  }
+
+  void releaseOwner(_MiddleMouseAutoscrollState owner) {
+    if (_disposed) return;
+    claimed.removeWhere((_, value) => identical(value.owner, owner));
+    if (claimed.isEmpty && identical(MiddleMouseAutoscroll._session, this)) {
+      MiddleMouseAutoscroll._endSession();
+    }
+  }
+
   void _onTick(Duration elapsed) {
+    if (_disposed) return;
     final seconds = (elapsed - _lastTick).inMicroseconds / Duration.microsecondsPerSecond;
     _lastTick = elapsed;
     if (seconds <= 0) return;
     final offset = current - origin;
+    final staleAxes = <Axis>[];
     for (final entry in claimed.entries) {
+      final position = entry.value.position;
+      if (!entry.value.owner.mounted || !position.hasPixels || !position.hasContentDimensions) {
+        staleAxes.add(entry.key);
+        continue;
+      }
       final distance = entry.key == Axis.horizontal ? offset.dx : offset.dy;
       final speed = _speedFor(distance);
       if (speed == 0) continue;
       final delta = speed * seconds;
-      entry.value.position.pointerScroll(entry.value.reversed ? -delta : delta);
+      try {
+        position.pointerScroll(entry.value.reversed ? -delta : delta);
+      } catch (_) {
+        staleAxes.add(entry.key);
+      }
+    }
+    for (final axis in staleAxes) {
+      claimed.remove(axis);
+    }
+    if (claimed.isEmpty && identical(MiddleMouseAutoscroll._session, this)) {
+      MiddleMouseAutoscroll._endSession();
     }
   }
 
@@ -156,11 +231,25 @@ class _AutoscrollSession {
   }
 
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    if (_hasGlobalRoute) {
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(_handleGlobalPointerEvent);
+      _hasGlobalRoute = false;
+    }
     _ticker?.dispose();
     _ticker = null;
-    _marker?.remove();
-    _marker?.dispose();
+    final marker = _marker;
     _marker = null;
+    if (marker != null) {
+      try {
+        if (marker.mounted) {
+          marker.remove();
+        }
+      } catch (_) {}
+      marker.dispose();
+    }
+    claimed.clear();
   }
 }
 

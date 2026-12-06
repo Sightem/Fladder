@@ -289,10 +289,7 @@ class _AudioQueueDialogBodyState extends ConsumerState<_AudioQueueDialogBody> {
                         onShowActions: (globalPosition) => _showItemActionsMenu(
                           item,
                           globalPosition,
-                          removeAction: () => ref.read(videoPlayerProvider.notifier).removeAudioQueueSectionItem(
-                                AudioQueueSection.existing,
-                                index,
-                              ),
+                          removeAction: () => ref.read(videoPlayerProvider.notifier).removeAudioQueueItem(item),
                         ),
                         dragIndex: null,
                       ),

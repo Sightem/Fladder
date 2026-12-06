@@ -410,7 +410,7 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
                   return _LibrarySearchRow(
                     item: item,
                     matchedSeerr: matched,
-                    onSeerrMutated: () => _runSearch(query),
+                    onSeerrMutated: () => _runSearch(_controller.text.trim()),
                   );
                 },
               ),
@@ -437,7 +437,7 @@ class _MobileUnifiedSearchViewState extends ConsumerState<MobileUnifiedSearchVie
                   return _SeerrSearchRow(
                     poster: poster,
                     downloadPercent: _downloadPercent(poster),
-                    onMutated: () => _runSearch(query),
+                    onMutated: () => _runSearch(_controller.text.trim()),
                   );
                 },
               ),

@@ -45,9 +45,9 @@ class UserGeneralTab extends ConsumerWidget {
             SettingsListTile(
               label: Text(context.localized.name),
               trailing: OutlinedTextField(
-                controller: nameController..text = currentUser?.name ?? "",
+                controller: nameController,
+                enabled: false,
                 placeHolder: context.localized.userName,
-                onSubmitted: (value) {},
               ),
             ),
             SettingsListTileCheckbox(
@@ -107,7 +107,7 @@ class UserGeneralTab extends ConsumerWidget {
               label: Text(context.localized.allowMediaPlayback),
               onChanged: (value) {
                 provider.updateSelectedUserPolicy(
-                  currentPolicy?.copyWith(enableVideoPlaybackTranscoding: value),
+                  currentPolicy?.copyWith(enableMediaPlayback: value),
                 );
               },
               value: currentPolicy?.enableMediaPlayback ?? false,
@@ -209,8 +209,7 @@ class UserGeneralTab extends ConsumerWidget {
                       ),
                     );
                   },
-                  value: (currentPolicy?.enableContentDeletionFromFolders?.contains(view.id) ?? false) ||
-                      currentPolicy?.enableContentDeletionFromFolders == null,
+                  value: currentPolicy?.enableContentDeletionFromFolders?.contains(view.id) ?? false,
                 ),
               ),
           ],

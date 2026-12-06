@@ -118,7 +118,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
       lastImages = widget.backDrops?.backDrop;
       backgroundImage = widget.backDrops?.randomBackDrop;
     }
-    if (widget.item != null && widget.item?.id != item?.id) {
+    if (widget.item != null) {
       item = widget.item;
     }
   }
@@ -147,7 +147,13 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
     final provider = newImage.imageProvider;
     _lastRequestedImage = provider;
 
-    final newColor = await getDominantColor(provider);
+    Color? newColor;
+    try {
+      newColor = await getDominantColor(provider);
+    } catch (e) {
+      debugPrint('DetailScaffold getDominantColor failed: $e');
+      return;
+    }
 
     if (!mounted || !identical(_lastRequestedImage, provider)) {
       return;
@@ -165,10 +171,12 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
     final horizontalBasePadding = size.width / 25;
     final safeArea = MediaQuery.paddingOf(context);
     final backGroundColor = Theme.of(context).colorScheme.surface.withValues(alpha: 0.8);
-    final minHeight = 450.0.clamp(0, size.height).toDouble();
-    final maxHeight = size.height - 10;
+    final minHeight = 450.0.clamp(0.0, size.height).toDouble();
+    final maxHeight = (size.height - 10).clamp(0.0, double.infinity).toDouble();
     final sideBarPadding = AdaptiveLayout.of(context).sideBarWidth;
     final topBarPadding = AdaptiveLayout.of(context).topBarHeight;
+    final resolvedMax = (maxHeight.clamp(minHeight, 2500.0) - (20 + topBarPadding)).clamp(0.0, double.infinity).toDouble();
+    final resolvedMin = (minHeight - 22).clamp(0.0, resolvedMax).toDouble();
     final directionalSidePadding = EdgeInsetsDirectional.only(start: sideBarPadding);
     final horizontalPadding = 16.0;
     final contentPadding = EdgeInsets.only(
@@ -229,8 +237,8 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                             child: ConstrainedBox(
                               constraints: BoxConstraints(
                                 minWidth: double.infinity,
-                                minHeight: minHeight - 22,
-                                maxHeight: maxHeight.clamp(minHeight, 2500) - (20 + topBarPadding),
+                                minHeight: resolvedMin,
+                                maxHeight: resolvedMax,
                               ),
                               child: FadeEdges(
                                 leftFade: sideBarPadding > 0 && !isRtl ? 0.05 : 0.0,

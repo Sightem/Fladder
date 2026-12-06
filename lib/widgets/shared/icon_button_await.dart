@@ -48,7 +48,7 @@ class IconButtonAwaitState extends State<IconButtonAwait> {
                   }
                 }
               },
-        onLongPress: widget.onLongPress == null
+        onLongPress: loading || widget.onLongPress == null
             ? null
             : () async {
                 setState(() => loading = true);

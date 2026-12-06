@@ -37,6 +37,12 @@ class _CarouselBannerState extends ConsumerState<CarouselBanner> {
   bool showControls = false;
 
   @override
+  void dispose() {
+    carouselController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final parentContext = context;
     return MouseRegion(
@@ -201,6 +207,7 @@ class _CarouselBannerState extends ConsumerState<CarouselBanner> {
                                 children: [
                                   IconButton.filledTonal(
                                     onPressed: () {
+                                      if (!carouselController.hasClients) return;
                                       final currentPos = carouselController.position;
                                       carouselController.animateTo(currentPos.pixels - itemExtent,
                                           curve: Curves.easeInOutCubic, duration: const Duration(milliseconds: 250));
@@ -209,6 +216,7 @@ class _CarouselBannerState extends ConsumerState<CarouselBanner> {
                                   ),
                                   IconButton.filledTonal(
                                     onPressed: () {
+                                      if (!carouselController.hasClients) return;
                                       final currentPos = carouselController.position;
                                       carouselController.animateTo(currentPos.pixels + itemExtent,
                                           curve: Curves.easeInOutCubic, duration: const Duration(milliseconds: 250));

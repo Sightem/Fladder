@@ -11,7 +11,12 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
 ) => _VideoPlayerSettingsModel(
   screenBrightness: (json['screenBrightness'] as num?)?.toDouble(),
   videoFit:
-      $enumDecodeNullable(_$BoxFitEnumMap, json['videoFit']) ?? BoxFit.contain,
+      $enumDecodeNullable(
+        _$BoxFitEnumMap,
+        json['videoFit'],
+        unknownValue: BoxFit.contain,
+      ) ??
+      BoxFit.contain,
   fillScreen: json['fillScreen'] as bool? ?? false,
   hardwareAccel: json['hardwareAccel'] as bool? ?? true,
   useLibass: json['useLibass'] as bool? ?? true,
@@ -20,39 +25,44 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
   playerOptions: $enumDecodeNullable(
     _$PlayerOptionsEnumMap,
     json['playerOptions'],
+    unknownValue: JsonKey.nullForUndefinedEnumValue,
   ),
   internalVolume: (json['internalVolume'] as num?)?.toDouble() ?? 100,
-  allowedOrientations: (json['allowedOrientations'] as List<dynamic>?)
-      ?.map((e) => $enumDecode(_$DeviceOrientationEnumMap, e))
-      .toSet(),
+  allowedOrientations: _allowedOrientationsFromJson(
+    json['allowedOrientations'],
+  ),
   nextVideoType:
-      $enumDecodeNullable(_$AutoNextTypeEnumMap, json['nextVideoType']) ??
+      $enumDecodeNullable(
+        _$AutoNextTypeEnumMap,
+        json['nextVideoType'],
+        unknownValue: AutoNextType.smart,
+      ) ??
       AutoNextType.smart,
   maxHomeBitrate:
-      $enumDecodeNullable(_$BitrateEnumMap, json['maxHomeBitrate']) ??
+      $enumDecodeNullable(
+        _$BitrateEnumMap,
+        json['maxHomeBitrate'],
+        unknownValue: Bitrate.original,
+      ) ??
       Bitrate.original,
   maxInternetBitrate:
-      $enumDecodeNullable(_$BitrateEnumMap, json['maxInternetBitrate']) ??
+      $enumDecodeNullable(
+        _$BitrateEnumMap,
+        json['maxInternetBitrate'],
+        unknownValue: Bitrate.original,
+      ) ??
       Bitrate.original,
   audioDevice: json['audioDevice'] as String?,
-  segmentSkipSettings:
-      (json['segmentSkipSettings'] as Map<String, dynamic>?)?.map(
-        (k, e) => MapEntry(
-          $enumDecode(_$MediaSegmentTypeEnumMap, k),
-          $enumDecode(_$SegmentSkipEnumMap, e),
-        ),
-      ) ??
-      defaultSegmentSkipValues,
-  hotKeys:
-      (json['hotKeys'] as Map<String, dynamic>?)?.map(
-        (k, e) => MapEntry(
-          $enumDecode(_$VideoHotKeysEnumMap, k),
-          KeyCombination.fromJson(e as Map<String, dynamic>),
-        ),
-      ) ??
-      const {},
+  segmentSkipSettings: _segmentSkipSettingsFromJson(
+    json['segmentSkipSettings'],
+  ),
+  hotKeys: _videoHotKeysFromJson(json['hotKeys']),
   screensaver:
-      $enumDecodeNullable(_$ScreensaverEnumMap, json['screensaver']) ??
+      $enumDecodeNullable(
+        _$ScreensaverEnumMap,
+        json['screensaver'],
+        unknownValue: Screensaver.logo,
+      ) ??
       Screensaver.logo,
   enableSpeedBoost: json['enableSpeedBoost'] as bool? ?? false,
   speedBoostRate: (json['speedBoostRate'] as num?)?.toDouble() ?? 2.0,
@@ -67,6 +77,7 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
       $enumDecodeNullable(
         _$ReplayGainVolumeLevelEnumMap,
         json['replayGainVolumeLevel'],
+        unknownValue: ReplayGainVolumeLevel.quiet,
       ) ??
       ReplayGainVolumeLevel.quiet,
   enablePlayPauseFade: json['enablePlayPauseFade'] as bool? ?? true,

@@ -31,8 +31,20 @@ abstract class KeyCombination with _$KeyCombination {
   }
 
   bool containsSameSet(KeyCombination other) {
-    return ((key?.keyId == other.key?.keyId) && modifierMatches(modifier, other.modifier)) ||
-        ((altKey?.keyId == other.key?.keyId) && modifierMatches(altModifier, other.modifier));
+    bool pairMatches(
+      LogicalKeyboardKey? k1,
+      LogicalKeyboardKey? m1,
+      LogicalKeyboardKey? k2,
+      LogicalKeyboardKey? m2,
+    ) {
+      if (k1 == null || k2 == null) return false;
+      return k1.keyId == k2.keyId && modifierMatches(m1, m2);
+    }
+
+    return pairMatches(key, modifier, other.key, other.modifier) ||
+        pairMatches(altKey, altModifier, other.key, other.modifier) ||
+        pairMatches(key, modifier, other.altKey, other.altModifier) ||
+        pairMatches(altKey, altModifier, other.altKey, other.altModifier);
   }
 
   @override
@@ -107,16 +119,30 @@ abstract class KeyCombination with _$KeyCombination {
   }
 }
 
-class LogicalKeyboardSerializer extends JsonConverter<LogicalKeyboardKey, String> {
+class LogicalKeyboardSerializer extends JsonConverter<LogicalKeyboardKey?, Object?> {
   const LogicalKeyboardSerializer();
 
   @override
-  LogicalKeyboardKey fromJson(String json) {
-    return LogicalKeyboardKey.findKeyByKeyId(int.parse(jsonDecode(json))) ?? LogicalKeyboardKey.abort;
+  LogicalKeyboardKey? fromJson(Object? json) {
+    if (json == null) return null;
+    try {
+      final Object? decoded = json is String ? jsonDecode(json) : json;
+      final int? keyId = switch (decoded) {
+        int value => value,
+        num value => value.toInt(),
+        String value => int.tryParse(value),
+        _ => null,
+      };
+      if (keyId == null) return null;
+      return LogicalKeyboardKey.findKeyByKeyId(keyId);
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
-  String toJson(LogicalKeyboardKey object) {
+  String? toJson(LogicalKeyboardKey? object) {
+    if (object == null) return null;
     return jsonEncode(object.keyId.toString());
   }
 }

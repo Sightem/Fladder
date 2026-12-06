@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:chopper/chopper.dart' show Response;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -6,7 +10,9 @@ import 'package:fladder/models/items/images_models.dart';
 import 'package:fladder/models/items/item_shared_models.dart';
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/providers/seerr_api_provider.dart';
+import 'package:fladder/providers/seerr_service_provider.dart';
 import 'package:fladder/providers/seerr_user_provider.dart';
+import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/util/seerr_helpers.dart';
 
@@ -15,7 +21,9 @@ part 'seerr_details_provider.g.dart';
 
 @riverpod
 class SeerrDetails extends _$SeerrDetails {
-  late final api = ref.read(seerrApiProvider);
+  int _fetchToken = 0;
+
+  SeerrService get api => ref.read(seerrApiProvider);
 
   @override
   SeerrDetailsModel build({
@@ -23,122 +31,167 @@ class SeerrDetails extends _$SeerrDetails {
     required SeerrMediaType mediaType,
     SeerrDashboardPosterModel? poster,
   }) {
-    state = SeerrDetailsModel(
+    ref.watch(userProvider.select((u) => (u?.id, u?.seerrCredentials)));
+    final buildToken = ++_fetchToken;
+
+    Future<void>.microtask(() {
+      if (!ref.mounted || buildToken != _fetchToken) return;
+      fetch();
+    });
+
+    return SeerrDetailsModel(
       tmdbId: tmdbId,
       mediaType: mediaType,
       poster: poster,
+      seasonStatuses: poster?.seasonStatuses ?? const {},
       recommended: const [],
       similar: const [],
     );
+  }
 
-    fetch();
-
-    return state;
+  /// Seeds an initial poster preview (e.g. from navigation arguments) without
+  /// placing [SeerrDashboardPosterModel] into the Riverpod family key.
+  void seedPoster(SeerrDashboardPosterModel? initialPoster) {
+    if (!ref.mounted || initialPoster == null || state.poster != null) return;
+    state = state.copyWith(
+      poster: initialPoster,
+      seasonStatuses: initialPoster.seasonStatuses ?? state.seasonStatuses,
+    );
   }
 
   Future<void> fetch() async {
+    if (!ref.mounted) return;
+    final token = ++_fetchToken;
     final currentTmdbId = state.tmdbId;
     final currentMediaType = state.mediaType;
-    if (currentTmdbId == null || currentMediaType == null) return;
+    if (currentTmdbId == null || currentMediaType == null || currentMediaType == SeerrMediaType.person) {
+      return;
+    }
 
-    SeerrDashboardPosterModel? poster = state.poster;
-
-    final refreshedPoster = await api.fetchDashboardPosterFromIds(
-      tmdbId: currentTmdbId,
-      mediaType: currentMediaType,
-    );
-    if (!ref.mounted) return;
-
-    poster = refreshedPoster ?? poster;
-    if (poster == null) return;
-
-    state = state.copyWith(poster: poster);
-
-    final currentUserBody = await ref.read(seerrUserProvider.notifier).refreshUser();
-    if (!ref.mounted) return;
     final isTv = currentMediaType == SeerrMediaType.tvshow;
+    final service = api;
+
+    // Fetch current Seerr user alongside the single primary details call.
+    final userFuture = ref
+        .read(seerrUserProvider.notifier)
+        .refreshUser()
+        .catchError((Object _) => ref.mounted ? ref.read(seerrUserProvider) : null);
+
     if (isTv) {
-      final tvDetailsResponse = await api.tvDetails(tvId: poster.tmdbId);
-      if (!ref.mounted) return;
-      if (tvDetailsResponse.isSuccessful && tvDetailsResponse.body != null) {
+      Response<SeerrTvDetails>? tvDetailsResponse;
+      try {
+        tvDetailsResponse = await service.tvDetails(tvId: currentTmdbId);
+      } catch (_) {
+        tvDetailsResponse = null;
+      }
+      final currentUserBody = await userFuture;
+      if (!ref.mounted || token != _fetchToken) return;
+
+      if (currentUserBody != null) {
+        state = state.copyWith(currentUser: currentUserBody);
+      }
+
+      if (tvDetailsResponse != null && tvDetailsResponse.isSuccessful && tvDetailsResponse.body != null) {
         final details = tvDetailsResponse.body!;
-
         final seasonStatusMap = SeerrHelpers.buildSeasonStatusMap(details);
-
         final userRegion = currentUserBody?.settings?.discoverRegion ?? 'US';
         final contentRating = SeerrHelpers.extractContentRating(details.contentRatings, userRegion);
-
-        final ratings = await api.tvRatings(poster.tmdbId);
-        if (!ref.mounted) return;
-
-        final updatedPoster = poster.copyWith(
-          seasons: details.seasons,
-          seasonStatuses: seasonStatusMap.isEmpty ? poster.seasonStatuses : seasonStatusMap,
-          mediaInfo: details.mediaInfo,
-        );
+        final updatedPoster = api.posterFromTvDetails(details, fallbackTmdbId: currentTmdbId);
 
         state = state.copyWith(
+          currentUser: currentUserBody ?? state.currentUser,
           poster: updatedPoster,
-          genres: details.genres ?? [],
+          genres: details.genres ?? const [],
           relatedVideos: details.relatedVideos ?? const [],
           voteAverage: details.voteAverage,
           contentRating: contentRating,
           releaseDate: details.firstAirDate,
           people: _mapCredits(details.credits),
-          seasonStatuses: updatedPoster.seasonStatuses ?? const {},
+          seasonStatuses: seasonStatusMap,
           externalIds: details.externalIds ?? state.externalIds,
-          ratings: SeerrRatingsResponse(
-            rt: ratings,
-          ),
         );
       }
+
+      // Secondary fetches run in parallel with isolated error handling so a
+      // ratings/recommendations failure never wipes primary details or user state.
+      SeerrRtRating? rtRating;
+      List<SeerrDashboardPosterModel>? recommended;
+      List<SeerrDashboardPosterModel>? related;
+
+      await Future.wait([
+        api.tvRatings(currentTmdbId).then((value) => rtRating = value).catchError((Object _) => null),
+        api
+            .discoverRecommendedSeries(tmdbId: currentTmdbId)
+            .then((value) => recommended = value)
+            .catchError((Object _) => const <SeerrDashboardPosterModel>[]),
+        api
+            .discoverRelatedSeries(tmdbId: currentTmdbId)
+            .then((value) => related = value)
+            .catchError((Object _) => const <SeerrDashboardPosterModel>[]),
+      ]);
+      if (!ref.mounted || token != _fetchToken) return;
+
+      state = state.copyWith(
+        ratings: rtRating != null ? SeerrRatingsResponse(rt: rtRating) : state.ratings,
+        recommended: recommended ?? state.recommended,
+        similar: related ?? state.similar,
+      );
     } else {
-      final movieDetailsResponse = await api.movieDetails(tmdbId: poster.tmdbId);
-      if (!ref.mounted) return;
-      if (movieDetailsResponse.isSuccessful && movieDetailsResponse.body != null) {
+      Response<SeerrMovieDetails>? movieDetailsResponse;
+      try {
+        movieDetailsResponse = await api.movieDetails(tmdbId: currentTmdbId);
+      } catch (_) {
+        movieDetailsResponse = null;
+      }
+      final currentUserBody = await userFuture;
+      if (!ref.mounted || token != _fetchToken) return;
+
+      if (currentUserBody != null) {
+        state = state.copyWith(currentUser: currentUserBody);
+      }
+
+      if (movieDetailsResponse != null && movieDetailsResponse.isSuccessful && movieDetailsResponse.body != null) {
         final details = movieDetailsResponse.body!;
         final userRegion = currentUserBody?.settings?.discoverRegion ?? 'US';
         final contentRating = SeerrHelpers.extractContentRating(details.contentRatings, userRegion);
-
-        final updatedPoster = poster.copyWith(
-          mediaInfo: details.mediaInfo,
-        );
-
-        final ratings = await api.movieRatings(poster.tmdbId);
-        if (!ref.mounted) return;
+        final updatedPoster = api.posterFromMovieDetails(details, fallbackTmdbId: currentTmdbId);
 
         state = state.copyWith(
+          currentUser: currentUserBody ?? state.currentUser,
           poster: updatedPoster,
-          genres: details.genres ?? [],
+          genres: details.genres ?? const [],
           relatedVideos: details.relatedVideos ?? const [],
           voteAverage: details.voteAverage,
           contentRating: contentRating,
           releaseDate: details.releaseDate,
           people: _mapCredits(details.credits),
           externalIds: details.externalIds ?? state.externalIds,
-          ratings: ratings,
         );
       }
-    }
 
-    if (currentMediaType == SeerrMediaType.movie) {
-      final recommended = await api.discoverRecommendedMovies(tmdbId: poster.tmdbId);
-      final related = await api.discoverRelatedMovies(tmdbId: poster.tmdbId);
-      if (!ref.mounted) return;
-      state = state.copyWith(recommended: recommended, similar: related);
-    } else {
-      final recommended = await api.discoverRecommendedSeries(tmdbId: poster.tmdbId);
-      final related = await api.discoverRelatedSeries(tmdbId: poster.tmdbId);
-      if (!ref.mounted) return;
-      state = state.copyWith(recommended: recommended, similar: related);
-    }
+      SeerrRatingsResponse? ratings;
+      List<SeerrDashboardPosterModel>? recommended;
+      List<SeerrDashboardPosterModel>? related;
 
-    state = state.copyWith(
-      currentUser: currentUserBody,
-      poster: poster.copyWith(
-        mediaInfo: refreshedPoster?.mediaInfo == null ? null : poster.mediaInfo,
-      ),
-    );
+      await Future.wait([
+        api.movieRatings(currentTmdbId).then((value) => ratings = value).catchError((Object _) => null),
+        api
+            .discoverRecommendedMovies(tmdbId: currentTmdbId)
+            .then((value) => recommended = value)
+            .catchError((Object _) => const <SeerrDashboardPosterModel>[]),
+        api
+            .discoverRelatedMovies(tmdbId: currentTmdbId)
+            .then((value) => related = value)
+            .catchError((Object _) => const <SeerrDashboardPosterModel>[]),
+      ]);
+      if (!ref.mounted || token != _fetchToken) return;
+
+      state = state.copyWith(
+        ratings: ratings ?? state.ratings,
+        recommended: recommended ?? state.recommended,
+        similar: related ?? state.similar,
+      );
+    }
   }
 
   List<Person> _mapCredits(SeerrCredits? credits) {
@@ -225,20 +278,24 @@ class SeerrDetails extends _$SeerrDetails {
   }
 
   Future<void> _fetchSeasonEpisodes(int seasonNumber) async {
-    final poster = state.poster;
-    if (poster == null) return;
+    final tvId = state.poster?.tmdbId ?? state.tmdbId;
+    if (tvId == null) return;
 
-    final response = await api.seasonDetails(
-      tvId: poster.tmdbId,
-      seasonNumber: seasonNumber,
-    );
-    if (!ref.mounted) return;
+    try {
+      final response = await api.seasonDetails(
+        tvId: tvId,
+        seasonNumber: seasonNumber,
+      );
+      if (!ref.mounted) return;
 
-    if (response.isSuccessful && response.body != null) {
-      final episodes = response.body!.episodes ?? [];
-      final updatedCache = Map<int, List<SeerrEpisode>>.from(state.episodesCache);
-      updatedCache[seasonNumber] = episodes;
-      state = state.copyWith(episodesCache: updatedCache);
+      if (response.isSuccessful && response.body != null) {
+        final episodes = response.body!.episodes ?? const <SeerrEpisode>[];
+        final updatedCache = Map<int, List<SeerrEpisode>>.from(state.episodesCache);
+        updatedCache[seasonNumber] = episodes;
+        state = state.copyWith(episodesCache: updatedCache);
+      }
+    } catch (_) {
+      // Leave season empty on transient failure so user can collapse/re-expand to retry.
     }
   }
 
@@ -251,6 +308,14 @@ class SeerrDetails extends _$SeerrDetails {
   }
 
   Future<void> declineRequest(int requestId) async {
+    final response = await api.declineRequest(requestId: requestId);
+    if (!ref.mounted) return;
+    if (response.isSuccessful) {
+      await fetch();
+    }
+  }
+
+  Future<void> deleteRequest(int requestId) async {
     final response = await api.deleteRequest(requestId: requestId);
     if (!ref.mounted) return;
     if (response.isSuccessful) {
@@ -288,12 +353,7 @@ abstract class SeerrDetailsModel with _$SeerrDetailsModel {
   bool? get hasRequestPermission {
     final user = currentUser;
     if (user == null) return null;
-
-    final baseRequest = user.hasPermission(SeerrPermission.request);
-    if (isTv) {
-      return baseRequest || user.hasPermission(SeerrPermission.requestTv);
-    }
-    return baseRequest || user.hasPermission(SeerrPermission.requestMovie);
+    return user.canRequestMedia(isTv: isTv);
   }
 
   List<ExternalUrls> buildExternalUrls() {
@@ -316,7 +376,7 @@ abstract class SeerrDetailsModel with _$SeerrDetailsModel {
     addUrl('IMDb', imdbId != null ? 'https://www.imdb.com/title/$imdbId' : null);
     addUrl('Trakt',
         imdbId != null ? 'https://trakt.tv/search/imdb/$imdbId?source=imdb' : 'https://trakt.tv/search/tmdb/$tmdbId');
-    addUrl('TVDB', tvdbId != null ? 'http://www.thetvdb.com/?tab=series&id=$tvdbId' : null);
+    addUrl('TVDB', tvdbId != null ? 'https://www.thetvdb.com/?tab=series&id=$tvdbId' : null);
     addUrl('Rotten Tomatoes', rtUrl);
     return urls;
   }

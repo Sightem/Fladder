@@ -13,14 +13,16 @@ import 'package:fladder/widgets/shared/item_actions.dart';
 import 'package:fladder/widgets/shared/sortable_item_list.dart';
 
 Future<void> showFiltersDialogue(BuildContext context) {
+  final parentContext = context;
   return showDialogAdaptive(
     context: context,
-    builder: (context) => const FiltersDialog(),
+    builder: (context) => FiltersDialog(parentContext: parentContext),
   );
 }
 
 class FiltersDialog extends ConsumerWidget {
-  const FiltersDialog({super.key});
+  final BuildContext? parentContext;
+  const FiltersDialog({this.parentContext, super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -69,8 +71,11 @@ class FiltersDialog extends ConsumerWidget {
                                       ItemActionButton(
                                         label: Text(context.localized.goTo),
                                         action: () {
-                                          filter.navigateTo(context);
+                                          final targetContext = parentContext ?? Navigator.of(context).context;
                                           Navigator.of(context).pop();
+                                          if (targetContext.mounted) {
+                                            filter.navigateTo(targetContext);
+                                          }
                                         },
                                         icon: const Icon(IconsaxPlusBold.folder_open),
                                       ),
@@ -99,8 +104,11 @@ class FiltersDialog extends ConsumerWidget {
                             ItemActionButton(
                               label: Text(context.localized.goTo),
                               action: () {
-                                filter.navigateTo(context);
+                                final targetContext = parentContext ?? Navigator.of(context).context;
                                 Navigator.of(context).pop();
+                                if (targetContext.mounted) {
+                                  filter.navigateTo(targetContext);
+                                }
                               },
                               icon: const Icon(IconsaxPlusBold.folder_open),
                             ),

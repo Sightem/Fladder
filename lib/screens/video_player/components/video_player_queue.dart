@@ -99,6 +99,7 @@ class VideoPlayerQueue extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playbackInfo = ref.watch(mediaPlaybackProvider);
+    ref.watch(playBackModel);
     final player = ref.watch(videoPlayerProvider);
 
     final shouldWrap = playbackInfo.repeatMode == AudioRepeatMode.all;
@@ -248,10 +249,7 @@ class VideoPlayerQueue extends ConsumerWidget {
                         ref,
                         item,
                         globalPosition,
-                        removeAction: () => ref.read(videoPlayerProvider.notifier).removeAudioQueueSectionItem(
-                              AudioQueueSection.existing,
-                              index,
-                            ),
+                        removeAction: () => ref.read(videoPlayerProvider.notifier).removeAudioQueueItem(item),
                       ),
                     ),
                 ],

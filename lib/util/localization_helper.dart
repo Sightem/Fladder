@@ -43,6 +43,13 @@ class _LocalizationContextWrapperState extends ConsumerState<LocalizationContext
     }
   }
 
+  @override
+  void dispose() {
+    messenger.TranslationsPigeon.setUp(null);
+    _messenger = null;
+    super.dispose();
+  }
+
   void updateLanguageContext() {
     if (_messenger == null) {
       _messenger = _TranslationsMessgener(context: context);
@@ -50,6 +57,7 @@ class _LocalizationContextWrapperState extends ConsumerState<LocalizationContext
     }
 
     WidgetsBinding.instance.addPostFrameCallback((value) {
+      if (!mounted) return;
       ref.read(localizationContextProvider.notifier).update((cb) => context);
       ref.read(backgroundDownloaderProvider.notifier).updateTranslations(context);
     });

@@ -22,6 +22,7 @@ import 'package:fladder/providers/settings/subtitle_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/update_notifications_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
+import 'package:fladder/services/local_pin_hasher.dart';
 
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
   throw UnimplementedError();
@@ -35,26 +36,34 @@ final sharedUtilityProvider = Provider<SharedUtility>((ref) {
   return SharedUtility(ref: ref, sharedPreferences: sharedPrefs)..init();
 });
 
-SharedHelper get sharedHelper => SharedHelper(sharedPreferences: SharedPreferences.getInstance() as SharedPreferences);
-
 class SharedUtility extends SharedHelper {
   SharedUtility({
     required Ref ref,
     required super.sharedPreferences,
-  }) : _ref = ref;
+  })  : _ref = ref,
+        super(ref: ref);
 
   final Ref _ref;
+  StreamSubscription<String>? _keyChangedSub;
+  bool _disposed = false;
 
   late final JellyService api = _ref.read(jellyApiProvider);
 
   void init() {
-    SharedKeys.instance.onKeyChanged.listen((key) async {
+    _keyChangedSub?.cancel();
+    _keyChangedSub = SharedKeys.instance.onKeyChanged.listen((key) async {
       await Future.delayed(const Duration(milliseconds: 500));
+      if (_disposed || !_ref.mounted) return;
       switch (key) {
         case SharedKeys.lastSeenNotificationsKey:
           _ref.read(notificationsProvider.notifier).state = lastSeenNotifications;
           break;
       }
+    });
+    _ref.onDispose(() {
+      _disposed = true;
+      _keyChangedSub?.cancel();
+      _keyChangedSub = null;
     });
   }
 
@@ -97,43 +106,63 @@ class SharedKeys {
 class SharedHelper {
   final Ref? ref;
   final SharedPreferences sharedPreferences;
+  Future<void> _accountWriteQueue = Future.value();
 
-  const SharedHelper({this.ref, required this.sharedPreferences});
+  SharedHelper({this.ref, required this.sharedPreferences});
 
-  Future<bool?> addAccount(AccountModel account) async {
-    final newAccount = account.copyWith(
-      lastUsed: DateTime.now(),
-    );
+  Future<T> _enqueueAccountWrite<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _accountWriteQueue = _accountWriteQueue.catchError((_) {}).then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
-    List<AccountModel> accounts = getAccounts().toList();
-    if (accounts.any((element) => element.sameIdentity(newAccount))) {
-      accounts = accounts.map((e) => e.sameIdentity(newAccount) ? newAccount : e).toList();
-    } else {
-      accounts = [
-        ...accounts,
-        newAccount,
-      ];
-    }
+  AccountModel _prepareAccountForStorage(AccountModel account) {
+    final hashedPin = LocalPinHasher.ensureHashed(account.localPin);
+    if (hashedPin == account.localPin) return account;
+    return account.copyWith(localPin: hashedPin);
+  }
 
-    return await saveAccounts(accounts);
+  Future<bool?> addAccount(AccountModel account) {
+    return _enqueueAccountWrite(() async {
+      final newAccount = _prepareAccountForStorage(
+        account.copyWith(lastUsed: DateTime.now()),
+      );
+
+      List<AccountModel> accounts = getAccounts().toList();
+      if (accounts.any((element) => element.sameIdentity(newAccount))) {
+        accounts = accounts.map((e) => e.sameIdentity(newAccount) ? newAccount : e).toList();
+      } else {
+        accounts = [
+          ...accounts,
+          newAccount,
+        ];
+      }
+
+      return await _writeAccounts(accounts);
+    });
   }
 
   Future<bool?> removeAccount(AccountModel? account) async {
     if (account == null) return null;
 
     try {
-      //Try to logout user
+      // Best-effort server token revocation before deleting local account entry.
       await ref?.read(userProvider.notifier).forceLogoutUser(account);
     } catch (e) {
       log('Unable to log-out user forcing anyway $e');
     }
 
-    //Remove from local database
-    final savedAccounts = getAccounts();
-    savedAccounts.removeWhere((element) {
-      return element.sameIdentity(account);
+    return _enqueueAccountWrite(() async {
+      final savedAccounts = getAccounts();
+      savedAccounts.removeWhere((element) => element.sameIdentity(account));
+      return await _writeAccounts(savedAccounts);
     });
-    return (await saveAccounts(savedAccounts));
   }
 
   List<AccountModel> getAccounts() => _decodeAccounts().nonNulls.toList();
@@ -165,8 +194,16 @@ class SharedHelper {
     }
   }
 
-  Future<bool?> saveAccounts(List<AccountModel> accounts) async =>
-      sharedPreferences.setStringList(SharedKeys._loginCredentialsKey, accounts.map((e) => jsonEncode(e)).toList());
+  Future<bool?> _writeAccounts(List<AccountModel> accounts) {
+    final sanitized = accounts.map(_prepareAccountForStorage).toList();
+    return sharedPreferences.setStringList(
+      SharedKeys._loginCredentialsKey,
+      sanitized.map((e) => jsonEncode(e)).toList(),
+    );
+  }
+
+  Future<bool?> saveAccounts(List<AccountModel> accounts) =>
+      _enqueueAccountWrite(() => _writeAccounts(accounts));
 
   ClientSettingsModel get clientSettings {
     try {
@@ -205,18 +242,15 @@ class SharedHelper {
     sharedPreferences.setString(SharedKeys._bookViewSettingsKey, settings.toJson());
   }
 
-  Future<void> updateAccountInfo(AccountModel account) async {
-    final accounts = getAccounts();
-    await Future.microtask(() async {
-      await saveAccounts(accounts.map((e) {
-        if (e.sameIdentity(account)) {
-          return account.copyWith(
-            lastUsed: DateTime.now(),
-          );
-        } else {
-          return e;
-        }
-      }).toList());
+  Future<void> updateAccountInfo(AccountModel account) {
+    return _enqueueAccountWrite(() async {
+      final accounts = getAccounts();
+      final sanitized = _prepareAccountForStorage(
+        account.copyWith(lastUsed: DateTime.now()),
+      );
+      await _writeAccounts(
+        accounts.map((e) => e.sameIdentity(sanitized) ? sanitized : e).toList(),
+      );
     });
   }
 

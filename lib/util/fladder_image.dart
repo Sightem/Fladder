@@ -44,7 +44,7 @@ class FladderImage extends ConsumerStatefulWidget {
 
 class _FladderImageState extends ConsumerState<FladderImage> with SingleTickerProviderStateMixin {
   late final AnimationController _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
-  late final Animation<double> _fadeCurve = CurvedAnimation(parent: _fade, curve: Curves.easeIn);
+  late final CurvedAnimation _fadeCurve = CurvedAnimation(parent: _fade, curve: Curves.easeIn);
   ImageRequestSize? _requestSize;
   ImageRequestSize? _pendingSize;
   Timer? _resizeTimer;
@@ -55,6 +55,7 @@ class _FladderImageState extends ConsumerState<FladderImage> with SingleTickerPr
     if (oldWidget.image?.key != widget.image?.key) {
       _resizeTimer?.cancel();
       _requestSize = null;
+      _pendingSize = null;
       _fade.value = 0;
     }
   }
@@ -62,6 +63,7 @@ class _FladderImageState extends ConsumerState<FladderImage> with SingleTickerPr
   @override
   void dispose() {
     _resizeTimer?.cancel();
+    _fadeCurve.dispose();
     _fade.dispose();
     super.dispose();
   }
@@ -114,6 +116,7 @@ class _FladderImageState extends ConsumerState<FladderImage> with SingleTickerPr
               ),
               fit: widget.blurFit ?? widget.fit,
               height: 16,
+              errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
             ),
           if (!widget.blurOnly)
             Image(

@@ -222,7 +222,7 @@ class SeerrQuotaEntry {
   final int? remaining;
   final bool? restricted;
 
-  bool get hasRestrictions => restricted == true || limit != 0;
+  bool get hasRestrictions => restricted == true || (limit != null && limit! > 0);
 
   SeerrQuotaEntry({this.days, this.limit, this.used, this.remaining, this.restricted});
 
@@ -280,17 +280,35 @@ extension SeerrUserPermissions on SeerrUserModel {
   bool hasPermission(SeerrPermission permission) =>
       isAdmin ? true : (_permissionValue & permission.bit) == permission.bit;
 
-  bool get canManageRequests =>
-      hasPermission(SeerrPermission.manageRequests) || hasPermission(SeerrPermission.requestAdvanced);
+  bool get canManageRequests => hasPermission(SeerrPermission.manageRequests);
+
+  bool get canRequestAdvanced => hasPermission(SeerrPermission.requestAdvanced) || canManageRequests;
 
   bool get canManageUsers => hasPermission(SeerrPermission.manageUsers);
 
   bool get canViewRecent => hasPermission(SeerrPermission.recentView);
 
-  bool canRequestMedia({required bool isTv}) {
+  bool canRequestStandard({required bool isTv}) {
     final baseRequest = hasPermission(SeerrPermission.request);
     if (isTv) return baseRequest || hasPermission(SeerrPermission.requestTv);
     return baseRequest || hasPermission(SeerrPermission.requestMovie);
+  }
+
+  bool canRequest4k({required bool isTv}) {
+    final base4k = hasPermission(SeerrPermission.request4k);
+    if (isTv) return base4k || hasPermission(SeerrPermission.request4kTv);
+    return base4k || hasPermission(SeerrPermission.request4kMovie);
+  }
+
+  bool canRequestMedia({required bool isTv}) => canRequestStandard(isTv: isTv) || canRequest4k(isTv: isTv);
+
+  bool canAutoApprove({required bool isTv, bool is4k = false}) {
+    if (is4k) {
+      return hasPermission(SeerrPermission.autoApprove4k) ||
+          hasPermission(isTv ? SeerrPermission.autoApprove4kTv : SeerrPermission.autoApprove4kMovie);
+    }
+    return hasPermission(SeerrPermission.autoApprove) ||
+        hasPermission(isTv ? SeerrPermission.autoApproveTv : SeerrPermission.autoApproveMovie);
   }
 }
 
@@ -922,10 +940,11 @@ class SeerrDownloadStatus {
     this.downloadId,
   });
 
-  // Calculate download progress percentage
+  // Calculate download progress percentage (clamped to 0..100)
   double? get progressPercentage {
-    if (size == null || size == 0) return null;
-    return ((size! - (sizeLeft ?? 0)) / size!) * 100;
+    if (size == null || size! <= 0) return null;
+    final remaining = (sizeLeft ?? 0).clamp(0, size!);
+    return (((size! - remaining) / size!) * 100).clamp(0.0, 100.0);
   }
 
   factory SeerrDownloadStatus.fromJson(Map<String, dynamic> json) => _$SeerrDownloadStatusFromJson(json);
@@ -950,7 +969,13 @@ abstract class SeerrMediaInfo with _$SeerrMediaInfo {
     List<SeerrDownloadStatus>? downloadStatus4k,
   }) = _SeerrMediaInfo;
 
-  String? get primaryJellyfinMediaId => jellyfinMediaId4k ?? jellyfinMediaId;
+  String? get primaryJellyfinMediaId {
+    final id4k = jellyfinMediaId4k?.trim();
+    if (id4k != null && id4k.isNotEmpty) return id4k;
+    final idStd = jellyfinMediaId?.trim();
+    if (idStd != null && idStd.isNotEmpty) return idStd;
+    return null;
+  }
 
   SeerrMediaStatus? get mediaStatus => status != null ? SeerrMediaStatus.fromRaw(status) : null;
 
@@ -1108,7 +1133,7 @@ List<int>? _parseRequestSeasons(List<dynamic>? seasons) {
       .map<int?>((season) {
         if (season is num) return season.toInt();
         if (season is Map<String, dynamic>) {
-          final value = season['seasonNumber'] ?? season['season'] ?? season['id'];
+          final value = season['seasonNumber'] ?? season['season'];
           if (value is num) return value.toInt();
           if (value is String) return int.tryParse(value);
         }
@@ -1223,6 +1248,16 @@ enum SeerrMediaType {
         'person' => SeerrMediaType.person,
         _ => throw ArgumentError('Unknown media type: $mediaType'),
       };
+
+  static SeerrMediaType? tryFromString(String? mediaType) {
+    if (mediaType == null) return null;
+    return switch (mediaType.trim().toLowerCase()) {
+      'movie' => SeerrMediaType.movie,
+      'tvshow' || 'tv' => SeerrMediaType.tvshow,
+      'person' => SeerrMediaType.person,
+      _ => null,
+    };
+  }
 }
 
 @JsonSerializable(fieldRename: FieldRename.none, includeIfNull: true)
@@ -1319,7 +1354,7 @@ class SeerrPersonCredit {
   factory SeerrPersonCredit.fromJson(Map<String, dynamic> json) {
     return SeerrPersonCredit(
       id: (json['id'] as num?)?.toInt(),
-      mediaType: json['mediaType'] != null ? SeerrMediaType.fromString(json['mediaType'] as String) : null,
+      mediaType: SeerrMediaType.tryFromString(json['mediaType'] as String?),
       title: json['title'] as String?,
       name: json['name'] as String?,
       overview: json['overview'] as String?,
@@ -1566,9 +1601,9 @@ class SeerrCompany {
 
   factory SeerrCompany.fromJson(Map<String, dynamic> json) {
     return SeerrCompany(
-      id: json['id'] as int,
-      name: json['name'] as String,
-      logoPath: json['logo_path'] as String?,
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: (json['name'] as String?) ?? '',
+      logoPath: (json['logoPath'] as String?) ?? (json['logo_path'] as String?),
     );
   }
 
@@ -1604,12 +1639,15 @@ class SeerrSearchCompanyResponse {
 
   factory SeerrSearchCompanyResponse.fromJson(Map<String, dynamic> json) {
     return SeerrSearchCompanyResponse(
-      page: json['page'] as int?,
-      results:
-          (json['results'] as List<dynamic>?)?.map((e) => SeerrCompany.fromJson(e as Map<String, dynamic>)).toList() ??
-              [],
-      totalPages: json['total_pages'] as int?,
-      totalResults: json['total_results'] as int?,
+      page: (json['page'] as num?)?.toInt(),
+      results: (json['results'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(SeerrCompany.fromJson)
+              .where((company) => company.id > 0 && company.name.isNotEmpty)
+              .toList() ??
+          [],
+      totalPages: ((json['totalPages'] ?? json['total_pages']) as num?)?.toInt(),
+      totalResults: ((json['totalResults'] ?? json['total_results']) as num?)?.toInt(),
     );
   }
 

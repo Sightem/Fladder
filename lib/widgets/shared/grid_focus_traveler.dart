@@ -46,6 +46,7 @@ class _GridFocusTravelerState extends ConsumerState<GridFocusTraveler> {
         builder: (context) {
           if (!_initializedFocus && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || !context.mounted) return;
               final parent = Focus.of(context);
               final nodes = _childNodes(parent);
               if (nodes.isNotEmpty) {
@@ -96,6 +97,9 @@ class GridFocusTravelerPolicy extends WidgetOrderTraversalPolicy {
 
   @override
   bool inDirection(FocusNode currentNode, TraversalDirection direction) {
+    if (crossAxisCount <= 0) {
+      return super.inDirection(currentNode, direction);
+    }
     final parent = currentNode.parent;
     if (parent == null) {
       return super.inDirection(currentNode, direction);
@@ -107,6 +111,10 @@ class GridFocusTravelerPolicy extends WidgetOrderTraversalPolicy {
     if (current == -1) {
       return super.inDirection(currentNode, direction);
     }
+
+    final nodeContext = currentNode.context;
+    final isRtl = nodeContext != null && Directionality.of(nodeContext) == TextDirection.rtl;
+    final towardsSidebar = isRtl ? TraversalDirection.right : TraversalDirection.left;
 
     final itemCount = nodes.length;
     final row = current ~/ crossAxisCount;
@@ -141,10 +149,13 @@ class GridFocusTravelerPolicy extends WidgetOrderTraversalPolicy {
       return true;
     }
 
-    if (direction == TraversalDirection.left && col == 0) {
+    final atSidebarEdge = isRtl ? (col == crossAxisCount - 1 || current + 1 >= itemCount) : col == 0;
+    if (direction == towardsSidebar && atSidebarEdge) {
       lastMainFocus = currentNode;
-      navBarNode.requestFocus();
-      return true;
+      if (navBarNode.canRequestFocus && navBarNode.context?.mounted == true) {
+        navBarNode.requestFocus();
+        return true;
+      }
     }
 
     return super.inDirection(currentNode, direction);

@@ -33,7 +33,16 @@ class _AddToPlaylistState extends ConsumerState<AddToPlaylist> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.read(provider.notifier).setItems(widget.items));
+    Future.microtask(() {
+      if (!mounted) return;
+      ref.read(provider.notifier).setItems(widget.items);
+    });
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
   }
 
   @override
@@ -79,13 +88,15 @@ class _AddToPlaylistState extends ConsumerState<AddToPlaylist> {
               IconButton(
                   onPressed: controller.text.isNotEmpty
                       ? () async {
+                          final playlistName = controller.text;
                           final response = await ref.read(provider.notifier).addToNewPlaylist(
-                                name: controller.text,
+                                name: playlistName,
                               );
+                          if (!mounted) return;
                           if (context.mounted) {
                             FladderSnack.show(
                                 response.isSuccessful
-                                    ? context.localized.addedToPlaylist(controller.text)
+                                    ? context.localized.addedToPlaylist(playlistName)
                                     : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
                                 context: context);
                           }
@@ -122,7 +133,7 @@ class _AddToPlaylistState extends ConsumerState<AddToPlaylist> {
                             if (context.mounted) {
                               FladderSnack.show(
                                   response.isSuccessful
-                                      ? context.localized.addedToPlaylist(controller.text)
+                                      ? context.localized.addedToPlaylist(e.key.name)
                                       : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
                                   context: context);
                             }
@@ -168,7 +179,7 @@ class _AddToPlaylistState extends ConsumerState<AddToPlaylist> {
                                         if (context.mounted) {
                                           FladderSnack.show(
                                               response.isSuccessful
-                                                  ? context.localized.addedToPlaylist(controller.text)
+                                                  ? context.localized.addedToPlaylist(e.key.name)
                                                   : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
                                               context: context);
                                         }

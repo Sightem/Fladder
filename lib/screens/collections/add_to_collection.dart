@@ -39,7 +39,16 @@ class _AddToCollectionState extends ConsumerState<AddToCollection> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.read(provider.notifier).setItems(widget.items));
+    Future.microtask(() {
+      if (!mounted) return;
+      ref.read(provider.notifier).setItems(widget.items);
+    });
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
   }
 
   @override
@@ -88,6 +97,7 @@ class _AddToCollectionState extends ConsumerState<AddToCollection> {
                           await ref.read(provider.notifier).addToNewCollection(
                                 name: controller.text,
                               );
+                          if (!mounted) return;
                           setState(() => controller.text = '');
                         }
                       : null,
@@ -105,7 +115,7 @@ class _AddToCollectionState extends ConsumerState<AddToCollection> {
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: FocusButton(
-                        onTap: () => toggleCollection(e.key, e.value == true),
+                        onTap: () => toggleCollection(e.key, add: !(e.value == true)),
                         child: Container(
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(8),
@@ -130,7 +140,7 @@ class _AddToCollectionState extends ConsumerState<AddToCollection> {
                                   child: Checkbox(
                                     value: e.value,
                                     tristate: true,
-                                    onChanged: (value) async => toggleCollection(e.key, value ?? false),
+                                    onChanged: (value) async => toggleCollection(e.key, add: value ?? false),
                                   ),
                                 ),
                               ],
@@ -155,25 +165,17 @@ class _AddToCollectionState extends ConsumerState<AddToCollection> {
     );
   }
 
-  Future<void> toggleCollection(BoxSetModel boxSet, bool value) async {
-    if (value == true) {
-      final response = await ref.read(provider.notifier).addToCollection(boxSet: boxSet, add: false);
-      if (context.mounted) {
-        FladderSnack.show(
-            response.isSuccessful
-                ? context.localized.removedFromCollection(boxSet.name)
-                : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
-            context: context);
-      }
-    } else {
-      final response = await ref.read(provider.notifier).addToCollection(boxSet: boxSet, add: true);
-      if (context.mounted) {
-        FladderSnack.show(
-            response.isSuccessful
+  Future<void> toggleCollection(BoxSetModel boxSet, {required bool add}) async {
+    final response = await ref.read(provider.notifier).addToCollection(boxSet: boxSet, add: add);
+    if (mounted && context.mounted) {
+      FladderSnack.show(
+        response.isSuccessful
+            ? (add
                 ? context.localized.addedToCollection(boxSet.name)
-                : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
-            context: context);
-      }
+                : context.localized.removedFromCollection(boxSet.name))
+            : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
+        context: context,
+      );
     }
   }
 }

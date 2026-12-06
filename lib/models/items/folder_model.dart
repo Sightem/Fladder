@@ -45,6 +45,7 @@ class FolderModel extends ItemBaseModel with FolderModelMappable {
       items: [],
       canDelete: item.canDelete,
       canDownload: item.canDownload,
+      jellyType: item.type,
     );
   }
 }

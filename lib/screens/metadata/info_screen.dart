@@ -38,10 +38,17 @@ class ItemInfoScreenState extends ConsumerState<ItemInfoScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() {
+    Future.microtask(() async {
+      if (!mounted) return;
       focusNode.requestFocus();
-      return ref.read(provider.notifier).getItemInformation(widget.item);
+      await ref.read(provider.notifier).getItemInformation(widget.item);
     });
+  }
+
+  @override
+  void dispose() {
+    focusNode.dispose();
+    super.dispose();
   }
 
   @override

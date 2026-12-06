@@ -37,23 +37,25 @@ final pigeonPlayerSettingsSyncProvider = Provider<void>((ref) {
             Screensaver.time => pigeon.Screensaver.time,
             Screensaver.black => pigeon.Screensaver.black,
           },
-          skipTypes: value.segmentSkipSettings.map(
-            (key, value) => MapEntry(
-              switch (key) {
-                MediaSegmentType.unknown => pigeon.SegmentType.intro,
-                MediaSegmentType.commercial => pigeon.SegmentType.commercial,
-                MediaSegmentType.preview => pigeon.SegmentType.preview,
-                MediaSegmentType.recap => pigeon.SegmentType.recap,
-                MediaSegmentType.outro => pigeon.SegmentType.outro,
-                MediaSegmentType.intro => pigeon.SegmentType.intro,
-              },
-              switch (value) {
-                SegmentSkip.none => pigeon.SegmentSkip.none,
-                SegmentSkip.askToSkip => pigeon.SegmentSkip.ask,
-                SegmentSkip.skipOnce => pigeon.SegmentSkip.skipOnce,
-                SegmentSkip.skip => pigeon.SegmentSkip.skip,
-              },
-            ),
+          skipTypes: Map.fromEntries(
+            value.segmentSkipSettings.entries.where((entry) => entry.key != MediaSegmentType.unknown).map(
+                  (entry) => MapEntry(
+                    switch (entry.key) {
+                      MediaSegmentType.unknown => pigeon.SegmentType.intro,
+                      MediaSegmentType.commercial => pigeon.SegmentType.commercial,
+                      MediaSegmentType.preview => pigeon.SegmentType.preview,
+                      MediaSegmentType.recap => pigeon.SegmentType.recap,
+                      MediaSegmentType.outro => pigeon.SegmentType.outro,
+                      MediaSegmentType.intro => pigeon.SegmentType.intro,
+                    },
+                    switch (entry.value) {
+                      SegmentSkip.none => pigeon.SegmentSkip.none,
+                      SegmentSkip.askToSkip => pigeon.SegmentSkip.ask,
+                      SegmentSkip.skipOnce => pigeon.SegmentSkip.skipOnce,
+                      SegmentSkip.skip => pigeon.SegmentSkip.skip,
+                    },
+                  ),
+                ),
           ),
           themeColor: color,
           autoNextType: switch (value.nextVideoType) {

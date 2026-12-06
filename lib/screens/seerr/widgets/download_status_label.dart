@@ -30,14 +30,15 @@ class DownloadStatusLabel extends StatelessWidget {
     num totalRemaining = 0;
 
     for (final download in relevantDownloads) {
-      if (download.size != null) {
-        totalSize += download.size!;
-        totalRemaining += download.sizeLeft ?? 0;
+      final size = download.size;
+      if (size != null && size > 0) {
+        totalSize += size;
+        totalRemaining += (download.sizeLeft ?? 0).clamp(0, size);
       }
     }
 
     final hasDownloads = totalSize > 0;
-    final percentage = hasDownloads ? ((totalSize - totalRemaining) / totalSize) * 100 : 0.0;
+    final percentage = hasDownloads ? (((totalSize - totalRemaining) / totalSize) * 100).clamp(0.0, 100.0) : 0.0;
 
     if (hasDownloads) {
       String downloadLabel = context.localized.processing;
@@ -66,7 +67,7 @@ class DownloadStatusLabel extends StatelessWidget {
               width: 16,
               height: 16,
               child: CircularProgressIndicator(
-                value: percentage / 100,
+                value: (percentage / 100).clamp(0.0, 1.0),
                 strokeWidth: 2,
                 backgroundColor: theme.colorScheme.onPrimaryContainer.withAlpha(50),
                 valueColor: AlwaysStoppedAnimation(

@@ -23,13 +23,26 @@ class ScrollStatePosition extends ConsumerStatefulWidget {
 }
 
 class _ScrollStatePositionState extends ConsumerState<ScrollStatePosition> {
-  late final ScrollController _scrollController = widget.controller ?? ScrollController();
+  late ScrollController _scrollController = widget.controller ?? ScrollController();
   ScrollState _scrollState = ScrollState.top;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void didUpdateWidget(covariant ScrollStatePosition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _scrollController.removeListener(_onScroll);
+      if (oldWidget.controller == null) {
+        _scrollController.dispose();
+      }
+      _scrollController = widget.controller ?? ScrollController();
+      _scrollController.addListener(_onScroll);
+    }
   }
 
   @override
@@ -42,6 +55,7 @@ class _ScrollStatePositionState extends ConsumerState<ScrollStatePosition> {
   }
 
   void _onScroll() {
+    if (!mounted || !_scrollController.hasClients) return;
     final position = _scrollController.position;
     final newState = () {
       if (position.pixels == 0) return ScrollState.top;

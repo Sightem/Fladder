@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:fladder/providers/settings/subtitle_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/util/color_extensions.dart';
 
@@ -106,15 +105,18 @@ class SubtitleSettingsModel {
   factory SubtitleSettingsModel.fromJson(String source) => SubtitleSettingsModel.fromMap(json.decode(source));
 
   factory SubtitleSettingsModel.fromMap(Map<String, dynamic> map) {
+    final fontWeightValue = (map['fontWeight'] as num?)?.toInt();
     return const SubtitleSettingsModel().copyWith(
-      fontSize: map['fontSize'] as double?,
-      fontWeight: FontWeight.values.firstWhereOrNull((element) => element.value == map['fontWeight'] as int?),
-      verticalOffset: map['verticalOffset'] as double?,
+      fontSize: (map['fontSize'] as num?)?.toDouble(),
+      fontWeight: fontWeightValue != null
+          ? FontWeight.values.firstWhereOrNull((element) => element.value == fontWeightValue)
+          : null,
+      verticalOffset: (map['verticalOffset'] as num?)?.toDouble(),
       color: colorFromJson(map['color']),
       outlineColor: colorFromJson(map['outlineColor']),
-      outlineSize: map['outlineSize'] as double?,
+      outlineSize: (map['outlineSize'] as num?)?.toDouble(),
       backGroundColor: colorFromJson(map['backGroundColor']),
-      shadow: map['shadow'] as double?,
+      shadow: (map['shadow'] as num?)?.toDouble(),
     );
   }
 
@@ -169,38 +171,39 @@ class SubtitleText extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillScreen));
-    final fontSize = ref.read(subtitleSettingsProvider.select((value) => value.fontSize));
+    final fontSize = subModel.fontSize;
 
     return Padding(
       padding: (fillScreen ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right))
           .add(const EdgeInsets.all(16)),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final textScale = MediaQuery.textScalerOf(context).scale((fontSize *
-              math.sqrt(
-                ((constraints.maxWidth * constraints.maxHeight) /
-                        (kTextScaleFactorReferenceWidth * kTextScaleFactorReferenceHeight))
-                    .clamp(0.0, 1.0),
-              )));
+          final mediaSize = MediaQuery.sizeOf(context);
+          final double safeWidth = constraints.maxWidth.isFinite ? constraints.maxWidth : mediaSize.width;
+          final double safeAvailableHeight =
+              constraints.maxHeight.isFinite ? constraints.maxHeight : mediaSize.height;
+
+          final double areaRatio = (safeWidth > 0 && safeAvailableHeight > 0)
+              ? ((safeWidth * safeAvailableHeight) /
+                      (kTextScaleFactorReferenceWidth * kTextScaleFactorReferenceHeight))
+                  .clamp(0.0, 1.0)
+              : 0.0;
+          final double rawTextScale = MediaQuery.textScalerOf(context).scale(fontSize * math.sqrt(areaRatio));
+          final double textScale = rawTextScale.isFinite ? rawTextScale : fontSize;
 
           double getTextHeight(BuildContext context, String text, TextStyle style) {
             final TextPainter textPainter = TextPainter(
               text: TextSpan(text: text, style: style),
               textDirection: TextDirection.ltr,
               textScaler: MediaQuery.textScalerOf(context),
-            )..layout(minWidth: 0, maxWidth: double.infinity);
+            )..layout(minWidth: 0, maxWidth: safeWidth > 32 ? safeWidth - 32 : double.infinity);
 
             return textPainter.height;
           }
 
-          double availableHeight = constraints.maxHeight;
-
-          final double safeAvailableHeight =
-              availableHeight.isFinite ? availableHeight : MediaQuery.of(context).size.height;
-
           final double desiredPosition = (safeAvailableHeight * offset).clamp(0.0, double.infinity);
 
-          double textHeight = getTextHeight(context, text, subModel.style);
+          double textHeight = getTextHeight(context, text, subModel.style.copyWith(fontSize: textScale));
           final double safeTextHeight = textHeight.isFinite ? textHeight : 0.0;
 
           final double maxPosition = math.max(0.0, safeAvailableHeight - safeTextHeight);

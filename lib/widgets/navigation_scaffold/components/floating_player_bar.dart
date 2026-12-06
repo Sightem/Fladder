@@ -38,7 +38,7 @@ class _CurrentlyPlayingBarState extends ConsumerState<FloatingPlayerBar> {
   bool showExpandButton = false;
 
   Future<void> openFullScreenPlayer() async {
-    final isDesktop = (AdaptiveLayout.maybeOf(context)?.data.isDesktop ?? false) || kIsWeb;
+    final isDesktop = (AdaptiveLayout.maybeOf(context)?.data.isDesktop ?? false) && !kIsWeb;
     final rootNav = Navigator.of(context, rootNavigator: true);
     final refreshState = RefreshState.maybeOf(context);
     final videoPlayer = ref.read(videoPlayerProvider);
@@ -95,10 +95,9 @@ class _CurrentlyPlayingBarState extends ConsumerState<FloatingPlayerBar> {
               },
             ),
             action: () {
-              final player = ref.read(videoPlayerProvider);
               final playerVolume = ref.read(videoPlayerSettingsProvider.select((value) => value.volume));
               final volume = playerVolume == 0 ? 100.0 : 0.0;
-              player.setVolume(volume);
+              ref.read(videoPlayerSettingsProvider.notifier).setVolume(volume);
             }),
       ItemActionButton(
         label: Text(isFavourite ? context.localized.removeAsFavorite : context.localized.addAsFavorite),

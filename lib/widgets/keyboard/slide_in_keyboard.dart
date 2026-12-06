@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'package:auto_route/auto_route.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:fladder/screens/shared/animated_fade_size.dart';
@@ -50,41 +49,46 @@ Future<T?> openKeyboard<T>(
   VoidCallback? onChanged,
 }) async {
   isKeyboardOpen.value = true;
-  await showGeneralDialog(
-    context: context,
-    transitionDuration: const Duration(milliseconds: 175),
-    barrierDismissible: true,
-    barrierColor: Colors.transparent,
-    barrierLabel: 'Custom keyboard',
-    useRootNavigator: true,
-    fullscreenDialog: true,
-    transitionBuilder: (context, animation, secondaryAnimation, child) {
-      return SlideTransition(
-        position: Tween(begin: const Offset(-1, 0), end: const Offset(0, 0)).animate(
-          animation,
-        ),
-        child: child,
-      );
-    },
-    pageBuilder: (context, animation1, animation2) {
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: _SlideInKeyboard(
-          controller: controller,
-          onChanged: onChanged ?? () {},
-          onClose: () {
-            context.router.pop();
-            isKeyboardOpen.value = false;
-            return null;
-          },
-          inputType: inputType,
-          inputAction: inputAction,
-          searchQuery: searchQuery,
-        ),
-      );
-    },
-  );
-  isKeyboardOpen.value = false;
+  try {
+    await showGeneralDialog(
+      context: context,
+      transitionDuration: const Duration(milliseconds: 175),
+      barrierDismissible: true,
+      barrierColor: Colors.transparent,
+      barrierLabel: 'Custom keyboard',
+      useRootNavigator: true,
+      fullscreenDialog: true,
+      transitionBuilder: (context, animation, secondaryAnimation, child) {
+        return SlideTransition(
+          position: Tween(begin: const Offset(-1, 0), end: const Offset(0, 0)).animate(
+            animation,
+          ),
+          child: child,
+        );
+      },
+      pageBuilder: (dialogContext, animation1, animation2) {
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: _SlideInKeyboard(
+            controller: controller,
+            onChanged: onChanged ?? () {},
+            onClose: () {
+              if (dialogContext.mounted) {
+                Navigator.of(dialogContext).pop();
+              }
+              isKeyboardOpen.value = false;
+              return null;
+            },
+            inputType: inputType,
+            inputAction: inputAction,
+            searchQuery: searchQuery,
+          ),
+        );
+      },
+    );
+  } finally {
+    isKeyboardOpen.value = false;
+  }
   return null;
 }
 
@@ -166,7 +170,9 @@ class _CustomKeyboardViewState extends State<_CustomKeyboardView> {
   final FocusNode keyboardOpenFocusNode = FocusNode();
 
   Future<void> startUpdate(String text) async {
+    if (!mounted) return;
     final newValues = await widget.searchQuery?.call(widget.controller.text) ?? [];
+    if (!mounted) return;
     searchQueryResults.value = newValues;
   }
 
@@ -174,6 +180,7 @@ class _CustomKeyboardViewState extends State<_CustomKeyboardView> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((value) {
+      if (!mounted) return;
       startUpdate(widget.controller.text);
     });
   }
@@ -264,20 +271,30 @@ class _CustomKeyboardViewState extends State<_CustomKeyboardView> {
               ),
             Flexible(
               child: AlphaNumericKeyboard(
-                onCharacter: (value) => setState(() {
-                  widget.controller.text += value;
-                  startUpdate(widget.controller.text);
-                }),
-                keyboardType: widget.keyboardType ?? TextInputType.name,
-                keyboardActionType: widget.keyboardActionType ?? TextInputAction.done,
-                onBackspace: () {
+                onCharacter: (value) {
                   setState(() {
-                    widget.controller.text = widget.controller.text.substring(0, widget.controller.text.length - 1);
+                    widget.controller.text += value;
                     widget.onChanged();
                   });
                   startUpdate(widget.controller.text);
                 },
-                onClear: () => setState(() => widget.controller.clear()),
+                keyboardType: widget.keyboardType ?? TextInputType.name,
+                keyboardActionType: widget.keyboardActionType ?? TextInputAction.done,
+                onBackspace: () {
+                  if (widget.controller.text.isEmpty) return;
+                  setState(() {
+                    widget.controller.text = widget.controller.text.characters.skipLast(1).toString();
+                    widget.onChanged();
+                  });
+                  startUpdate(widget.controller.text);
+                },
+                onClear: () {
+                  setState(() {
+                    widget.controller.clear();
+                    widget.onChanged();
+                  });
+                  startUpdate(widget.controller.text);
+                },
                 onDone: widget.onClose,
               ),
             ),

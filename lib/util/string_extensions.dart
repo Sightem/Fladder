@@ -9,7 +9,8 @@ extension StringExtensions on String {
   }
 
   String rtrim([String? chars]) {
-    var pattern = chars != null ? RegExp('[$chars]+\$') : RegExp(r'\s+$');
+    if (chars != null && chars.isEmpty) return this;
+    var pattern = chars != null ? RegExp('[${RegExp.escape(chars)}]+\$') : RegExp(r'\s+$');
     return replaceAll(pattern, '');
   }
 
@@ -78,13 +79,13 @@ extension StringExtensions on String {
 
 extension ListExtensions on List<String> {
   String flatString({int count = 3}) {
-    return take(3).map((e) => e.capitalize()).join(" | ");
+    return take(count).map((e) => e.capitalize()).join(" | ");
   }
 }
 
 extension GenreExtensions on List<GenreItems> {
   String flatString({int count = 3}) {
-    return take(3).map((e) => e.name.capitalize()).join(" | ");
+    return take(count).map((e) => e.name.capitalize()).join(" | ");
   }
 }
 

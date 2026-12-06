@@ -59,10 +59,10 @@ enum LayoutMode {
         LayoutMode.dual => context.localized.layoutModeDual,
       };
 
-  bool operator >(ViewSize other) => index > other.index;
-  bool operator >=(ViewSize other) => index >= other.index;
-  bool operator <(ViewSize other) => index < other.index;
-  bool operator <=(ViewSize other) => index <= other.index;
+  bool operator >(LayoutMode other) => index > other.index;
+  bool operator >=(LayoutMode other) => index >= other.index;
+  bool operator <(LayoutMode other) => index < other.index;
+  bool operator <=(LayoutMode other) => index <= other.index;
 }
 
 class AdaptiveLayout extends InheritedWidget {
@@ -145,10 +145,10 @@ class AdaptiveLayoutBuilder extends ConsumerStatefulWidget {
 
 class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
   List<LayoutPoints> layoutPoints = [
-    LayoutPoints(start: 0, end: 599, type: ViewSize.phone),
-    LayoutPoints(start: 600, end: 1919, type: ViewSize.tablet),
+    LayoutPoints(start: 0, end: 600, type: ViewSize.phone),
+    LayoutPoints(start: 600, end: 1920, type: ViewSize.tablet),
     LayoutPoints(start: 1920, end: 2560, type: ViewSize.desktop),
-    LayoutPoints(start: 2561, end: double.infinity, type: ViewSize.television),
+    LayoutPoints(start: 2560, end: double.infinity, type: ViewSize.television),
   ];
   late ViewSize viewSize = ViewSize.tablet;
   late LayoutMode layoutMode = LayoutMode.single;
@@ -162,13 +162,25 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       checkLeanBackMode();
     });
   }
 
+  @override
+  void dispose() {
+    for (final controller in scrollControllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
   Future<void> checkLeanBackMode() async {
+    if (!mounted) return;
     if (ref.read(clientSettingsProvider).forceLeanBackMode) return;
-    if (ref.read(argumentsStateProvider).leanBackMode || await resolveLeanBackEnabled()) {
+    final shouldEnable = ref.read(argumentsStateProvider).leanBackMode || await resolveLeanBackEnabled();
+    if (!mounted) return;
+    if (shouldEnable) {
       ref.read(clientSettingsProvider.notifier).setForceLeanBackMode(true);
     }
   }
@@ -190,18 +202,21 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
   }
 
   void calculateLayout() {
+    final width = MediaQuery.sizeOf(context).width;
     ViewSize? newType;
     for (var element in layoutPoints) {
-      if (MediaQuery.of(context).size.width > element.start && MediaQuery.of(context).size.width < element.end) {
+      if (width >= element.start && width < element.end) {
         newType = element.type;
+        break;
       }
     }
     viewSize = newType ?? ViewSize.tablet;
   }
 
   void calculateSize() {
+    final width = MediaQuery.sizeOf(context).width;
     LayoutMode newSize;
-    if (MediaQuery.of(context).size.width > 0 && MediaQuery.of(context).size.width < 960) {
+    if (width >= 0 && width < 960) {
       newSize = LayoutMode.single;
     } else {
       newSize = LayoutMode.dual;

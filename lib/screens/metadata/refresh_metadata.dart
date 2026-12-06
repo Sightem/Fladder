@@ -35,6 +35,7 @@ class _RefreshPopupDialogState extends ConsumerState<RefreshPopupDialog> {
   MetadataRefresh refreshMode = MetadataRefresh.defaultRefresh;
   bool replaceAllMetadata = false;
   bool replaceTrickplayImages = false;
+  bool _submitting = false;
 
   @override
   Widget build(BuildContext context) {
@@ -114,19 +115,41 @@ class _RefreshPopupDialogState extends ConsumerState<RefreshPopupDialog> {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       FilledButton(
-                          onPressed: () async {
-                            await FladderSnack.showResponse(
-                              ref.read(userProvider.notifier).refreshMetaData(
-                                    widget.itemId,
-                                    metadataRefreshMode: refreshMode,
-                                    replaceAllMetadata: replaceAllMetadata,
+                          onPressed: _submitting
+                              ? null
+                              : () async {
+                                  setState(() => _submitting = true);
+                                  try {
+                                    final response = await FladderSnack.showResponse(
+                                      ref.read(userProvider.notifier).refreshMetaData(
+                                            widget.itemId,
+                                            metadataRefreshMode: refreshMode,
+                                            replaceAllMetadata: replaceAllMetadata,
+                                            replaceTrickplayImages: replaceTrickplayImages,
+                                          ),
+                                      successTitle: context.localized.scanningName(widget.name),
+                                    );
+                                    if (response.isSuccess && context.mounted) {
+                                      Navigator.of(context).pop();
+                                    }
+                                  } catch (_) {
+                                    // FladderSnack.showResponse already notified the user; keep dialog open on failure.
+                                  } finally {
+                                    if (mounted) {
+                                      setState(() => _submitting = false);
+                                    }
+                                  }
+                                },
+                          child: _submitting
+                              ? SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Theme.of(context).colorScheme.onPrimary,
                                   ),
-                              successTitle: context.localized.scanningName(widget.name),
-                            );
-
-                            Navigator.of(context).pop();
-                          },
-                          child: Text(context.localized.refresh)),
+                                )
+                              : Text(context.localized.refresh)),
                     ],
                   ),
                 ),

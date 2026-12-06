@@ -11,10 +11,13 @@ import 'package:fladder/models/account_model.dart';
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/last_seen_notifications_model.dart';
 import 'package:fladder/models/notification_model.dart';
+import 'package:fladder/providers/settings/network_settings_provider.dart';
 import 'package:fladder/providers/shared_provider.dart';
 import 'package:fladder/seerr/seerr_chopper_service.dart';
 import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/services/notification_service.dart';
+import 'package:fladder/util/http_overrides_helper.dart';
+import 'package:fladder/util/network_http_config.dart';
 import 'package:fladder/util/notification_helpers.dart';
 
 const String updateTaskName = 'nl.jknaapen.fladder.update_notifications_check';
@@ -52,6 +55,16 @@ Future<LastSeenNotificationsModel?> performHeadlessUpdateCheck(
     log("Starting background update check at $currentDate (debug: $debug, includeHiddenViews: $includeHiddenViews)");
 
     final prefs = await SharedPreferences.getInstance();
+    final networkSettings = NetworkSettingsState.fromSharedPreferences(prefs);
+    NetworkHttpConfig.customHeaders = networkSettings.customHeaders;
+    applyTlsTrustOverride(allowSelfSignedCerts: networkSettings.allowSelfSignedCerts);
+
+    try {
+      await NotificationService.init();
+    } catch (e) {
+      log('Background notification service init warning: $e');
+    }
+
     final sharedHelper = SharedHelper(sharedPreferences: prefs);
 
     final accounts = sharedHelper
@@ -71,6 +84,8 @@ Future<LastSeenNotificationsModel?> performHeadlessUpdateCheck(
     final l10n = await AppLocalizations.delegate.load(workerLocale);
 
     var lastSeenStore = sharedHelper.lastSeenNotifications;
+    var anyAttempted = false;
+    var allSucceeded = true;
 
     for (final account in accounts) {
       final baseUrl =
@@ -78,6 +93,8 @@ Future<LastSeenNotificationsModel?> performHeadlessUpdateCheck(
       if (baseUrl.isEmpty && !(account.seerrRequestsEnabled && account.seerrCredentials?.isConfigured == true)) {
         continue;
       }
+      NetworkHttpConfig.registerServerUrl(baseUrl);
+      NetworkHttpConfig.registerServerUrl(account.seerrCredentials?.serverUrl);
 
       try {
         final useHidden = includeHiddenViews || account.includeHiddenViews;
@@ -87,7 +104,8 @@ Future<LastSeenNotificationsModel?> performHeadlessUpdateCheck(
         final List<NotificationModel> accountNotifications = [];
 
         if (account.updateNotificationsEnabled) {
-          final newNotifications = await _fetchAndNotifyLatestItemsForAccount(
+          anyAttempted = true;
+          final result = await _fetchAndNotifyLatestItemsForAccount(
             account,
             l10n,
             limit,
@@ -95,18 +113,21 @@ Future<LastSeenNotificationsModel?> performHeadlessUpdateCheck(
             debug,
             lastUpdateCheck,
           );
-          accountNotifications.addAll(newNotifications);
+          if (!result.succeeded) allSucceeded = false;
+          accountNotifications.addAll(result.notifications);
         }
 
         if (account.seerrRequestsEnabled && account.seerrCredentials?.isConfigured == true) {
-          final seerrNotifications = await _fetchAndNotifySeerrRequestsForAccount(
+          anyAttempted = true;
+          final result = await _fetchAndNotifySeerrRequestsForAccount(
             account,
             l10n,
             10,
             debug,
             lastUpdateCheck,
           );
-          accountNotifications.addAll(seerrNotifications);
+          if (!result.succeeded) allSucceeded = false;
+          accountNotifications.addAll(result.notifications);
         }
 
         if (accountNotifications.isNotEmpty) {
@@ -118,14 +139,17 @@ Future<LastSeenNotificationsModel?> performHeadlessUpdateCheck(
           );
         }
       } catch (e) {
+        allSucceeded = false;
         log('Error fetching latest items for account ${account.id}: $e');
         continue;
       }
     }
 
-    lastSeenStore = lastSeenStore.copyWith(
-      updatedAt: currentDate,
-    );
+    if (anyAttempted && allSucceeded) {
+      lastSeenStore = lastSeenStore.copyWith(
+        updatedAt: currentDate,
+      );
+    }
 
     await sharedHelper.setLastSeenNotifications(lastSeenStore);
 
@@ -146,7 +170,7 @@ Future<LastSeenNotificationsModel?> performHeadlessUpdateCheck(
   }
 }
 
-Future<List<NotificationModel>> _fetchAndNotifyLatestItemsForAccount(
+Future<({List<NotificationModel> notifications, bool succeeded})> _fetchAndNotifyLatestItemsForAccount(
   AccountModel account,
   AppLocalizations l10n,
   int limit,
@@ -156,7 +180,7 @@ Future<List<NotificationModel>> _fetchAndNotifyLatestItemsForAccount(
 ) async {
   try {
     final baseUrl = account.credentials.url.isNotEmpty ? account.credentials.url : (account.credentials.localUrl ?? '');
-    if (baseUrl.isEmpty) return [];
+    if (baseUrl.isEmpty) return (notifications: const <NotificationModel>[], succeeded: false);
 
     final dtoItems = await NotificationHelpers.fetchLatestItems(
       baseUrl,
@@ -168,7 +192,7 @@ Future<List<NotificationModel>> _fetchAndNotifyLatestItemsForAccount(
     );
 
     final items = dtoItems.map((d) => ItemBaseModel.fromBaseDto(d, null)).toList();
-    if (items.isEmpty) return [];
+    if (items.isEmpty) return (notifications: const <NotificationModel>[], succeeded: true);
 
     final newNotifications = NotificationModel.createList(
       items,
@@ -190,14 +214,14 @@ Future<List<NotificationModel>> _fetchAndNotifyLatestItemsForAccount(
 
     log("Fetched ${items.length} items for account ${account.id} (${account.credentials.serverName}), checking against last seen data");
 
-    return newNotifications;
+    return (notifications: newNotifications, succeeded: true);
   } catch (e) {
     log('Error fetching latest items for account ${account.id}: $e');
-    return [];
+    return (notifications: const <NotificationModel>[], succeeded: false);
   }
 }
 
-Future<List<NotificationModel>> _fetchAndNotifySeerrRequestsForAccount(
+Future<({List<NotificationModel> notifications, bool succeeded})> _fetchAndNotifySeerrRequestsForAccount(
   AccountModel account,
   AppLocalizations l10n,
   int limit,
@@ -207,7 +231,9 @@ Future<List<NotificationModel>> _fetchAndNotifySeerrRequestsForAccount(
   SeerrChopperService? seerrApi;
   try {
     final seerrCredentials = account.seerrCredentials;
-    if (seerrCredentials == null || !seerrCredentials.isConfigured) return [];
+    if (seerrCredentials == null || !seerrCredentials.isConfigured) {
+      return (notifications: const <NotificationModel>[], succeeded: true);
+    }
 
     final seerrBase = seerrCredentials.serverUrl.endsWith('/')
         ? seerrCredentials.serverUrl.substring(0, seerrCredentials.serverUrl.length - 1)
@@ -224,7 +250,7 @@ Future<List<NotificationModel>> _fetchAndNotifySeerrRequestsForAccount(
       seerrCredentials,
     );
 
-    if (newRequests.isEmpty) return [];
+    if (newRequests.isEmpty) return (notifications: const <NotificationModel>[], succeeded: true);
 
     final List<NotificationModel> seerrNotifications = [];
 
@@ -298,10 +324,10 @@ Future<List<NotificationModel>> _fetchAndNotifySeerrRequestsForAccount(
       summaryText,
     );
 
-    return seerrNotifications;
+    return (notifications: seerrNotifications, succeeded: true);
   } catch (e) {
     log('Error fetching Seerr requests for account ${account.id}: $e');
-    return [];
+    return (notifications: const <NotificationModel>[], succeeded: false);
   } finally {
     seerrApi?.client.dispose();
   }

@@ -28,7 +28,12 @@ class AutoRouter extends RootStackRouter {
   final WidgetRef ref;
 
   @override
-  List<AutoRouteGuard> get guards => [...super.guards, AuthGuard(ref: ref)];
+  List<AutoRouteGuard> get guards => [
+        ...super.guards,
+        LockScreenGuard(ref: ref),
+        AuthGuard(ref: ref),
+        ControlPanelAdminGuard(ref: ref),
+      ];
 
   @override
   RouteType get defaultRouteType => const RouteType.adaptive();
@@ -122,6 +127,11 @@ final List<AutoRoute> _controlPanelRoutes = [
   AutoRoute(page: ControlLiveTvRoute.page, path: 'live-tv', maintainState: false),
 ];
 
+final Set<String> _controlPanelRouteNames = {
+  ControlPanelRoute.name,
+  ..._controlPanelRoutes.map((route) => route.name),
+};
+
 class LockScreenGuard extends AutoRouteGuard {
   final WidgetRef ref;
 
@@ -129,12 +139,36 @@ class LockScreenGuard extends AutoRouteGuard {
 
   @override
   Future<void> onNavigation(NavigationResolver resolver, StackRouter router) async {
-    if (ref.read(lockScreenActiveProvider) && resolver.routeName != const LockRoute().routeName) {
-      router.replace(const LockRoute());
+    if (ref.read(lockScreenActiveProvider) &&
+        resolver.routeName != LockRoute.name &&
+        resolver.routeName != LoginRoute.name &&
+        resolver.routeName != SplashRoute.name) {
+      if (router.current.name == LockRoute.name) {
+        resolver.next(false);
+      } else {
+        resolver.redirectUntil(const LockRoute());
+      }
       return;
-    } else {
-      return resolver.next(true);
     }
+    resolver.next(true);
+  }
+}
+
+class ControlPanelAdminGuard extends AutoRouteGuard {
+  final WidgetRef ref;
+
+  const ControlPanelAdminGuard({required this.ref});
+
+  @override
+  Future<void> onNavigation(NavigationResolver resolver, StackRouter router) async {
+    if (_controlPanelRouteNames.contains(resolver.routeName)) {
+      final isAdmin = ref.read(userProvider)?.policy?.isAdministrator ?? false;
+      if (!isAdmin) {
+        resolver.next(false);
+        return;
+      }
+    }
+    resolver.next(true);
   }
 }
 
@@ -146,6 +180,7 @@ class AuthGuard extends AutoRouteGuard {
   @override
   Future<void> onNavigation(NavigationResolver resolver, StackRouter router) async {
     if (resolver.route == router.current.route) {
+      resolver.next(false);
       return;
     }
 
@@ -154,13 +189,15 @@ class AuthGuard extends AutoRouteGuard {
         resolver.routeName == SplashRoute().routeName) {
       // We assume the last main focus is no longer active after navigating
       lastMainFocus = null;
-      return resolver.next(true);
+      resolver.next(true);
+      return;
     }
 
     resolver.redirectUntil(SplashRoute(loggedIn: (value) {
       if (value) {
         resolver.next(true);
       } else {
+        resolver.next(false);
         router.replace(LoginRoute());
       }
     }));

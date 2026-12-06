@@ -41,19 +41,19 @@ class UserParentalControlTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = ref.read(controlUsersProvider.notifier);
 
-    final currentRating = parentalRatings.entries.firstWhereOrNull(
-          (element) {
-            if (currentPolicy?.maxParentalRating == -1 && currentPolicy?.maxParentalSubRating == -1) {
-              return false;
-            }
-            if (currentPolicy?.maxParentalSubRating == -1) {
-              return element.key?.score == currentPolicy?.maxParentalRating;
-            }
-            return element.key?.score == currentPolicy?.maxParentalRating &&
-                element.key?.subScore == currentPolicy?.maxParentalSubRating;
-          },
-        ) ??
-        parentalRatings.entries.firstOrNull;
+    final hasMaxRating =
+        currentPolicy?.maxParentalRating != null && currentPolicy?.maxParentalRating != -1;
+    final currentRating = !hasMaxRating
+        ? null
+        : parentalRatings.entries.firstWhereOrNull(
+            (element) {
+              if (currentPolicy?.maxParentalSubRating == null || currentPolicy?.maxParentalSubRating == -1) {
+                return element.key?.score == currentPolicy?.maxParentalRating;
+              }
+              return element.key?.score == currentPolicy?.maxParentalRating &&
+                  element.key?.subScore == currentPolicy?.maxParentalSubRating;
+            },
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -65,22 +65,33 @@ class UserParentalControlTab extends ConsumerWidget {
             SettingsListTile(
               label: Text(context.localized.maxParentalRating),
               trailing: EnumBox(
-                current: currentRating?.value.map((e) => e.name).join('/') ?? "",
-                itemBuilder: (BuildContext context) => parentalRatings.entries
-                    .map(
-                      (rating) => ItemActionButton(
-                        label: Text(rating.value.map((e) => e.name).join('/')),
-                        action: () {
-                          provider.updateSelectedUserPolicy(
-                            currentPolicy?.copyWith(
-                              maxParentalRating: rating.key?.score ?? -1,
-                              maxParentalSubRating: rating.key?.subScore ?? -1,
-                            ),
-                          );
-                        },
-                      ),
-                    )
-                    .toList(),
+                current: currentRating?.value.map((e) => e.name).join('/') ?? context.localized.none,
+                itemBuilder: (BuildContext context) => [
+                  ItemActionButton(
+                    label: Text(context.localized.none),
+                    action: () {
+                      provider.updateSelectedUserPolicy(
+                        currentPolicy?.copyWithWrapped(
+                          maxParentalRating: const Wrapped.value(null),
+                          maxParentalSubRating: const Wrapped.value(null),
+                        ),
+                      );
+                    },
+                  ),
+                  ...parentalRatings.entries.map(
+                    (rating) => ItemActionButton(
+                      label: Text(rating.value.map((e) => e.name).join('/')),
+                      action: () {
+                        provider.updateSelectedUserPolicy(
+                          currentPolicy?.copyWithWrapped(
+                            maxParentalRating: Wrapped.value(rating.key?.score),
+                            maxParentalSubRating: Wrapped.value(rating.key?.subScore),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

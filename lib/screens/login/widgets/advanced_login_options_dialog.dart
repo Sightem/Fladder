@@ -95,11 +95,17 @@ class _AdvancedLoginOptionsDialogState extends ConsumerState<_AdvancedLoginOptio
     try {
       final result = await probeAndNormalizeUrl(url, probeSeerrUrl);
       if (!mounted) return;
-      if (result.probed) {
+      if (result.url.isEmpty) {
+        _warning = context.localized.invalidUrl;
+      } else if (result.probed) {
         Navigator.of(context).pop(result.url);
       } else {
         seerrUrlController.text = result.url;
         _warning = context.localized.seerrUrlSchemeWarning;
+      }
+    } catch (_) {
+      if (mounted) {
+        _warning = context.localized.invalidUrl;
       }
     } finally {
       if (mounted) setState(() => _probing = false);

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/providers/items/identify_provider.dart';
 import 'package:fladder/screens/shared/adaptive_dialog.dart';
@@ -14,19 +15,28 @@ import 'package:fladder/screens/shared/focused_outlined_text_field.dart';
 import 'package:fladder/util/custom_cache_manager.dart';
 import 'package:fladder/util/list_padding.dart';
 import 'package:fladder/util/localization_helper.dart';
+import 'package:fladder/util/refresh_state.dart';
+import 'package:fladder/util/string_extensions.dart';
 
-Future<void> showIdentifyScreen(BuildContext context, ItemBaseModel item) async {
-  return showDialogAdaptive(
+Future<bool> showIdentifyScreen(BuildContext context, ItemBaseModel item) async {
+  var updated = false;
+  await showDialogAdaptive(
     context: context,
     builder: (context) => IdentifyScreen(
       item: item,
+      onIdentified: () => updated = true,
     ),
   );
+  if (updated && context.mounted) {
+    context.refreshData();
+  }
+  return updated;
 }
 
 class IdentifyScreen extends ConsumerStatefulWidget {
   final ItemBaseModel item;
-  const IdentifyScreen({required this.item, super.key});
+  final VoidCallback? onIdentified;
+  const IdentifyScreen({required this.item, this.onIdentified, super.key});
 
   @override
   ConsumerState<ConsumerStatefulWidget> createState() => _IdentifyScreenState();
@@ -96,7 +106,11 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
       }
     });
 
-    Future.microtask(() => ref.read(provider.notifier).fetchInformation());
+    Future.microtask(() {
+      if (mounted) {
+        ref.read(provider.notifier).fetchInformation();
+      }
+    });
   }
 
   @override
@@ -188,6 +202,7 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
                 onPressed: !processing
                     ? () async {
                         await ref.read(provider.notifier).remoteSearch();
+                        if (!mounted) return;
                         setState(() {
                           selectedTab = IdentifyScreenTab.result;
                         });
@@ -211,7 +226,7 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
     );
   }
 
-  Widget resultsContent(BuildContext context, IdentifyModel state, List<dynamic> posters, bool processing) {
+  Widget resultsContent(BuildContext context, IdentifyModel state, List<RemoteSearchResult> posters, bool processing) {
     if (posters.isEmpty) {
       return Center(
         child: processing
@@ -280,12 +295,19 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
                             child: IconButton(
                               onPressed: !processing
                                   ? () async {
-                                      await FladderSnack.showResponse(
-                                        ref.read(provider.notifier).setIdentity(result),
-                                        successTitle: context.localized.setIdentityTo(result.name ?? ""),
-                                      );
-                                      if (context.mounted) {
-                                        Navigator.of(context).pop();
+                                      try {
+                                        final response = await FladderSnack.showResponse(
+                                          ref.read(provider.notifier).setIdentity(result),
+                                          successTitle: context.localized.setIdentityTo(result.name ?? ""),
+                                        );
+                                        if (response.isSuccess) {
+                                          widget.onIdentified?.call();
+                                          if (context.mounted) {
+                                            Navigator.of(context).pop(true);
+                                          }
+                                        }
+                                      } catch (_) {
+                                        // FladderSnack.showResponse already showed the error notification.
                                       }
                                     }
                                   : null,

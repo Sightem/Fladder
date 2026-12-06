@@ -81,9 +81,10 @@ class JellyService {
   final JellyfinOpenApi _api;
 
   JellyfinOpenApi get api {
-    var authServer = ref.read(authProvider).serverLoginModel?.tempCredentials.url ?? "";
-    var currentServer = ref.read(userProvider)?.credentials.url;
-    if ((authServer.isNotEmpty ? authServer : currentServer) == FakeHelper.fakeTestServerUrl) {
+    final currentServer = ref.read(userProvider)?.credentials.url ?? "";
+    final authServer = ref.read(authProvider).serverLoginModel?.tempCredentials.url ?? "";
+    final activeServer = currentServer.isNotEmpty ? currentServer : authServer;
+    if (activeServer == FakeHelper.fakeTestServerUrl) {
       return FakeJellyfinOpenApi();
     } else {
       return _api;
@@ -819,8 +820,14 @@ class JellyService {
     Future<Response<BaseItemDtoQueryResult>> fetchOfflineEpisodes() async {
       final seriesItem = await ref.read(syncProvider.notifier).getSyncedItem(seriesId);
       if (seriesItem != null) {
-        final episodes = await ref.read(syncProvider.notifier).getNestedChildren(seriesItem)
-          ..where((e) => e.itemModel is EpisodeModel);
+        final nested = await ref.read(syncProvider.notifier).getNestedChildren(seriesItem);
+        final episodes = nested.where((e) {
+          final model = e.itemModel;
+          if (model is! EpisodeModel) return false;
+          if (seasonId != null && e.parentId != seasonId && e.data?.seasonId != seasonId) return false;
+          if (season != null && model.season != season) return false;
+          return true;
+        }).toList();
         return Response<BaseItemDtoQueryResult>(
           http.Response("", 200),
           BaseItemDtoQueryResult(
@@ -1021,9 +1028,9 @@ class JellyService {
         );
   }
 
-  Future<List<DeviceInfoDto>?> getAllDevices() async {
+  Future<List<DeviceInfoDto>?> getAllDevices({String? userId}) async {
     return (await api.devicesGet(
-      userId: account?.id,
+      userId: userId,
     ))
         .body
         ?.items;
@@ -1050,7 +1057,7 @@ class JellyService {
     return api.usersAuthenticateByNamePost(body: AuthenticateUserByName(username: userName, pw: password));
   }
 
-  Future<void> deleteUser(String userId) => api.usersUserIdDelete(userId: userId);
+  Future<Response<dynamic>> deleteUser(String userId) => api.usersUserIdDelete(userId: userId);
 
   Future<Response<ServerConfiguration>> systemConfigurationGet() => api.systemConfigurationGet();
   Future<Response<PublicSystemInfo>> systemInfoPublicGet() => api.systemInfoPublicGet();
@@ -1102,22 +1109,28 @@ class JellyService {
   }
 
   Future<Response<dynamic>> setCustomConfig(UserSettings currentSettings) async {
+    final userId = account?.id ?? "";
     final currentDisplayPreferences = await api.displayPreferencesDisplayPreferencesIdGet(
       displayPreferencesId: _userSettings,
+      userId: userId,
       $client: _client,
     );
+    final serializedPrefs = currentSettings.toJson().map(
+          (key, value) => MapEntry(
+            key,
+            value is String ? value : jsonEncode(value),
+          ),
+        );
+    final baseBody = currentDisplayPreferences.body ??
+        const DisplayPreferencesDto(
+          id: _userSettings,
+          $Client: _client,
+        );
     return api.displayPreferencesDisplayPreferencesIdPost(
-      displayPreferencesId: 'usersettings',
-      userId: account?.id ?? "",
+      displayPreferencesId: _userSettings,
+      userId: userId,
       $client: _client,
-      body: currentDisplayPreferences.body?.copyWith(
-        customPrefs: currentSettings.toJson().map(
-              (key, value) => MapEntry(
-                key,
-                value is String ? value : jsonEncode(value),
-              ),
-            ),
-      ),
+      body: baseBody.copyWith(customPrefs: serializedPrefs),
     );
   }
 
@@ -1539,7 +1552,13 @@ class JellyService {
                     (e) {
                       final parsed = Uri.tryParse(e);
                       if (parsed == null) return '';
-                      if (parsed.hasScheme && parsed.host.isNotEmpty) return parsed.toString();
+                      if (parsed.hasScheme) {
+                        final scheme = parsed.scheme.toLowerCase();
+                        if ((scheme != 'http' && scheme != 'https') || parsed.host.isEmpty) {
+                          return '';
+                        }
+                        return parsed.toString();
+                      }
                       return buildServerUrl(
                         ref,
                         pathSegments: [
@@ -1644,21 +1663,43 @@ class JellyService {
     required String newPassword,
     required String confirmPassword,
   }) {
+    if (newPassword != confirmPassword) {
+      return Future.value(
+        Response<dynamic>(
+          http.Response('New password and confirmation do not match', 400),
+          null,
+        ),
+      );
+    }
     return api.usersPasswordPost(
       userId: userId,
       body: UpdateUserPassword(
-        currentPassword: currentPassword,
+        currentPw: currentPassword,
         newPw: newPassword,
-        currentPw: confirmPassword,
       ),
     );
   }
 
-  Future<void> userViewsViewIdDelete({required String viewId}) async {
-    if (kDebugMode) {
-      log("Deleting view with ID: $viewId");
-      return;
+  Future<Response<dynamic>?> userViewsViewIdDelete({
+    required String viewId,
+    String? name,
+    bool refreshLibrary = true,
+  }) async {
+    var folderName = name?.trim();
+    if (folderName == null || folderName.isEmpty) {
+      final foldersResp = await api.libraryVirtualFoldersGet();
+      folderName = foldersResp.body
+          ?.firstWhereOrNull((folder) => folder.itemId == viewId || folder.name == viewId)
+          ?.name;
     }
+    if (folderName == null || folderName.isEmpty) {
+      log('Unable to resolve virtual folder name for viewId: $viewId');
+      return Response<dynamic>(http.Response('Virtual folder not found', 404), null);
+    }
+    return api.libraryVirtualFoldersDelete(
+      name: folderName,
+      refreshLibrary: refreshLibrary,
+    );
   }
 
   Future<Response<DefaultDirectoryBrowserInfoDto>> defaultDirectoryGet() => api.environmentDefaultDirectoryBrowserGet();
@@ -1707,8 +1748,10 @@ class JellyService {
         CollectionTypeOptions.movies => LibraryVirtualFoldersPostCollectionType.movies,
         CollectionTypeOptions.tvshows => LibraryVirtualFoldersPostCollectionType.tvshows,
         CollectionTypeOptions.music => LibraryVirtualFoldersPostCollectionType.music,
-        CollectionTypeOptions.books => LibraryVirtualFoldersPostCollectionType.books,
+        CollectionTypeOptions.musicvideos => LibraryVirtualFoldersPostCollectionType.musicvideos,
         CollectionTypeOptions.homevideos => LibraryVirtualFoldersPostCollectionType.homevideos,
+        CollectionTypeOptions.boxsets => LibraryVirtualFoldersPostCollectionType.boxsets,
+        CollectionTypeOptions.books => LibraryVirtualFoldersPostCollectionType.books,
         _ => LibraryVirtualFoldersPostCollectionType.mixed,
       },
       paths: newFolder.locations,
@@ -1859,14 +1902,12 @@ class JellyService {
     Object? streamOptions,
     bool? enableAudioVbrEncoding,
   }) {
-    final serverUrl =
-        ref.read(authProvider).serverLoginModel?.tempCredentials.url ?? ref.read(userProvider)?.credentials.url ?? '';
+    final serverUrl = ref.read(serverUrlProvider) ??
+        ref.read(userProvider)?.credentials.url ??
+        ref.read(authProvider).serverLoginModel?.tempCredentials.url ??
+        '';
 
-    final baseUrl = serverUrl.endsWith('/') ? serverUrl.substring(0, serverUrl.length - 1) : serverUrl;
-    final path = '/Videos/$itemId/stream.$container';
-
-    // Build query parameters
-    final queryParams = <String, String>{};
+    final queryParams = <String, String?>{};
 
     if ($static != null) queryParams['static'] = $static.toString();
     if (params != null) queryParams['params'] = params;
@@ -1921,11 +1962,12 @@ class JellyService {
     if (streamOptions != null) queryParams['streamOptions'] = streamOptions.toString();
     if (enableAudioVbrEncoding != null) queryParams['enableAudioVbrEncoding'] = enableAudioVbrEncoding.toString();
 
-    // Build the query string
-    final queryString =
-        queryParams.entries.map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}').join('&');
-
-    return queryString.isEmpty ? '$baseUrl$path' : '$baseUrl$path?$queryString';
+    return buildServerUriFromBase(
+          serverUrl,
+          pathSegments: ['Videos', itemId, 'stream.$container'],
+          queryParameters: queryParams,
+        )?.toString() ??
+        '';
   }
 }
 

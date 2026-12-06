@@ -25,6 +25,7 @@ import 'package:fladder/util/seerr_helpers.dart';
 
 final seriesDetailsProvider =
     StateNotifierProvider.autoDispose.family<SeriesDetailViewNotifier, SeriesModel?, String>((ref, id) {
+  ref.watch(userProvider.select((u) => (u?.id, u?.credentials.url)));
   return SeriesDetailViewNotifier(ref);
 });
 
@@ -33,31 +34,38 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
 
   final Ref ref;
 
-  late final JellyService api = ref.read(jellyApiProvider);
+  JellyService get api => ref.read(jellyApiProvider);
+  int _fetchId = 0;
 
   Future<Response?> fetchDetails(ItemBaseModel seriesModel) async {
+    final fetchId = ++_fetchId;
     try {
       if (seriesModel is SeriesModel) {
         state = state ?? seriesModel;
       }
-      SeriesModel? newState;
       final response = await api.usersUserIdItemsItemIdGet(itemId: seriesModel.id);
-      if (!mounted || response.body == null) return null;
-      newState = (response.bodyOrThrow as SeriesModel).copyWith(
-        related: state?.related ?? const [],
-        seerrRelated: state?.seerrRelated ?? const [],
-        seerrRecommended: state?.seerrRecommended ?? const [],
-        availableEpisodes: state?.availableEpisodes ?? const [],
-        seasons: state?.seasons ?? const [],
-        canDownload: state?.canDownload ?? false,
+      if (!mounted || fetchId != _fetchId) return null;
+      final fetched = response.body;
+      if (fetched is! SeriesModel) return null;
+
+      final previousState = state;
+      final baseState = fetched.copyWith(
+        related: previousState?.related ?? const [],
+        seerrRelated: previousState?.seerrRelated ?? const [],
+        seerrRecommended: previousState?.seerrRecommended ?? const [],
+        availableEpisodes: previousState?.availableEpisodes ?? const [],
+        seasons: previousState?.seasons ?? const [],
+        canDownload: previousState?.canDownload ?? false,
+        selectedEpisode: previousState?.selectedEpisode,
       );
 
-      state = newState;
+      state = baseState;
 
       final seasons = await api.showsSeriesIdSeasonsGet(
         seriesId: seriesModel.id,
         enableUserData: false,
       );
+      if (!mounted || fetchId != _fetchId) return response;
 
       final episodes = await api.showsSeriesIdEpisodesGet(
         seriesId: seriesModel.id,
@@ -69,7 +77,7 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
           ItemFields.candownload,
         ],
       );
-      if (!mounted) return response;
+      if (!mounted || fetchId != _fetchId) return response;
 
       final newEpisodes = EpisodeModel.episodesFromDto(
         episodes.body?.items,
@@ -84,40 +92,38 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
         log("Failed to get special features for series id ${seriesModel.id} due to $e",
             level: logging.Level.WARNING.value, error: e, stackTrace: s);
       }
-      if (!mounted) return response;
+      if (!mounted || fetchId != _fetchId) return response;
 
       final episodesCanDownload = newEpisodes.any((episode) => episode.canDownload == true);
 
-      newState = newState.copyWith(
-          seasons: SeasonModel.seasonsFromDto(seasons.body?.items, ref).map(
-            (element) {
-              final unPlayedCount = newEpisodes
-                  .where((episode) =>
-                      episode.season == element.season &&
-                      episode.status == EpisodeStatus.available &&
-                      episode.userData.played == false)
-                  .length;
-              return element.copyWith(
-                canDownload: true,
-                episodes: newEpisodes.where((episode) => episode.season == element.season).toList(),
-                userData: UserData(
-                  unPlayedItemCount: unPlayedCount,
-                  played: unPlayedCount == 0,
-                ),
-              );
-            },
-          ).toList(),
-          specialFeatures: SpecialFeatureModel.specialFeaturesFromDto(specialFeatures, ref));
+      final updatedSeasons = SeasonModel.seasonsFromDto(seasons.body?.items, ref).map(
+        (element) {
+          final seasonEpisodes = newEpisodes.where((episode) => episode.season == element.season).toList();
+          final unPlayedCount = seasonEpisodes
+              .where((episode) =>
+                  episode.status == EpisodeStatus.available && episode.userData.played == false)
+              .length;
+          final seasonCanDownload = seasonEpisodes.any((episode) => episode.canDownload == true);
+          return element.copyWith(
+            canDownload: seasonCanDownload,
+            episodes: seasonEpisodes,
+            userData: UserData(
+              unPlayedItemCount: unPlayedCount,
+              played: seasonEpisodes.isNotEmpty && unPlayedCount == 0,
+            ),
+          );
+        },
+      ).toList();
 
-      newState = newState.copyWith(
+      // Merge into current state so concurrent selectedEpisode/episode updates are preserved.
+      state = (state ?? baseState).copyWith(
+        seasons: updatedSeasons,
+        specialFeatures: SpecialFeatureModel.specialFeaturesFromDto(specialFeatures, ref),
         canDownload: episodesCanDownload,
         availableEpisodes: newEpisodes,
       );
 
-      // Commit Jellyfin seasons/episodes immediately so downstream related/Seerr errors cannot discard them.
-      state = newState;
-
-      List<ItemBaseModel> relatedItems = newState.related;
+      List<ItemBaseModel> relatedItems = state?.related ?? baseState.related;
       try {
         final related = await ref.read(relatedUtilityProvider).relatedContent(seriesModel.id);
         if (related.body != null) {
@@ -126,26 +132,28 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
       } catch (e) {
         log("Error fetching related series for ${seriesModel.id}: $e");
       }
-      if (!mounted) return response;
+      if (!mounted || fetchId != _fetchId) return response;
 
-      List<SeerrDashboardPosterModel> seerrRelated = const [];
-      List<SeerrDashboardPosterModel> seerrRecommended = const [];
-
-      String? seerrUrl;
+      List<SeerrDashboardPosterModel> seerrRelated = state?.seerrRelated ?? const [];
+      List<SeerrDashboardPosterModel> seerrRecommended = state?.seerrRecommended ?? const [];
+      String? seerrUrl = state?.overview.seerrUrl;
 
       final seerrCreds = ref.read(userProvider)?.seerrCredentials;
       final isOffline = ref.read(offlineStateProvider);
       if (SeerrHelpers.isConfigured(seerrCreds) && !isOffline) {
-        final tmdbId = newState.tmdbId;
+        final tmdbId = (state ?? baseState).tmdbId;
         if (tmdbId != null) {
           try {
             final seerr = ref.read(seerrApiProvider);
-            seerrRelated = await seerr.discoverRelatedSeries(tmdbId: tmdbId);
-            seerrRecommended = await seerr.discoverRecommendedSeries(tmdbId: tmdbId);
+            final fetchedRelated = await seerr.discoverRelatedSeries(tmdbId: tmdbId);
+            final fetchedRecommended = await seerr.discoverRecommendedSeries(tmdbId: tmdbId);
             final seerrPoster = await seerr.fetchDashboardPosterFromIds(
               tmdbId: tmdbId,
               mediaType: SeerrMediaType.tvshow,
             );
+            if (!mounted || fetchId != _fetchId) return response;
+            seerrRelated = fetchedRelated;
+            seerrRecommended = fetchedRecommended;
             final status = seerrPoster?.mediaInfo?.mediaStatus;
             if (status != null && status != SeerrMediaStatus.unknown) {
               seerrUrl = SeerrHelpers.buildWebUrl(seerrCreds, 'tv/$tmdbId');
@@ -154,10 +162,14 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
             log("Error fetching Seerr details for series ${seriesModel.id}: $e");
           }
         }
+      } else if (!SeerrHelpers.isConfigured(seerrCreds)) {
+        seerrRelated = const [];
+        seerrRecommended = const [];
+        seerrUrl = null;
       }
-      if (!mounted) return response;
+      if (!mounted || fetchId != _fetchId) return response;
 
-      final current = state ?? newState;
+      final current = state ?? baseState;
       state = current.copyWith(
         related: relatedItems,
         seerrRelated: seerrRelated,
@@ -174,15 +186,31 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
   }
 
   void updateEpisodeInfo(EpisodeModel episode) {
-    final index = state?.availableEpisodes?.indexWhere((e) => e.id == episode.id);
-    if (index == null || index < 0) return;
+    final current = state;
+    if (current == null) return;
 
-    final newList = state?.availableEpisodes?.toList() ?? [];
-    if (index >= newList.length) return;
-    newList[index] = episode;
+    final availableEpisodes = current.availableEpisodes;
+    List<EpisodeModel>? updatedAvailable;
+    if (availableEpisodes != null) {
+      final index = availableEpisodes.indexWhere((e) => e.id == episode.id);
+      if (index >= 0) {
+        updatedAvailable = List<EpisodeModel>.of(availableEpisodes);
+        updatedAvailable[index] = episode;
+      }
+    }
 
-    state = state?.copyWith(
-      availableEpisodes: newList,
+    final updatedSeasons = current.seasons?.map((season) {
+      final epIndex = season.episodes.indexWhere((e) => e.id == episode.id);
+      if (epIndex < 0) return season;
+      final newSeasonEpisodes = List<EpisodeModel>.of(season.episodes);
+      newSeasonEpisodes[epIndex] = episode;
+      return season.copyWith(episodes: newSeasonEpisodes);
+    }).toList();
+
+    state = current.copyWith(
+      availableEpisodes: updatedAvailable ?? current.availableEpisodes,
+      seasons: updatedSeasons ?? current.seasons,
+      selectedEpisode: current.selectedEpisode?.id == episode.id ? episode : current.selectedEpisode,
     );
   }
 

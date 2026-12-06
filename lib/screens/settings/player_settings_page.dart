@@ -169,12 +169,12 @@ class _PlayerSettingsPageState extends ConsumerState<PlayerSettingsPage> {
           context,
           SettingsLabelDivider(label: context.localized.shortCuts),
           [
-            if (userSettings != null)
+            if (userSettings != null) ...[
               SettingsListTile(
                 label: Text(context.localized.skipBackLength),
                 trailing: IntInputField(
                   suffix: context.localized.seconds(10),
-                  controller: TextEditingController(text: userSettings.skipBackDuration.inSeconds.toString()),
+                  value: userSettings.skipBackDuration.inSeconds,
                   onChanged: (value) {
                     if (value != null) {
                       ref.read(userProvider.notifier).setBackwardSpeed(value);
@@ -187,23 +187,24 @@ class _PlayerSettingsPageState extends ConsumerState<PlayerSettingsPage> {
                   },
                 ),
               ),
-            SettingsListTile(
-              label: Text(context.localized.skipForwardLength),
-              trailing: IntInputField(
-                suffix: context.localized.seconds(10),
-                controller: TextEditingController(text: userSettings!.skipForwardDuration.inSeconds.toString()),
-                onChanged: (value) {
-                  if (value != null) {
-                    ref.read(userProvider.notifier).setForwardSpeed(value);
-                  }
-                },
-                onSubmitted: (value) {
-                  if (value != null) {
-                    ref.read(userProvider.notifier).setForwardSpeed(value);
-                  }
-                },
+              SettingsListTile(
+                label: Text(context.localized.skipForwardLength),
+                trailing: IntInputField(
+                  suffix: context.localized.seconds(10),
+                  value: userSettings.skipForwardDuration.inSeconds,
+                  onChanged: (value) {
+                    if (value != null) {
+                      ref.read(userProvider.notifier).setForwardSpeed(value);
+                    }
+                  },
+                  onSubmitted: (value) {
+                    if (value != null) {
+                      ref.read(userProvider.notifier).setForwardSpeed(value);
+                    }
+                  },
+                ),
               ),
-            ),
+            ],
             if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.touch)
               ExpansionTile(
                 title: Text(
@@ -480,7 +481,7 @@ class _PlayerSettingsPageState extends ConsumerState<PlayerSettingsPage> {
                   subLabel: Text(context.localized.settingsPlayerBufferSizeDesc),
                   trailing: IntInputField(
                     suffix: 'MB',
-                    controller: TextEditingController(text: videoSettings.bufferSize.toString()),
+                    value: videoSettings.bufferSize,
                     onSubmitted: (value) {
                       if (value != null) {
                         provider.setBufferSize(value);

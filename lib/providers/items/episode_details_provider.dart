@@ -10,6 +10,7 @@ import 'package:fladder/models/items/series_model.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/service_provider.dart';
 import 'package:fladder/providers/sync_provider.dart';
+import 'package:fladder/providers/user_provider.dart';
 
 class EpisodeDetailModel {
   final SeriesModel? series;
@@ -40,6 +41,7 @@ class EpisodeDetailModel {
 
 final episodeDetailsProvider =
     StateNotifierProvider.autoDispose.family<EpisodeDetailsProvider, EpisodeDetailModel, String>((ref, id) {
+  ref.watch(userProvider.select((u) => (u?.id, u?.credentials.url)));
   return EpisodeDetailsProvider(ref);
 });
 
@@ -48,49 +50,66 @@ class EpisodeDetailsProvider extends StateNotifier<EpisodeDetailModel> {
 
   final Ref ref;
 
-  late final JellyService api = ref.read(jellyApiProvider);
+  JellyService get api => ref.read(jellyApiProvider);
+  int _fetchId = 0;
 
   Future<Response?> fetchDetails(ItemBaseModel item) async {
+    final fetchId = ++_fetchId;
     try {
       final seriesResponse = await api.usersUserIdItemsItemIdGet(itemId: item.parentBaseModel.id);
-      if (seriesResponse.body == null) return null;
+      if (!mounted || fetchId != _fetchId) return null;
+      final fetchedSeries = seriesResponse.body;
+      if (fetchedSeries is! SeriesModel) {
+        await _tryToCreateOfflineState(item, fetchId);
+        return null;
+      }
+
       final episodes = await api.showsSeriesIdEpisodesGet(seriesId: item.parentBaseModel.id);
+      if (!mounted || fetchId != _fetchId) return null;
+      final fetchedEpisodes = episodes.body;
+      if (fetchedEpisodes == null) return null;
 
-      if (episodes.body == null) return null;
-
-      final episode = (await api.usersUserIdItemsItemIdGet(itemId: item.id)).bodyOrThrow as EpisodeModel;
+      final episodeResponse = await api.usersUserIdItemsItemIdGet(itemId: item.id);
+      if (!mounted || fetchId != _fetchId) return null;
+      final fetchedEpisode = episodeResponse.body;
+      if (fetchedEpisode is! EpisodeModel) return null;
 
       state = state.copyWith(
-        series: seriesResponse.bodyOrThrow as SeriesModel,
-        episodes: EpisodeModel.episodesFromDto(episodes.bodyOrThrow.items, ref),
-        episode: episode,
+        series: fetchedSeries,
+        episodes: EpisodeModel.episodesFromDto(fetchedEpisodes.items, ref),
+        episode: fetchedEpisode,
       );
 
       return seriesResponse;
     } catch (e) {
-      _tryToCreateOfflineState(item);
+      await _tryToCreateOfflineState(item, fetchId);
       return null;
     }
   }
 
-  Future<void> _tryToCreateOfflineState(ItemBaseModel item) async {
+  Future<void> _tryToCreateOfflineState(ItemBaseModel item, int fetchId) async {
     final syncNotifier = ref.read(syncProvider.notifier);
-    final episodeModel = (await syncNotifier.getSyncedItem(item.id))?.itemModel as EpisodeModel?;
-    if (episodeModel == null) return;
-    final seriesSyncedItem = await syncNotifier.getSyncedItem(episodeModel.parentBaseModel.id);
-    if (seriesSyncedItem == null) return;
-    final seriesModel = seriesSyncedItem.itemModel as SeriesModel?;
-    if (seriesModel == null) return;
+    final rawEpisode = (await syncNotifier.getSyncedItem(item.id))?.itemModel;
+    if (!mounted || fetchId != _fetchId) return;
+    if (rawEpisode is! EpisodeModel) return;
+
+    final seriesSyncedItem = await syncNotifier.getSyncedItem(rawEpisode.parentBaseModel.id);
+    if (!mounted || fetchId != _fetchId || seriesSyncedItem == null) return;
+
+    final rawSeries = seriesSyncedItem.itemModel;
+    if (rawSeries is! SeriesModel) return;
+
     final episodes = (await syncNotifier.getNestedChildren(seriesSyncedItem))
         .map((e) => e.itemModel)
         .whereType<EpisodeModel>()
         .toList();
+    if (!mounted || fetchId != _fetchId) return;
+
     state = state.copyWith(
-      series: seriesModel,
-      episode: episodes.firstWhereOrNull((element) => element.id == item.id),
+      series: rawSeries,
+      episode: episodes.firstWhereOrNull((element) => element.id == item.id) ?? rawEpisode,
       episodes: episodes,
     );
-    return;
   }
 
   void updateEpisode(EpisodeModel episode) {

@@ -72,7 +72,7 @@ class SeriesModel extends ItemBaseModel with SeriesModelMappable {
   bool get emptyShow => childCount == 0;
 
   @override
-  bool get playAble => userData.unPlayedItemCount != 0;
+  bool get playAble => !emptyShow;
 
   @override
   bool get identifiable => true;
@@ -95,7 +95,7 @@ class SeriesModel extends ItemBaseModel with SeriesModelMappable {
   @override
   WatchedState watchedState(AppLocalizations l10n) => userData.played
       ? const Played()
-      : userData.unPlayedItemCount != null
+      : (userData.unPlayedItemCount ?? 0) > 0
           ? PartiallyPlayed(userData.unPlayedItemCount!.toString())
           : const Unplayed();
 
@@ -103,34 +103,6 @@ class SeriesModel extends ItemBaseModel with SeriesModelMappable {
   bool get syncAble => true;
 
   factory SeriesModel.fromBaseDto(dto.BaseItemDto item, Ref? ref) {
-    if (ref == null) {
-      return SeriesModel(
-        name: item.name ?? "",
-        id: item.id ?? "",
-        childCount: item.childCount,
-        overview: OverviewModel(
-          summary: item.overview ?? "",
-          yearAired: item.productionYear,
-          productionYear: item.productionYear,
-          dateAdded: item.dateCreated,
-          genres: item.genres ?? [],
-        ),
-        userData: UserData.fromDto(item.userData),
-        parentId: item.parentId,
-        playlistId: item.playlistItemId,
-        images: null,
-        primaryRatio: item.primaryImageAspectRatio,
-        originalTitle: item.originalTitle ?? "",
-        sortName: item.sortName ?? "",
-        canDelete: item.canDelete,
-        canDownload: item.canDownload,
-        status: item.status ?? "Continuing",
-        seerrRelated: const [],
-        seerrRecommended: const [],
-        providerIds: item.providerIds,
-      );
-    }
-
     return SeriesModel(
       name: item.name ?? "",
       id: item.id ?? "",
@@ -139,7 +111,7 @@ class SeriesModel extends ItemBaseModel with SeriesModelMappable {
       userData: UserData.fromDto(item.userData),
       parentId: item.parentId,
       playlistId: item.playlistItemId,
-      images: ImagesData.fromBaseItem(item, ref),
+      images: ref != null ? ImagesData.fromBaseItem(item, ref) : null,
       primaryRatio: item.primaryImageAspectRatio,
       originalTitle: item.originalTitle ?? "",
       sortName: item.sortName ?? "",
@@ -149,6 +121,7 @@ class SeriesModel extends ItemBaseModel with SeriesModelMappable {
       seerrRelated: const [],
       seerrRecommended: const [],
       providerIds: item.providerIds,
+      jellyType: item.type,
     );
   }
 }

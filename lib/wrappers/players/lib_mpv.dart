@@ -119,27 +119,54 @@ class LibMPV extends BasePlayer {
 
     final player = await _createPlayer();
     _player = player;
-    _controller = VideoController(
-      player,
-      configuration: VideoControllerConfiguration(
-        enableHardwareAcceleration: settings.hardwareAccel,
-        hwdec: !kIsWeb && Platform.isIOS ? (settings.hardwareAccel ? 'videotoolbox-copy' : 'no') : null,
-      ),
-    );
+    _controller = _createVideoController(player);
     _setupPlayerStreams(player);
 
     if (player.platform is mpv.NativePlayer) {
-      final nativePlayer = player.platform as dynamic;
-      await nativePlayer.observeProperty('current-tracks/sub/codec', (String codec) async {
-        if (!identical(player, _player)) return;
-        _currentSubCodec = codec;
-        await _syncSubtitleRendererVisibility();
-      });
-
+      await _observeSubCodec(player);
       await setupAudioSession();
     }
 
     await _applyReplayGainSettings();
+  }
+
+  VideoController _createVideoController(mpv.Player player) {
+    return VideoController(
+      player,
+      configuration: VideoControllerConfiguration(
+        enableHardwareAcceleration: _settings.hardwareAccel,
+        hwdec: !kIsWeb && Platform.isIOS ? (_settings.hardwareAccel ? 'videotoolbox-copy' : 'no') : null,
+      ),
+    );
+  }
+
+  Future<void> _observeSubCodec(mpv.Player player) async {
+    if (player.platform is! mpv.NativePlayer) return;
+    final nativePlayer = player.platform as dynamic;
+    await nativePlayer.observeProperty('current-tracks/sub/codec', (String codec) async {
+      if (!identical(player, _player)) return;
+      _currentSubCodec = codec;
+      await _syncSubtitleRendererVisibility();
+    });
+  }
+
+  Future<void> _disposePlayerInstance(mpv.Player? player) async {
+    if (player == null) return;
+    try {
+      await player.stop();
+    } catch (_) {}
+    try {
+      await player.dispose();
+    } catch (_) {}
+  }
+
+  static String _redactUrlForLogs(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasScheme) {
+      final queryIdx = url.indexOf('?');
+      return queryIdx >= 0 ? '${url.substring(0, queryIdx)}?<redacted>' : url;
+    }
+    return uri.hasQuery ? '${uri.origin}${uri.path}?<redacted>' : '${uri.origin}${uri.path}';
   }
 
   Future<mpv.Player> _createPlayer() async {
@@ -203,12 +230,7 @@ class LibMPV extends BasePlayer {
     final oldPlayer = _player;
     _player = null;
     _controller = null;
-    try {
-      await oldPlayer?.stop();
-    } catch (_) {}
-    try {
-      await oldPlayer?.dispose();
-    } catch (_) {}
+    await _disposePlayerInstance(oldPlayer);
   }
 
   void setState(PlayerState state) {
@@ -287,27 +309,41 @@ class LibMPV extends BasePlayer {
       return;
     }
     _finishCrossfade = false;
+    final generation = ++_crossfadeGeneration;
 
     const stepMs = 16;
     final steps = math.max(1, _settings.crossfadeDurationMs ~/ stepMs);
 
     final incomingPlayer = await _createPlayer();
+    if (generation != _crossfadeGeneration || !identical(_player, oldPlayer)) {
+      await _disposePlayerInstance(incomingPlayer);
+      return;
+    }
+
     if (incomingPlayer.platform is mpv.NativePlayer) {
       await (incomingPlayer.platform as dynamic).setProperty('start', '${startPosition.inMilliseconds / 1000}');
     }
 
     await _applyReplayGainSettings(trackGainDb: replayGainDb, targetPlayer: incomingPlayer);
+    if (generation != _crossfadeGeneration || !identical(_player, oldPlayer)) {
+      await _disposePlayerInstance(incomingPlayer);
+      return;
+    }
+
     _fadeTimer?.cancel();
     _fadeTimer = null;
     await incomingPlayer.setVolume(0.0);
     await incomingPlayer.open(mpv.Media(url), play: true);
+    if (generation != _crossfadeGeneration || !identical(_player, oldPlayer)) {
+      await _disposePlayerInstance(incomingPlayer);
+      return;
+    }
 
-    final generation = ++_crossfadeGeneration;
     final fromVolume = oldPlayer.state.volume.clamp(0.0, 100.0);
 
     bool aborted = false;
     for (var i = 1; i <= steps; i++) {
-      if (generation != _crossfadeGeneration) {
+      if (generation != _crossfadeGeneration || !identical(_player, oldPlayer)) {
         aborted = true;
         break;
       }
@@ -318,9 +354,8 @@ class LibMPV extends BasePlayer {
       if (i < steps) await Future.delayed(const Duration(milliseconds: stepMs));
     }
 
-    if (aborted || generation != _crossfadeGeneration) {
-      incomingPlayer.stop();
-      incomingPlayer.dispose();
+    if (aborted || generation != _crossfadeGeneration || !identical(_player, oldPlayer)) {
+      await _disposePlayerInstance(incomingPlayer);
       return;
     }
 
@@ -328,13 +363,13 @@ class LibMPV extends BasePlayer {
     _player = incomingPlayer;
     _controller = null;
     _setupPlayerStreams(incomingPlayer);
+    await _observeSubCodec(incomingPlayer);
 
     _retryTimer?.cancel();
     _retryTimer = null;
     _loadCompleter = null;
 
-    oldPlayer.stop();
-    oldPlayer.dispose();
+    unawaited(_disposePlayerInstance(oldPlayer));
 
     if (_musicPaused) {
       _fadeTimer?.cancel();
@@ -360,7 +395,11 @@ class LibMPV extends BasePlayer {
     _fadeTimer?.cancel();
     _fadeTimer = null;
     _fadeMultiplier = 1.0;
+    _crossfadeGeneration++;
     _cancelPendingLoad();
+    if (!_musicPlaybackMode && _controller == null && _player != null) {
+      _controller = _createVideoController(_player!);
+    }
     final generation = _loadGeneration;
     final loadCompleter = Completer<void>();
     _loadCompleter = loadCompleter;
@@ -420,7 +459,7 @@ class LibMPV extends BasePlayer {
           _retryTimer?.reset();
         } else {
           if (_player == null || generation != _loadGeneration) return;
-          log("Retrying to load video $url");
+          log("Retrying to load video ${_redactUrlForLogs(url)}");
           await setStartPosition(startPosition);
           if (play) {
             unawaited(_audioSession?.setActive(true));
@@ -433,7 +472,12 @@ class LibMPV extends BasePlayer {
       },
     );
 
-    // Wait for the player to be ready
+    // Wait for the player to be ready (check immediately in case open() already settled).
+    if (!loadCompleter.isCompleted &&
+        _player?.state.buffering == false &&
+        (_player?.state.duration ?? Duration.zero) > Duration.zero) {
+      _finishedLoading();
+    }
     if (!loadCompleter.isCompleted) {
       void onReady() {
         if (generation != _loadGeneration || loadCompleter.isCompleted) return;
@@ -493,6 +537,9 @@ class LibMPV extends BasePlayer {
     final nativePlayer = player!.platform as dynamic;
 
     if (!_settings.enableReplayGain) {
+      try {
+        await nativePlayer.setProperty('replaygain', 'no');
+      } catch (_) {}
       _replayGainAf = '';
       await _applyAudioFilterChain(targetPlayer: player);
       return;
@@ -846,6 +893,7 @@ class LibMPV extends BasePlayer {
     _fadeTimer?.cancel();
     _fadeTimer = null;
     _fadeMultiplier = 1.0;
+    _crossfadeGeneration++;
     _cancelPendingLoad();
     if (_subtitleOffset != Duration.zero) {
       unawaited(setSubtitleOffset(Duration.zero));
@@ -1067,6 +1115,28 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
 
   void _onRendererChanged() {
     if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(covariant _VideoSubtitles oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.internalRenderer != widget.internalRenderer) {
+      oldWidget.internalRenderer.removeListener(_onRendererChanged);
+      widget.internalRenderer.addListener(_onRendererChanged);
+    }
+    if (oldWidget.controller != widget.controller) {
+      subscription?.cancel();
+      subtitle = widget.controller.player.state.subtitle;
+      _lastSubtitleList = null;
+      subscription = widget.controller.player.stream.subtitle.listen((value) {
+        if (mounted) {
+          setState(() {
+            subtitle = value;
+            _lastSubtitleList = null;
+          });
+        }
+      });
+    }
   }
 
   @override

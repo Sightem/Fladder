@@ -18,6 +18,15 @@ class NotificationService {
 
   static final StreamController<String?> _selectNotificationController = StreamController<String?>.broadcast();
   static Stream<String?> get notificationTapStream => _selectNotificationController.stream;
+  static int _notificationSequence = 0;
+
+  static int _nextBaseNotificationId(String groupId, int span) {
+    // Keep IDs positive and well inside signed 32-bit int range while avoiding
+    // collisions across concurrent account/Seerr notification groups.
+    final hash = groupId.codeUnits.fold<int>(0, (acc, c) => ((acc * 31) + c) & 0x3FFFFFF);
+    _notificationSequence = (_notificationSequence + span + 1) & 0xFFFF;
+    return ((hash & 0x7FFF) << 16) | _notificationSequence;
+  }
 
   @pragma('vm:entry-point')
   static void _backgroundNotificationHandler(NotificationResponse resp) {
@@ -78,9 +87,15 @@ class NotificationService {
       return res.isGranted;
     }
 
-    if (Platform.isIOS || Platform.isMacOS) {
+    if (Platform.isIOS) {
       final iosImpl = _plugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
       final result = await iosImpl?.requestPermissions(alert: true, badge: true, sound: true);
+      return result ?? true;
+    }
+
+    if (Platform.isMacOS) {
+      final macImpl = _plugin.resolvePlatformSpecificImplementation<MacOSFlutterLocalNotificationsPlugin>();
+      final result = await macImpl?.requestPermissions(alert: true, badge: true, sound: true);
       return result ?? true;
     }
 
@@ -124,7 +139,7 @@ class NotificationService {
   ) async {
     if (notifications.isEmpty) return;
 
-    final baseId = DateTime.now().millisecond;
+    final baseId = _nextBaseNotificationId(groupId, notifications.length);
     final groupKey = 'fladder_group_$groupId';
 
     if (notifications.length == 1) {

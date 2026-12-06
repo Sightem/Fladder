@@ -86,6 +86,7 @@ class ControlLibrariesPage extends ConsumerWidget {
                           selectedFolder.itemId,
                           currentOptions,
                         );
+                        if (!context.mounted) return;
                         if (responseMessage != null) {
                           FladderSnack.show(responseMessage, context: context);
                         } else {
@@ -133,15 +134,21 @@ class ControlLibrariesPage extends ConsumerWidget {
                       context,
                       context.localized.deleteLibraryConfirmTitle,
                       context.localized.deleteLibraryConfirmMessage(view.name),
-                      (context) {
-                        provider.deleteLibrary(view);
-                        context.refreshData();
-                        Navigator.of(context).pop();
+                      (dialogContext) async {
+                        final error = await provider.deleteLibrary(view);
+                        if (dialogContext.mounted) {
+                          Navigator.of(dialogContext).pop();
+                        }
+                        if (!context.mounted) return;
+                        if (error != null) {
+                          FladderSnack.show(error, context: context);
+                        } else {
+                          context.refreshData();
+                        }
                       },
                       context.localized.accept,
-                      (context) {
-                        context.refreshData();
-                        Navigator.of(context).pop();
+                      (dialogContext) {
+                        Navigator.of(dialogContext).pop();
                       },
                       context.localized.cancel,
                     );
@@ -173,8 +180,12 @@ class ControlLibrariesPage extends ConsumerWidget {
                     cultures: libraries.cultures,
                     countries: libraries.countries,
                   ),
-                  if (currentOptions?.localMetadataReaderOrder?.isEmpty == false)
-                    SaveMetadataSection(currentOptions: currentOptions),
+                  if ((availableOptions?.metadataSavers?.isNotEmpty ?? false) ||
+                      (currentOptions?.metadataSavers?.isNotEmpty ?? false))
+                    SaveMetadataSection(
+                      currentOptions: currentOptions,
+                      availableOptions: availableOptions,
+                    ),
                   FetchersSection(currentOptions: currentOptions),
                   if (collectionType.videos == true) ...[
                     SegmentProvidersSection(

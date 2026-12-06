@@ -60,16 +60,39 @@ String _normalizeId(String id) => id.replaceAll('-', '').toLowerCase();
 
 final jellyfinWebSocketConnectedProvider = StateProvider<bool>((ref) => false);
 
+int _webSocketSessionToken = 0;
+
 final jellyfinWebSocketProvider = StreamProvider<JellyfinWebSocketEvent>((ref) {
-  if (ref.watch(offlineStateProvider)) return const Stream.empty();
+  final sessionToken = ++_webSocketSessionToken;
+
+  void updateConnected(bool value) {
+    Future.microtask(() {
+      if (sessionToken != _webSocketSessionToken || !ref.mounted) return;
+      ref.read(jellyfinWebSocketConnectedProvider.notifier).state = value;
+    });
+  }
+
+  if (ref.watch(offlineStateProvider)) {
+    updateConnected(false);
+    return const Stream.empty();
+  }
   final serverUrl = ref.watch(serverUrlProvider);
   final credentials = ref.watch(userProvider.select((account) => account?.credentials)) ??
       ref.watch(authProvider.select((state) => state.serverLoginModel?.tempCredentials));
   final uri = _webSocketUri(serverUrl, credentials);
-  if (uri == null || credentials == null) return const Stream.empty();
-  final connected = ref.read(jellyfinWebSocketConnectedProvider.notifier);
-  final socket = _JellyfinWebSocket(uri, credentials.header(ref), (value) => connected.state = value);
-  ref.onDispose(socket.close);
+  if (uri == null || credentials == null) {
+    updateConnected(false);
+    return const Stream.empty();
+  }
+  final socket = _JellyfinWebSocket(uri, credentials.header(ref), updateConnected);
+  ref.onDispose(() {
+    socket.close();
+    Future.microtask(() {
+      if (sessionToken == _webSocketSessionToken && ref.mounted) {
+        ref.read(jellyfinWebSocketConnectedProvider.notifier).state = false;
+      }
+    });
+  });
   return socket.events;
 });
 
@@ -88,7 +111,7 @@ Uri? _webSocketUri(String? serverUrl, CredentialsModel? credentials) {
 
 class _JellyfinWebSocket {
   _JellyfinWebSocket(this.uri, this.headers, this.onConnectionChanged) {
-    _connect();
+    unawaited(_connect());
   }
 
   final Uri uri;
@@ -101,39 +124,95 @@ class _JellyfinWebSocket {
   Timer? _keepAliveTimer;
   Timer? _reconnectTimer;
   int _retryDelay = 1;
+  int _connectAttempt = 0;
+  bool _hasConnected = false;
   bool _closed = false;
-
-  static bool _connectedBefore = false;
 
   Stream<JellyfinWebSocketEvent> get events => _events.stream;
 
+  void _cleanupChannel() {
+    _keepAliveTimer?.cancel();
+    _keepAliveTimer = null;
+    _subscription?.cancel();
+    _subscription = null;
+    final ch = _channel;
+    _channel = null;
+    if (ch != null) {
+      unawaited(ch.sink.close().catchError((_) {}));
+    }
+  }
+
   Future<void> _connect() async {
-    final channel = kIsWeb ? WebSocketChannel.connect(uri) : IOWebSocketChannel.connect(uri, headers: headers);
+    if (_closed) return;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _cleanupChannel();
+
+    final attempt = ++_connectAttempt;
+    final WebSocketChannel channel;
+    try {
+      channel = kIsWeb ? WebSocketChannel.connect(uri) : IOWebSocketChannel.connect(uri, headers: headers);
+    } catch (error) {
+      developer.log('Jellyfin websocket connect error: ${error.runtimeType}');
+      _reconnect();
+      return;
+    }
+
     _channel = channel;
     try {
       await channel.ready;
     } catch (error) {
       developer.log('Jellyfin websocket failed: ${error.runtimeType}');
-      _reconnect();
+      unawaited(channel.sink.close().catchError((_) {}));
+      if (identical(_channel, channel)) {
+        _channel = null;
+      }
+      if (!_closed && attempt == _connectAttempt) {
+        _reconnect();
+      }
       return;
     }
-    if (_closed) return;
+
+    if (_closed || attempt != _connectAttempt) {
+      unawaited(channel.sink.close().catchError((_) {}));
+      if (identical(_channel, channel)) {
+        _channel = null;
+      }
+      return;
+    }
+
     _retryDelay = 1;
-    if (_connectedBefore) _events.add(JellyfinWebSocketReconnected());
-    _connectedBefore = true;
+    if (_hasConnected && !_events.isClosed) {
+      _events.add(JellyfinWebSocketReconnected());
+    }
+    _hasConnected = true;
     onConnectionChanged(true);
-    _subscription = channel.stream.listen(_handleMessage, onDone: _reconnect, onError: (_) {});
+    _subscription = channel.stream.listen(
+      _handleMessage,
+      onDone: () {
+        if (!_closed && attempt == _connectAttempt) {
+          _reconnect();
+        }
+      },
+      onError: (_) {},
+    );
   }
 
   void _reconnect() {
-    _keepAliveTimer?.cancel();
+    _cleanupChannel();
     if (_closed) return;
     onConnectionChanged(false);
-    _reconnectTimer = Timer(Duration(seconds: _retryDelay), _connect);
+    _reconnectTimer?.cancel();
+    final delay = _retryDelay;
     _retryDelay = (_retryDelay * 2).clamp(1, 30);
+    _reconnectTimer = Timer(Duration(seconds: delay), () {
+      _reconnectTimer = null;
+      unawaited(_connect());
+    });
   }
 
   void _handleMessage(dynamic message) {
+    if (_closed || _events.isClosed) return;
     try {
       final json = jsonDecode(message is String ? message : utf8.decode(message as List<int>));
       if (json is! Map<String, dynamic>) return;
@@ -142,34 +221,46 @@ class _JellyfinWebSocket {
           _startKeepAlive(ForceKeepAliveMessage.fromJson(json).data);
         case SessionMessageType.librarychanged:
           final data = LibraryChangedMessage.fromJson(json).data;
-          if (data != null) _events.add(_libraryChanged(data));
+          if (data != null && !_events.isClosed) _events.add(_libraryChanged(data));
         case SessionMessageType.userdatachanged:
           final data = UserDataChangedMessage.fromJson(json).data;
-          if (data != null) _events.add(_userDataChanged(data));
+          if (data != null && !_events.isClosed) _events.add(_userDataChanged(data));
         default:
       }
     } catch (_) {}
   }
 
   void _startKeepAlive(int? timeout) {
+    if (_closed) return;
     final seconds = timeout != null && timeout > 0 ? timeout : 60;
     _keepAliveTimer?.cancel();
     _sendKeepAlive();
     _keepAliveTimer = Timer.periodic(Duration(milliseconds: seconds * 500), (_) => _sendKeepAlive());
   }
 
-  void _sendKeepAlive() => _channel?.sink.add(
+  void _sendKeepAlive() {
+    if (_closed) return;
+    final channel = _channel;
+    if (channel == null) return;
+    try {
+      channel.sink.add(
         jsonEncode(const InboundKeepAliveMessage(messageType: SessionMessageType.keepalive).toJson()),
       );
+    } catch (_) {
+      _reconnect();
+    }
+  }
 
   void close() {
+    if (_closed) return;
     _closed = true;
-    onConnectionChanged(false);
-    _keepAliveTimer?.cancel();
+    _connectAttempt++;
     _reconnectTimer?.cancel();
-    _subscription?.cancel();
-    _channel?.sink.close();
-    _events.close();
+    _reconnectTimer = null;
+    _cleanupChannel();
+    if (!_events.isClosed) {
+      unawaited(_events.close());
+    }
   }
 }
 

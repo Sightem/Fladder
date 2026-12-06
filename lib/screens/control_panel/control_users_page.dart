@@ -14,6 +14,7 @@ import 'package:fladder/screens/control_panel/widgets/control_users_create.dart'
 import 'package:fladder/screens/settings/settings_scaffold.dart';
 import 'package:fladder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:fladder/screens/shared/default_alert_dialog.dart';
+import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/screens/shared/user_icon.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/focus_provider.dart';
@@ -69,9 +70,15 @@ class ControlUsersPage extends ConsumerWidget {
                                 context,
                                 context.localized.deleteUserTitle(user.name),
                                 context.localized.deleteUserDesc(user.name),
-                                (context) async {
-                                  provider.deleteUser(user.id);
-                                  Navigator.of(context).pop();
+                                (dialogContext) async {
+                                  final error = await provider.deleteUser(user.id);
+                                  if (dialogContext.mounted) {
+                                    Navigator.of(dialogContext).pop();
+                                  }
+                                  if (!context.mounted) return;
+                                  if (error != null) {
+                                    FladderSnack.show(error, context: context);
+                                  }
                                 },
                                 context.localized.delete,
                                 (context) => context.pop(),
@@ -121,6 +128,7 @@ class ControlUsersPage extends ConsumerWidget {
               return FilledButton.icon(
                 onPressed: () async {
                   await openUserCreateDialog(context);
+                  if (!context.mounted) return;
                   context.refreshData();
                 },
                 icon: const Icon(Icons.add),

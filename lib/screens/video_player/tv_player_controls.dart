@@ -370,7 +370,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
               ]
             : [
                 item?.label(context.localized),
-                displayDuration.inMinutes < displayPosition.inMinutes
+                displayDuration > displayPosition
                     ? context.localized.endsAt(DateTime.now().add(Duration(
                         milliseconds: (displayDuration.inMilliseconds - displayPosition.inMilliseconds) ~/
                             ref.read(playbackRateProvider),

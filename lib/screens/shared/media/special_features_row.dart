@@ -69,7 +69,9 @@ class SpecialFeaturesRow extends ConsumerWidget {
                 );
               },
             );
-            context.refreshData();
+            if (context.mounted) {
+              context.refreshData();
+            }
           },
           actions: specialFeature.generateActions(context, ref, exclude: {ItemActions.details}),
         );

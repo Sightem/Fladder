@@ -23,8 +23,8 @@ Future<DateTime?> _buildCupertinoDatePicker(
   BuildContext context, {
   DateTime? initialDateTime,
 }) async {
-  DateTime? newDate;
-  showModalBottomSheet(
+  DateTime? newDate = initialDateTime;
+  await showModalBottomSheet(
     context: context,
     builder: (BuildContext builder) {
       return Container(
@@ -47,11 +47,19 @@ Future<DateTime?> _buildMaterialDatePicker(
   BuildContext context, {
   DateTime? initialDateTime,
 }) async {
+  final DateTime firstDate = DateTime(1850);
+  final DateTime lastDate = DateTime(2100);
+  DateTime initialDate = initialDateTime ?? DateTime.now();
+  if (initialDate.isBefore(firstDate)) {
+    initialDate = firstDate;
+  } else if (initialDate.isAfter(lastDate)) {
+    initialDate = lastDate;
+  }
   final DateTime? picked = await showDatePicker(
     context: context,
-    initialDate: initialDateTime ?? DateTime.now(),
-    firstDate: DateTime(2000),
-    lastDate: DateTime(2025),
+    initialDate: initialDate,
+    firstDate: firstDate,
+    lastDate: lastDate,
   );
   return picked;
 }

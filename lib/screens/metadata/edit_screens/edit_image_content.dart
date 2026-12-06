@@ -16,7 +16,8 @@ import 'package:fladder/util/localization_helper.dart';
 
 class EditImageContent extends ConsumerStatefulWidget {
   final ImageType type;
-  const EditImageContent({required this.type, super.key});
+  final VoidCallback? onImageDeleted;
+  const EditImageContent({required this.type, this.onImageDeleted, super.key});
 
   @override
   ConsumerState<ConsumerStatefulWidget> createState() => _EditImageContentState();
@@ -26,13 +27,20 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
   bool loading = false;
 
   Future<void> loadAll() async {
+    if (!mounted) return;
+    if (ref.read(editItemProvider).item == null) return;
     setState(() {
       loading = true;
     });
-    await ref.read(editItemProvider.notifier).fetchRemoteImages(type: widget.type);
-    setState(() {
-      loading = false;
-    });
+    try {
+      await ref.read(editItemProvider.notifier).fetchRemoteImages(type: widget.type);
+    } finally {
+      if (mounted) {
+        setState(() {
+          loading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -42,7 +50,20 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
   }
 
   @override
+  void didUpdateWidget(covariant EditImageContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.type != widget.type) {
+      Future.microtask(() => loadAll());
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    ref.listen<String?>(editItemProvider.select((value) => value.item?.id), (previous, next) {
+      if (next != null && next != previous) {
+        loadAll();
+      }
+    });
     final posterSize = MediaQuery.sizeOf(context).width /
         (AdaptiveLayout.poster(context).gridRatio *
             ref.watch(clientSettingsProvider.select((value) => value.posterSize)));
@@ -78,27 +99,32 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
           _ => [],
         }));
 
-    Widget buildImageCard(dynamic image, {required bool isServerImage, required bool isSelected}) {
+    Widget buildImageCard(EditingImageModel image, {required bool isServerImage, required bool isSelected}) {
       final tooltipMessage =
           isServerImage ? "Server image" : "${image.providerName} - ${image.language} \n${image.width}x${image.height}";
 
       Future<void> showDeleteDialog() async {
         await showDialog(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (dialogContext) => AlertDialog(
             title: const Text("Delete image"),
             content: const Text("Deleting is permanent are you sure?"),
             actions: [
-              ElevatedButton(onPressed: () => Navigator.of(context).pop(), child: const Text("Cancel")),
+              ElevatedButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text("Cancel")),
               FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: Theme.of(context).colorScheme.error,
-                  foregroundColor: Theme.of(context).colorScheme.onError,
-                  iconColor: Theme.of(context).colorScheme.onError,
+                  backgroundColor: Theme.of(dialogContext).colorScheme.error,
+                  foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+                  iconColor: Theme.of(dialogContext).colorScheme.onError,
                 ),
                 onPressed: () async {
-                  await ref.read(editItemProvider.notifier).deleteImage(widget.type, image);
-                  Navigator.of(context).pop();
+                  final response = await ref.read(editItemProvider.notifier).deleteImage(widget.type, image);
+                  if (response?.isSuccessful == true) {
+                    widget.onImageDeleted?.call();
+                  }
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop();
+                  }
                 },
                 child: const Text("Delete"),
               )

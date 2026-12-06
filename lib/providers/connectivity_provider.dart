@@ -77,11 +77,28 @@ class ConnectivityStatus extends _$ConnectivityStatus {
   @override
   ConnectionState build() {
     ref.listen(
-      userProvider.select((value) => value?.credentials.localUrl),
+      userProvider.select(
+        (value) => (
+          value?.id,
+          value?.credentials.serverId,
+          value?.credentials.url,
+          value?.credentials.localUrl,
+        ),
+      ),
       (previous, next) {
-        if (previous != next) {
-          checkConnectivity(immediate: true);
+        if (previous == next) return;
+        _offlineRetryTimer?.cancel();
+        _offlineRetryTimer = null;
+        _offlineRetryDelay = _offlineRetryInitial;
+        if (next.$1 == null) {
+          _debounceTimer?.cancel();
+          _probeId++;
+          _resolveProbe();
+          ref.read(localConnectionAvailableProvider.notifier).state = false;
+          state = _lastKnownTransport;
+          return;
         }
+        checkConnectivity(immediate: true);
       },
     );
 
@@ -152,15 +169,18 @@ class ConnectivityStatus extends _$ConnectivityStatus {
 
       final localUrl = user.credentials.localUrl;
       if (localUrl != null && localUrl.isNotEmpty) {
-        final permission = await checkLocalNetworkPermission();
-        if (permission == LocalNetworkPermissionStatus.granted) {
-          final localConnection = await fetchSystemInfoDynamic(normalizeUrl(localUrl));
+        final normalizedLocalUrl = normalizeUrl(localUrl);
+        if (normalizedLocalUrl.isNotEmpty) {
+          final permission = await checkLocalNetworkPermission();
+          if (permission == LocalNetworkPermissionStatus.granted) {
+            final localConnection = await fetchSystemInfoDynamic(normalizedLocalUrl);
 
-          if (_probeId != id) return;
+            if (_probeId != id) return;
 
-          if (localConnection?.id == user.credentials.serverId) {
-            _updateState(candidateState, isLocal: true);
-            return;
+            if (localConnection?.id == user.credentials.serverId) {
+              _updateState(candidateState, isLocal: true);
+              return;
+            }
           }
         }
       }
@@ -169,13 +189,16 @@ class ConnectivityStatus extends _$ConnectivityStatus {
 
       final remoteUrl = user.credentials.url;
       if (remoteUrl.isNotEmpty) {
-        final checkServer = await fetchSystemInfoDynamic(normalizeUrl(remoteUrl));
+        final normalizedRemoteUrl = normalizeUrl(remoteUrl);
+        if (normalizedRemoteUrl.isNotEmpty) {
+          final checkServer = await fetchSystemInfoDynamic(normalizedRemoteUrl);
 
-        if (_probeId != id) return;
+          if (_probeId != id) return;
 
-        if (checkServer != null) {
-          _updateState(candidateState, isLocal: false);
-          return;
+          if (checkServer != null) {
+            _updateState(candidateState, isLocal: false);
+            return;
+          }
         }
       }
 

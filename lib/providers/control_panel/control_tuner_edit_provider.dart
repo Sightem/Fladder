@@ -1,9 +1,11 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/service_provider.dart';
+import 'package:fladder/providers/user_provider.dart';
 
 part 'control_tuner_edit_provider.freezed.dart';
 part 'control_tuner_edit_provider.g.dart';
@@ -44,9 +46,12 @@ enum EPGProviderType {
 @riverpod
 class ControlTunerEdit extends _$ControlTunerEdit {
   JellyService get api => ref.read(jellyApiProvider);
+  TunerHostInfo? _baseTuner;
 
   @override
   ControlTunerEditModel build(TunerHostInfo? initialTuner) {
+    ref.watch(userProvider.select((u) => (u?.id, u?.credentials.url)));
+    _baseTuner = initialTuner;
     return ControlTunerEditModel(
       url: initialTuner?.url ?? '',
       friendlyName: initialTuner?.friendlyName ?? '',
@@ -140,6 +145,9 @@ class ControlTunerEdit extends _$ControlTunerEdit {
   }
 
   void addDiscoveredDevice(TunerHostInfo device) {
+    if (!state.isEditMode) {
+      _baseTuner = device;
+    }
     state = state.copyWith(
       url: device.url ?? state.url,
       friendlyName: device.friendlyName ?? state.friendlyName,
@@ -151,22 +159,25 @@ class ControlTunerEdit extends _$ControlTunerEdit {
   TunerHostInfo buildTunerHostInfo() {
     final bitrateInBps = state.fallbackBitrateMbps * 1000000;
     final type = state.selectedType;
+    final base = _baseTuner ?? const TunerHostInfo();
 
-    return TunerHostInfo(
-      id: state.tunerId,
-      url: state.url.isEmpty ? null : state.url,
-      type: type.value,
-      friendlyName: state.friendlyName.isEmpty ? null : state.friendlyName,
-      userAgent: (type == TunerType.m3u && state.userAgent.isNotEmpty) ? state.userAgent : null,
-      tunerCount: state.tunerCount,
-      fallbackMaxStreamingBitrate: bitrateInBps,
-      allowFmp4TranscodingContainer: type == TunerType.m3u ? state.allowFmp4Container : null,
-      allowStreamSharing: type == TunerType.m3u ? state.allowStreamSharing : null,
-      enableStreamLooping: type == TunerType.m3u ? state.enableStreamLooping : null,
-      ignoreDts: type == TunerType.m3u ? state.ignoreDts : null,
-      readAtNativeFramerate: type == TunerType.m3u ? state.readAtNativeFramerate : null,
-      importFavoritesOnly: type == TunerType.hdhomerun ? state.importFavoritesOnly : null,
-      allowHWTranscoding: type == TunerType.hdhomerun ? state.allowHWTranscoding : null,
+    return base.copyWithWrapped(
+      id: Wrapped.value(state.tunerId ?? base.id),
+      url: Wrapped.value(state.url.trim().isEmpty ? null : state.url.trim()),
+      type: Wrapped.value(type.value),
+      friendlyName: Wrapped.value(state.friendlyName.trim().isEmpty ? null : state.friendlyName.trim()),
+      userAgent: type == TunerType.m3u
+          ? Wrapped.value(state.userAgent.trim().isEmpty ? null : state.userAgent.trim())
+          : null,
+      tunerCount: Wrapped.value(state.tunerCount),
+      fallbackMaxStreamingBitrate: Wrapped.value(bitrateInBps),
+      allowFmp4TranscodingContainer: type == TunerType.m3u ? Wrapped.value(state.allowFmp4Container) : null,
+      allowStreamSharing: type == TunerType.m3u ? Wrapped.value(state.allowStreamSharing) : null,
+      enableStreamLooping: type == TunerType.m3u ? Wrapped.value(state.enableStreamLooping) : null,
+      ignoreDts: type == TunerType.m3u ? Wrapped.value(state.ignoreDts) : null,
+      readAtNativeFramerate: type == TunerType.m3u ? Wrapped.value(state.readAtNativeFramerate) : null,
+      importFavoritesOnly: type == TunerType.hdhomerun ? Wrapped.value(state.importFavoritesOnly) : null,
+      allowHWTranscoding: type == TunerType.hdhomerun ? Wrapped.value(state.allowHWTranscoding) : null,
     );
   }
 }

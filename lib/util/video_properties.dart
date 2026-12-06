@@ -35,12 +35,12 @@ enum Resolution {
 
   static Resolution? fromSize(int? width, int? height) {
     if (width == null || height == null) return null;
-    if (height <= 1080 && width <= 1920) {
-      return Resolution.hd;
-    } else if (height <= 2160 && width <= 3840) {
-      return Resolution.udh;
-    } else {
+    if (height < 720 && width < 1280) {
       return Resolution.sd;
+    } else if (height <= 1080 && width <= 1920) {
+      return Resolution.hd;
+    } else {
+      return Resolution.udh;
     }
   }
 }
@@ -86,7 +86,7 @@ enum DisplayProfile {
 
   static DisplayProfile fromVideoStream(VideoStreamModel stream) {
     return switch (stream.videoRangeType) {
-      dto.VideoRangeType.doviwithsdr => DisplayProfile.dolbyVisionHlg,
+      dto.VideoRangeType.doviwithsdr => DisplayProfile.dolbyVision,
       dto.VideoRangeType.doviwithhdr10 => DisplayProfile.dolbyVisionHdr10,
       dto.VideoRangeType.dovi => DisplayProfile.dolbyVision,
       dto.VideoRangeType.hlg => DisplayProfile.hlg,

@@ -68,8 +68,10 @@ abstract class BaseAppWrapperState<T extends BaseAppWrapper> extends ConsumerSta
       fireImmediately: true,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       ref.read(sharedUtilityProvider).loadSettings();
       await platformInit();
+      if (!mounted) return;
       _platformReady = true;
       await _initializeNotifications();
     });
@@ -115,7 +117,16 @@ abstract class BaseAppWrapperState<T extends BaseAppWrapper> extends ConsumerSta
 
     _notificationSub = NotificationService.notificationTapStream.listen(_deepLinks.handleLink);
 
-    NotificationService.getInitialNotificationPayload().then(_deepLinks.handleLink);
+    unawaited(
+      NotificationService.getInitialNotificationPayload().then((payload) {
+        if (!mounted) return;
+        _deepLinks.handleLink(payload);
+      }).catchError((Object e) {
+        log('Failed to read initial notification payload: $e');
+      }),
+    );
+
+    if (!mounted) return;
 
     try {
       await ref.read(updateNotificationsProvider).registerBackgroundTask();

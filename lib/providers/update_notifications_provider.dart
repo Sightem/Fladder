@@ -127,7 +127,8 @@ class UpdateNotifications {
       if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
         await performHeadlessUpdateCheck(debug: true);
         return;
-      } else {
+      } else if (!kIsWeb) {
+        startWorkerListener();
         await Workmanager().registerOneOffTask(
           updateTaskNameDebug,
           updateTaskNameDebug,
@@ -159,8 +160,9 @@ class UpdateNotifications {
   }
 
   void _updateProvider(dynamic value) {
-    final lastSeenStore = LastSeenNotificationsModel.fromJson(jsonDecode(value));
     try {
+      if (value is! String) return;
+      final lastSeenStore = LastSeenNotificationsModel.fromJson(jsonDecode(value) as Map<String, dynamic>);
       ref.read(notificationsProvider.notifier).state = lastSeenStore;
     } catch (e) {
       log('Error updating notifications from worker: $e');

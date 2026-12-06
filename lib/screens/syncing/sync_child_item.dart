@@ -30,6 +30,14 @@ class _ChildSyncWidgetState extends ConsumerState<ChildSyncWidget> {
   late SyncedItem syncedItem = widget.syncedChild;
 
   @override
+  void didUpdateWidget(covariant ChildSyncWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.syncedChild != widget.syncedChild) {
+      syncedItem = widget.syncedChild;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final baseItem = syncedItem.itemModel;
     if (baseItem == null) {

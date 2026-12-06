@@ -66,21 +66,25 @@ class _TVPosterRowState extends ConsumerState<TVPosterRow> {
   @override
   void didUpdateWidget(covariant TVPosterRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_selectedIndex >= widget.posters.length && widget.posters.isNotEmpty) {
-      setState(() {
-        _selectedIndex = widget.posters.length - 1;
-        _expandedIndex = _selectedIndex;
-      });
+    if (widget.posters.isEmpty) {
+      _selectedIndex = 0;
+      _expandedIndex = 0;
+    } else {
+      final maxIndex = widget.posters.length - 1;
+      _selectedIndex = _selectedIndex.clamp(0, maxIndex);
+      _expandedIndex = _expandedIndex.clamp(0, maxIndex);
     }
   }
 
   void _select(int index) {
-    if (index == _selectedIndex && _hasFocus && (_expanded || _repeating)) return;
+    if (widget.posters.isEmpty) return;
+    final clampedIndex = index.clamp(0, widget.posters.length - 1);
+    if (clampedIndex == _selectedIndex && _hasFocus && (_expanded || _repeating)) return;
     setState(() {
-      _selectedIndex = index;
+      _selectedIndex = clampedIndex;
       _hasFocus = true;
       _expanded = !_repeating;
-      if (!_repeating) _expandedIndex = index;
+      if (!_repeating) _expandedIndex = clampedIndex;
     });
   }
 
@@ -89,10 +93,10 @@ class _TVPosterRowState extends ConsumerState<TVPosterRow> {
       return KeyEventResult.ignored;
     }
     _repeating = event is KeyRepeatEvent;
-    if (event is KeyUpEvent && !_expanded) {
+    if (event is KeyUpEvent && !_expanded && widget.posters.isNotEmpty) {
       setState(() {
         _expanded = true;
-        _expandedIndex = _selectedIndex;
+        _expandedIndex = _selectedIndex.clamp(0, widget.posters.length - 1);
       });
     }
     return KeyEventResult.ignored;
@@ -117,7 +121,10 @@ class _TVPosterRowState extends ConsumerState<TVPosterRow> {
   Widget build(BuildContext context) {
     if (widget.posters.isEmpty) return const SizedBox.shrink();
 
-    final expandedPoster = widget.posters[_expandedIndex];
+    final maxIndex = widget.posters.length - 1;
+    final safeSelectedIndex = _selectedIndex.clamp(0, maxIndex);
+    final safeExpandedIndex = _expandedIndex.clamp(0, maxIndex);
+    final expandedPoster = widget.posters[safeExpandedIndex];
     final posterHeight = _basePosterHeight(context);
 
     return Column(
@@ -152,7 +159,7 @@ class _TVPosterRowState extends ConsumerState<TVPosterRow> {
                   height: posterHeight,
                   width: _itemWidth(index, posterHeight),
                   focused: isFocused,
-                  showLarge: (index - _selectedIndex).abs() <= 2,
+                  showLarge: (index - safeSelectedIndex).abs() <= 2,
                   onFocusChanged: (focused) {
                     if (focused) {
                       _select(index);
@@ -405,23 +412,27 @@ class _TVBottomInfo extends StatelessWidget {
               Row(
                 spacing: 12,
                 children: [
-                  Text(
-                    episode.episodeLabel(context.localized),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                  Flexible(
+                    child: Text(
+                      episode.episodeLabel(context.localized),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                    ),
                   ),
                   CircleAvatar(
                     radius: 3,
                     backgroundColor: Theme.of(context).colorScheme.onSurface,
                   ),
-                  MetadataLabels(
-                    favourite: poster.userData.isFavourite ? true : null,
-                    officialRating: episode.overview.parentalRating,
-                    productionYear: episode.overview.productionYear?.toString(),
-                    communityRating: episode.overview.communityRating,
-                    runTime: episode.overview.runTime,
-                    playLabel: poster.watchedState(context.localized),
+                  Flexible(
+                    child: MetadataLabels(
+                      favourite: poster.userData.isFavourite ? true : null,
+                      officialRating: episode.overview.parentalRating,
+                      productionYear: episode.overview.productionYear?.toString(),
+                      communityRating: episode.overview.communityRating,
+                      runTime: episode.overview.runTime,
+                      playLabel: poster.watchedState(context.localized),
+                    ),
                   ),
                 ],
               ),
@@ -436,19 +447,23 @@ class _TVBottomInfo extends StatelessWidget {
               Row(
                 spacing: 12,
                 children: [
-                  Text(
-                    poster.detailedName(context.localized) ?? "",
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                  Flexible(
+                    child: Text(
+                      poster.detailedName(context.localized) ?? "",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                    ),
                   ),
-                  MetadataLabels(
-                    favourite: poster.userData.isFavourite ? true : null,
-                    officialRating: poster.overview.parentalRating,
-                    productionYear: poster.overview.productionYear?.toString(),
-                    communityRating: poster.overview.communityRating,
-                    runTime: poster.overview.runTime,
-                    playLabel: poster.watchedState(context.localized),
+                  Flexible(
+                    child: MetadataLabels(
+                      favourite: poster.userData.isFavourite ? true : null,
+                      officialRating: poster.overview.parentalRating,
+                      productionYear: poster.overview.productionYear?.toString(),
+                      communityRating: poster.overview.communityRating,
+                      runTime: poster.overview.runTime,
+                      playLabel: poster.watchedState(context.localized),
+                    ),
                   ),
                 ],
               ),

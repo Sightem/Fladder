@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:auto_route/auto_route.dart';
@@ -26,6 +25,8 @@ class DetailsScreen extends ConsumerStatefulWidget {
 }
 
 class _DetailsScreenState extends ConsumerState<DetailsScreen> {
+  final Object _fallbackHeroTag = UniqueKey();
+
   late Widget currentWidget = const Center(
     key: Key("progress-indicator"),
     child: CircularProgressIndicator(strokeCap: StrokeCap.round),
@@ -34,7 +35,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
   @override
   void didUpdateWidget(covariant DetailsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (kIsWeb) {
+    if (oldWidget.id != widget.id || oldWidget.item?.id != widget.item?.id) {
       updateWidget();
     }
   }
@@ -73,7 +74,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
       key: Key(widget.id),
       children: [
         Hero(
-          tag: widget.tag ?? UniqueKey(),
+          tag: widget.tag ?? _fallbackHeroTag,
           child: Container(
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surface.withValues(alpha: 1.0),

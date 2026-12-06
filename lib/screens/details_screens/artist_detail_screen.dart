@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:auto_route/auto_route.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -21,6 +22,7 @@ import 'package:fladder/util/fladder_image.dart';
 import 'package:fladder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:fladder/util/item_base_model/play_item_helpers.dart';
 import 'package:fladder/util/localization_helper.dart';
+import 'package:fladder/util/router_extension.dart';
 import 'package:fladder/widgets/shared/selectable_icon_button.dart';
 
 class ArtistDetailScreen extends ConsumerStatefulWidget {
@@ -49,11 +51,11 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
         ? current.name.toColor.harmonizeWith(Theme.of(context).colorScheme.surface)
         : Theme.of(context).colorScheme.surface;
 
-    final isFavourite = artist?.userData.isFavourite == true;
+    final isFavourite = current.userData.isFavourite;
 
     final smallSize = AdaptiveLayout.viewSizeOf(context) <= ViewSize.phone;
 
-    final favoriteTracks = artist?.favoriteTracks ?? [];
+    final favoriteTracks = current.favoriteTracks;
 
     return DetailScaffold(
       label: current.name,
@@ -67,6 +69,11 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
         context,
         ref,
         exclude: {ItemActions.details},
+        onDeleteSuccesFully: (item) {
+          if (context.mounted) {
+            context.router.popBack();
+          }
+        },
       ),
       content: (detailsContext, padding) {
         final tracks = current.tracks;
@@ -130,7 +137,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
                   ),
                   SelectableIconButton(
                     onPressed: () async {
-                      await ref.read(userProvider.notifier).setAsFavorite(!isFavourite, artist?.id ?? "");
+                      await ref.read(userProvider.notifier).setAsFavorite(!isFavourite, current.id);
                     },
                     selected: isFavourite,
                     selectedIcon: IconsaxPlusBold.heart,

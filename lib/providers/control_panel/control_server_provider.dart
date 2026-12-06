@@ -1,9 +1,11 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart' as jelly;
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/service_provider.dart';
+import 'package:fladder/providers/user_provider.dart';
 
 part 'control_server_provider.freezed.dart';
 part 'control_server_provider.g.dart';
@@ -16,6 +18,8 @@ class ControlServer extends _$ControlServer {
 
   @override
   ControlServerModel build() {
+    ref.watch(userProvider.select((u) => (u?.id, u?.credentials.url)));
+    saveConfig = null;
     return ControlServerModel();
   }
 
@@ -23,8 +27,8 @@ class ControlServer extends _$ControlServer {
     state = newModel;
   }
 
-  Future<void> save() async {
-    await updateInfo(state);
+  Future<String?> save() async {
+    return await updateInfo(state);
   }
 
   Future<void> fetchSettings() async {
@@ -43,20 +47,25 @@ class ControlServer extends _$ControlServer {
     );
   }
 
-  Future<void> updateInfo(ControlServerModel newModel) {
+  Future<String?> updateInfo(ControlServerModel newModel) async {
     if (saveConfig == null) {
-      throw Exception("Cannot update control server settings before fetching them.");
+      return "Cannot update control server settings before fetching them.";
     }
-    return api.systemConfigurationPost(
-      saveConfig!.copyWith(
-        serverName: newModel.name,
-        quickConnectAvailable: newModel.quickConnectEnabled,
-        cachePath: newModel.cachePath,
-        metadataPath: newModel.metaDataPath,
-        libraryScanFanoutConcurrency: newModel.maxConcurrentLibraryScan,
-        parallelImageEncodingLimit: newModel.maxImageDecodingThreads,
-      ),
+    final updatedConfig = saveConfig!.copyWith(
+      serverName: newModel.name,
+      quickConnectAvailable: newModel.quickConnectEnabled,
+      cachePath: newModel.cachePath,
+      metadataPath: newModel.metaDataPath,
+      libraryScanFanoutConcurrency: newModel.maxConcurrentLibraryScan,
+      parallelImageEncodingLimit: newModel.maxImageDecodingThreads,
     );
+    final response = await api.api.systemConfigurationPost(body: updatedConfig);
+    if (!ref.mounted) return null;
+    if (response.isSuccessful) {
+      saveConfig = updatedConfig;
+      return null;
+    }
+    return "${response.statusCode}: ${response.error ?? response.body}";
   }
 }
 

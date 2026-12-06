@@ -37,6 +37,10 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
     disposeMPV()
   }
 
+  public func dispose() {
+    disposeMPV()
+  }
+
   public func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
     guard let frame = completedFrame else { return nil }
     return Unmanaged.passRetained(frame)

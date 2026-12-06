@@ -43,9 +43,9 @@ class SeerrRequestBannerRow extends ConsumerWidget {
             return SizedBox(
               width: 350,
               child: SeerrRequestBannerCard(
-                key: Key(poster.id),
+                key: Key('${poster.id}_$index'),
                 poster: poster,
-                onTap: onTap,
+                onTap: onTap ?? onRequestAddTap,
               ),
             );
           },

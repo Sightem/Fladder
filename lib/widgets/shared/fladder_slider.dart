@@ -34,7 +34,7 @@ class FladderSlider extends StatefulWidget {
     this.onChangeStart,
     this.onChangeEnd,
     super.key,
-  }) : assert(value >= min || value <= max);
+  }) : assert(min <= max && value >= min && value <= max);
 
   @override
   FladderSliderState createState() => FladderSliderState();
@@ -61,11 +61,17 @@ class FladderSliderState extends State<FladderSlider> with SingleTickerProviderS
   void didUpdateWidget(covariant FladderSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (oldWidget.value != widget.value || oldWidget.divisions != widget.divisions) {
-      double newValue = widget.value;
+    if (oldWidget.value != widget.value ||
+        oldWidget.divisions != widget.divisions ||
+        oldWidget.min != widget.min ||
+        oldWidget.max != widget.max) {
+      double newValue = widget.max > widget.min
+          ? widget.value.clamp(widget.min, widget.max).toDouble()
+          : widget.min;
 
-      if (widget.divisions != null) {
-        final stepSize = (widget.max - widget.min) / widget.divisions!;
+      final divisions = (widget.divisions != null && widget.divisions! > 0) ? widget.divisions : null;
+      if (divisions != null && widget.max > widget.min) {
+        final stepSize = (widget.max - widget.min) / divisions;
         newValue = ((newValue - widget.min) / stepSize).round() * stepSize + widget.min;
       }
 
@@ -90,12 +96,17 @@ class FladderSliderState extends State<FladderSlider> with SingleTickerProviderS
     final thumbWidth = widget.thumbWidth;
     final height = Theme.of(context).sliderTheme.trackHeight ?? 24.0;
 
+    final validDivisions = (widget.divisions != null && widget.divisions! > 0) ? widget.divisions : null;
+
     double calculateChange(double offset, double width) {
+      if (!width.isFinite || width <= 0 || widget.max <= widget.min) {
+        return _currentValue.roundTo(2);
+      }
       double relativeOffset = (offset / width).clamp(0.0, 1.0);
       double newValue = (widget.max - widget.min) * relativeOffset + widget.min;
 
-      if (widget.divisions != null) {
-        final stepSize = (widget.max - widget.min) / widget.divisions!;
+      if (validDivisions != null) {
+        final stepSize = (widget.max - widget.min) / validDivisions;
         newValue = ((newValue - widget.min) / stepSize).round() * stepSize + widget.min;
       }
 
@@ -112,8 +123,10 @@ class FladderSliderState extends State<FladderSlider> with SingleTickerProviderS
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
+          final hasValidWidth = width.isFinite && width > 0;
           final divisionSize = 5.0 * 0.95;
-          final stepSize = constraints.maxWidth / (widget.divisions ?? 1);
+          final stepSize = hasValidWidth ? width / (validDivisions ?? 1) : 0.0;
+          final dotInset = divisionSize / 1.2;
 
           Widget sliderGesture = GestureDetector(
             onTapUp: (details) => widget.onChangeEnd?.call(calculateChange(details.localPosition.dx, width)),
@@ -129,6 +142,11 @@ class FladderSliderState extends State<FladderSlider> with SingleTickerProviderS
                 dragging = false;
               });
               widget.onChangeEnd?.call(calculateChange(details.localPosition.dx, width));
+            },
+            onHorizontalDragCancel: () {
+              setState(() {
+                dragging = false;
+              });
             },
             onHorizontalDragUpdate: (details) =>
                 widget.onChanged?.call(calculateChange(details.localPosition.dx, width)),
@@ -151,13 +169,15 @@ class FladderSliderState extends State<FladderSlider> with SingleTickerProviderS
                           thumbPosition: relativeValue,
                         ),
                       ),
-                      if (widget.divisions != null && stepSize > divisionSize * 3)
+                      if (validDivisions != null &&
+                          hasValidWidth &&
+                          stepSize > divisionSize * 3 &&
+                          width >= dotInset * 2)
                         ...List.generate(
-                          widget.divisions! + 1,
+                          validDivisions + 1,
                           (index) {
-                            final offset =
-                                (stepSize * index).clamp(divisionSize / 1.2, constraints.maxWidth - divisionSize / 1.2);
-                            final active = (1.0 / widget.divisions!) * index > relativeValue;
+                            final offset = (stepSize * index).clamp(dotInset, width - dotInset);
+                            final active = (1.0 / validDivisions) * index > relativeValue;
                             return Positioned(
                               left: offset - divisionSize / 2,
                               child: Container(
@@ -174,7 +194,7 @@ class FladderSliderState extends State<FladderSlider> with SingleTickerProviderS
                           },
                         ),
                       // Thumb
-                      if (widget.showThumb)
+                      if (widget.showThumb && hasValidWidth)
                         Positioned(
                           left: () {
                             final minClamp = thumbWidth / 2;
@@ -243,13 +263,15 @@ class FladderSliderState extends State<FladderSlider> with SingleTickerProviderS
     }
 
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+    if (widget.max <= widget.min) return KeyEventResult.ignored;
 
+    final validDivisions = (widget.divisions != null && widget.divisions! > 0) ? widget.divisions : null;
     final key = event.logicalKey;
     double delta = 0.0;
     if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyA) {
-      delta = -((widget.max - widget.min) / (widget.divisions ?? 20));
+      delta = -((widget.max - widget.min) / (validDivisions ?? 20));
     } else if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.keyD) {
-      delta = ((widget.max - widget.min) / (widget.divisions ?? 20));
+      delta = ((widget.max - widget.min) / (validDivisions ?? 20));
     } else {
       return KeyEventResult.ignored;
     }
@@ -260,8 +282,8 @@ class FladderSliderState extends State<FladderSlider> with SingleTickerProviderS
     }
 
     double newValue = (_currentValue + delta).clamp(widget.min, widget.max);
-    if (widget.divisions != null) {
-      final stepSize = (widget.max - widget.min) / widget.divisions!;
+    if (validDivisions != null) {
+      final stepSize = (widget.max - widget.min) / validDivisions;
       newValue = ((newValue - widget.min) / stepSize).round() * stepSize + widget.min;
     }
 

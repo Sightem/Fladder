@@ -28,10 +28,29 @@ class DetailedBanner extends ConsumerStatefulWidget {
 }
 
 class _DetailedBannerState extends ConsumerState<DetailedBanner> {
-  late ValueNotifier<ItemBaseModel> selectedPoster = ValueNotifier(widget.posters.first);
+  late final ValueNotifier<ItemBaseModel?> selectedPoster = ValueNotifier(widget.posters.firstOrNull);
+
+  @override
+  void didUpdateWidget(covariant DetailedBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.posters.isEmpty) {
+      selectedPoster.value = null;
+    } else if (selectedPoster.value == null || !widget.posters.any((p) => p.id == selectedPoster.value?.id)) {
+      selectedPoster.value = widget.posters.first;
+    }
+  }
+
+  @override
+  void dispose() {
+    selectedPoster.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.posters.isEmpty) {
+      return const SizedBox.shrink();
+    }
     final carouselSettings = ref.watch(homeSettingsProvider.select((value) => value.carouselSettings));
     final bannerLabel = switch (carouselSettings) {
       HomeCarouselSettings.nextUp => context.localized.nextUp,
@@ -53,10 +72,10 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
                   child: AspectRatio(
                     aspectRatio: 1.8,
                     child: CustomShaderMask(
-                      child: ValueListenableBuilder(
+                      child: ValueListenableBuilder<ItemBaseModel?>(
                         valueListenable: selectedPoster,
                         builder: (context, value, child) => FladderImage(
-                          image: value.images?.primary,
+                          image: value?.images?.primary,
                         ),
                       ),
                     ),
@@ -86,28 +105,31 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
                     padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(bottom: 4),
                     child: FractionallySizedBox(
                       widthFactor: AdaptiveLayout.viewSizeOf(context) <= ViewSize.phone ? 1.0 : 0.55,
-                      child: ValueListenableBuilder(
+                      child: ValueListenableBuilder<ItemBaseModel?>(
                         valueListenable: selectedPoster,
-                        builder: (context, value, child) => OverviewHeader(
-                          name: value.parentBaseModel.name,
-                          subTitle: value.label(context.localized),
-                          image: value.getPosters,
-                          logoAlignment: AdaptiveLayout.viewSizeOf(context) <= ViewSize.phone
-                              ? Alignment.center
-                              : Alignment.centerLeft,
-                          summary: Text(
-                            value.overview.summary,
-                            style: Theme.of(context).textTheme.bodyMedium,
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: AdaptiveLayout.viewSizeOf(context) == ViewSize.phone ? 5 : 3,
-                          ),
-                          productionYear: value.overview.productionYear?.toString(),
-                          runTime: value.overview.runTime,
-                          genres: value.overview.genreItems,
-                          studios: value.overview.studios,
-                          officialRating: value.overview.parentalRating,
-                          communityRating: value.overview.communityRating,
-                        ),
+                        builder: (context, value, child) {
+                          if (value == null) return const SizedBox.shrink();
+                          return OverviewHeader(
+                            name: value.parentBaseModel.name,
+                            subTitle: value.label(context.localized),
+                            image: value.getPosters,
+                            logoAlignment: AdaptiveLayout.viewSizeOf(context) <= ViewSize.phone
+                                ? Alignment.center
+                                : Alignment.centerLeft,
+                            summary: Text(
+                              value.overview.summary,
+                              style: Theme.of(context).textTheme.bodyMedium,
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: AdaptiveLayout.viewSizeOf(context) == ViewSize.phone ? 5 : 3,
+                            ),
+                            productionYear: value.overview.productionYear?.toString(),
+                            runTime: value.overview.runTime,
+                            genres: value.overview.genreItems,
+                            studios: value.overview.studios,
+                            officialRating: value.overview.parentalRating,
+                            communityRating: value.overview.communityRating,
+                          );
+                        },
                       ),
                     ),
                   ),

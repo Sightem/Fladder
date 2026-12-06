@@ -119,6 +119,8 @@ class OverviewHeader extends ConsumerWidget {
                     action: () {
                       final newItem = mediaStreamHelper!.mediaStream.copyWith(
                         versionStreamIndex: e.index,
+                        defaultAudioStreamIndex: e.defaultAudioStreamIndex ?? e.audioStreams.firstOrNull?.index ?? -1,
+                        defaultSubStreamIndex: e.defaultSubStreamIndex ?? -1,
                       );
                       mediaStreamHelper!.onItemChanged?.call(newItem);
                     },

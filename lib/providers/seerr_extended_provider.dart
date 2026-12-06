@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/models/seerr/seerr_extended_models.dart';
 import 'package:fladder/providers/connectivity_provider.dart';
+import 'package:fladder/providers/seerr_api_provider.dart';
 import 'package:fladder/providers/seerr_user_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/seerr/seerr_extended_api.dart';
@@ -11,12 +12,11 @@ import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/util/seerr_helpers.dart';
 
 final seerrExtendedApiProvider = Provider<SeerrExtendedApi>((Ref ref) {
-  ref.watch(userProvider.select((u) => u?.seerrCredentials));
-  final api = SeerrExtendedApi(
+  final transport = ref.watch(seerrTransportProvider);
+  return SeerrExtendedApi(
     readCredentials: () => ref.read(userProvider)?.seerrCredentials,
+    transport: transport,
   );
-  ref.onDispose(api.dispose);
-  return api;
 });
 
 class SeerrDashboardSummaryState {
@@ -34,13 +34,15 @@ class SeerrDashboardSummaryState {
 
   SeerrDashboardSummaryState copyWith({
     SeerrIssueCount? issueCount,
+    bool clearIssueCount = false,
     SeerrRequestCount? requestCount,
+    bool clearRequestCount = false,
     List<SeerrDashboardPosterModel>? watchlist,
     bool? isLoading,
   }) {
     return SeerrDashboardSummaryState(
-      issueCount: issueCount ?? this.issueCount,
-      requestCount: requestCount ?? this.requestCount,
+      issueCount: clearIssueCount ? null : (issueCount ?? this.issueCount),
+      requestCount: clearRequestCount ? null : (requestCount ?? this.requestCount),
       watchlist: watchlist ?? this.watchlist,
       isLoading: isLoading ?? this.isLoading,
     );
@@ -59,11 +61,17 @@ class SeerrDashboardSummaryNotifier extends StateNotifier<SeerrDashboardSummaryS
   final Ref ref;
   final SeerrExtendedApi _api;
 
+  int _refreshToken = 0;
+  final Set<String> _watchlistInFlight = <String>{};
+
   Future<void> refresh({bool includeWatchlist = true}) async {
+    final token = ++_refreshToken;
     final creds = ref.read(userProvider)?.seerrCredentials;
     final isOffline = ref.read(offlineStateProvider);
     if (!SeerrHelpers.isConfigured(creds) || isOffline) {
-      if (mounted && !SeerrHelpers.isConfigured(creds)) state = const SeerrDashboardSummaryState();
+      if (mounted && !SeerrHelpers.isConfigured(creds)) {
+        state = const SeerrDashboardSummaryState();
+      }
       return;
     }
 
@@ -76,9 +84,9 @@ class SeerrDashboardSummaryNotifier extends StateNotifier<SeerrDashboardSummaryS
         user.hasPermission(SeerrPermission.createIssues);
     final canViewWatchlist = user == null || user.hasPermission(SeerrPermission.watchlistView);
 
-    SeerrIssueCount? issueCount = state.issueCount;
+    SeerrIssueCount? issueCount = canViewIssues ? state.issueCount : null;
     SeerrRequestCount? requestCount = state.requestCount;
-    List<SeerrDashboardPosterModel> watchlist = state.watchlist;
+    List<SeerrDashboardPosterModel> watchlist = canViewWatchlist ? state.watchlist : const <SeerrDashboardPosterModel>[];
 
     final futures = <Future<void>>[
       if (canViewIssues)
@@ -95,10 +103,11 @@ class SeerrDashboardSummaryNotifier extends StateNotifier<SeerrDashboardSummaryS
     ];
 
     await Future.wait(futures);
-    if (!mounted) return;
+    if (!mounted || token != _refreshToken) return;
 
     state = state.copyWith(
       issueCount: issueCount,
+      clearIssueCount: !canViewIssues,
       requestCount: requestCount,
       watchlist: watchlist,
       isLoading: false,
@@ -112,33 +121,45 @@ class SeerrDashboardSummaryNotifier extends StateNotifier<SeerrDashboardSummaryS
   }
 
   Future<bool> toggleWatchlist(SeerrDashboardPosterModel poster) async {
-    final currentlySaved = isInWatchlist(poster.tmdbId, poster.type);
-    if (currentlySaved) {
-      await _api.removeFromWatchlist(poster.tmdbId);
-      if (mounted) {
-        state = state.copyWith(
-          watchlist: state.watchlist
-              .where((SeerrDashboardPosterModel item) => !(item.tmdbId == poster.tmdbId && item.type == poster.type))
-              .toList(growable: false),
+    final lockKey = '${poster.type.name}_${poster.tmdbId}';
+    if (_watchlistInFlight.contains(lockKey)) {
+      return isInWatchlist(poster.tmdbId, poster.type);
+    }
+    _watchlistInFlight.add(lockKey);
+    try {
+      final currentlySaved = isInWatchlist(poster.tmdbId, poster.type);
+      if (currentlySaved) {
+        await _api.removeFromWatchlist(poster.tmdbId);
+        if (mounted) {
+          state = state.copyWith(
+            watchlist: state.watchlist
+                .where((SeerrDashboardPosterModel item) => !(item.tmdbId == poster.tmdbId && item.type == poster.type))
+                .toList(growable: false),
+          );
+        }
+        return false;
+      } else {
+        await _api.addToWatchlist(
+          tmdbId: poster.tmdbId,
+          mediaType: poster.type,
+          title: poster.title,
         );
+        if (mounted) {
+          final deduped = state.watchlist
+              .where((SeerrDashboardPosterModel item) => !(item.tmdbId == poster.tmdbId && item.type == poster.type));
+          state = state.copyWith(
+            watchlist: <SeerrDashboardPosterModel>[poster, ...deduped],
+          );
+        }
+        return true;
       }
-      return false;
-    } else {
-      await _api.addToWatchlist(
-        tmdbId: poster.tmdbId,
-        mediaType: poster.type,
-        title: poster.title,
-      );
-      if (mounted) {
-        state = state.copyWith(
-          watchlist: <SeerrDashboardPosterModel>[poster, ...state.watchlist],
-        );
-      }
-      return true;
+    } finally {
+      _watchlistInFlight.remove(lockKey);
     }
   }
 
   void clear() {
+    ++_refreshToken;
     state = const SeerrDashboardSummaryState();
   }
 }
@@ -146,10 +167,12 @@ class SeerrDashboardSummaryNotifier extends StateNotifier<SeerrDashboardSummaryS
 class SeerrIssuesScope {
   final int? mediaId;
   final int? tmdbId;
+  final SeerrMediaType? mediaType;
 
   const SeerrIssuesScope({
     this.mediaId,
     this.tmdbId,
+    this.mediaType,
   });
 
   bool get hasMediaFilter => mediaId != null || tmdbId != null;
@@ -160,10 +183,11 @@ class SeerrIssuesScope {
       other is SeerrIssuesScope &&
           runtimeType == other.runtimeType &&
           mediaId == other.mediaId &&
-          tmdbId == other.tmdbId;
+          tmdbId == other.tmdbId &&
+          mediaType == other.mediaType;
 
   @override
-  int get hashCode => Object.hash(mediaId, tmdbId);
+  int get hashCode => Object.hash(mediaId, tmdbId, mediaType);
 }
 
 class SeerrIssuesState {
@@ -243,13 +267,27 @@ class SeerrIssuesNotifier extends StateNotifier<SeerrIssuesState> {
   static const int _defaultPageSize = 20;
   static const int _filteredPageSize = 50;
 
+  int _requestToken = 0;
+
   int get _pageSize => (scope.hasMediaFilter && !state.showAllMedia) ? _filteredPageSize : _defaultPageSize;
+
+  static SeerrMediaType? _mediaTypeOf(SeerrMedia? media) {
+    if (media == null) return null;
+    final parsed = SeerrMediaType.tryFromString(media.mediaType);
+    if (parsed == SeerrMediaType.movie || parsed == SeerrMediaType.tvshow) return parsed;
+    if (media.tvdbId != null) return SeerrMediaType.tvshow;
+    return null;
+  }
 
   List<SeerrIssue> filteredIssues() {
     if (!scope.hasMediaFilter || state.showAllMedia) return state.issues;
     return state.issues.where((SeerrIssue issue) {
       if (scope.mediaId != null && issue.media?.id == scope.mediaId) return true;
-      if (scope.tmdbId != null && issue.media?.tmdbId == scope.tmdbId) return true;
+      if (scope.tmdbId != null && issue.media?.tmdbId == scope.tmdbId) {
+        if (scope.mediaType == null) return true;
+        final issueType = _mediaTypeOf(issue.media);
+        return issueType == null || issueType == scope.mediaType;
+      }
       return false;
     }).toList(growable: false);
   }
@@ -262,34 +300,50 @@ class SeerrIssuesNotifier extends StateNotifier<SeerrIssuesState> {
     return '${isTv ? 'tv' : 'movie'}_$tmdbId';
   }
 
+  List<SeerrIssue> _mergeUniqueIssues(List<SeerrIssue> existing, List<SeerrIssue> incoming) {
+    final seenIds = <int>{for (final item in existing) item.id};
+    final merged = <SeerrIssue>[...existing];
+    for (final item in incoming) {
+      if (seenIds.add(item.id)) {
+        merged.add(item);
+      }
+    }
+    return merged;
+  }
+
   Future<void> load() async {
+    final token = ++_requestToken;
+    final activeFilter = state.filter;
+    final pageSize = _pageSize;
+
     if (mounted) {
-      state = state.copyWith(isLoading: true, clearError: true);
+      state = state.copyWith(isLoading: true, isLoadingMore: false, clearError: true);
     }
 
     try {
       final response = await _api.getIssues(
-        take: _pageSize,
+        take: pageSize,
         skip: 0,
-        filter: state.filter.value,
+        filter: activeFilter.value,
       );
-      if (!mounted) return;
+      if (!mounted || token != _requestToken) return;
 
-      final total = response.pageInfo?.results ?? response.results.length;
+      final uniqueResults = _mergeUniqueIssues(const <SeerrIssue>[], response.results);
+      final total = response.pageInfo?.results ?? uniqueResults.length;
       final fetchedCount = response.results.length;
       final hasMore = fetchedCount > 0 && fetchedCount < total;
 
       state = state.copyWith(
-        issues: response.results,
+        issues: uniqueResults,
         currentSkip: fetchedCount,
         totalResults: total,
         hasMore: hasMore,
         isLoading: false,
       );
 
-      await _resolvePostersForIssues(response.results);
+      await _resolvePostersForIssues(uniqueResults, token);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _requestToken) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString(),
@@ -299,31 +353,37 @@ class SeerrIssuesNotifier extends StateNotifier<SeerrIssuesState> {
 
   Future<void> loadMore() async {
     if (state.isLoading || state.isLoadingMore || !state.hasMore) return;
+    final token = _requestToken;
+    final activeFilter = state.filter;
+    final pageSize = _pageSize;
+    final requestedSkip = state.currentSkip;
+
     if (mounted) state = state.copyWith(isLoadingMore: true, clearError: true);
 
     try {
       final response = await _api.getIssues(
-        take: _pageSize,
-        skip: state.currentSkip,
-        filter: state.filter.value,
+        take: pageSize,
+        skip: requestedSkip,
+        filter: activeFilter.value,
       );
-      if (!mounted) return;
+      if (!mounted || token != _requestToken) return;
 
-      final combined = <SeerrIssue>[...state.issues, ...response.results];
+      final nextSkip = requestedSkip + response.results.length;
+      final combined = _mergeUniqueIssues(state.issues, response.results);
       final total = response.pageInfo?.results ?? combined.length;
-      final hasMore = response.results.isNotEmpty && combined.length < total;
+      final hasMore = response.results.isNotEmpty && nextSkip < total;
 
       state = state.copyWith(
         issues: combined,
-        currentSkip: combined.length,
+        currentSkip: nextSkip,
         totalResults: total,
         hasMore: hasMore,
         isLoadingMore: false,
       );
 
-      await _resolvePostersForIssues(response.results);
+      await _resolvePostersForIssues(response.results, token);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _requestToken) return;
       state = state.copyWith(
         isLoadingMore: false,
         errorMessage: e.toString(),
@@ -342,7 +402,7 @@ class SeerrIssuesNotifier extends StateNotifier<SeerrIssuesState> {
     await load();
   }
 
-  Future<void> _resolvePostersForIssues(List<SeerrIssue> issues) async {
+  Future<void> _resolvePostersForIssues(List<SeerrIssue> issues, int token) async {
     final pendingMedia = <String, SeerrMedia>{};
     for (final issue in issues) {
       final media = issue.media;
@@ -360,7 +420,7 @@ class SeerrIssuesNotifier extends StateNotifier<SeerrIssuesState> {
       }),
     );
 
-    if (!mounted) return;
+    if (!mounted || token != _requestToken) return;
 
     final updatedCache = Map<String, SeerrDashboardPosterModel>.from(state.mediaCache);
     for (final entry in entries) {
@@ -401,9 +461,11 @@ class SeerrIssuesNotifier extends StateNotifier<SeerrIssuesState> {
       if (matchesCurrentFilter) {
         _replaceIssue(updated);
       } else {
+        final hadIssue = state.issues.any((SeerrIssue i) => i.id == issueId);
         state = state.copyWith(
           issues: state.issues.where((SeerrIssue i) => i.id != issueId).toList(growable: false),
-          totalResults: state.totalResults > 0 ? state.totalResults - 1 : 0,
+          currentSkip: hadIssue && state.currentSkip > 0 ? state.currentSkip - 1 : state.currentSkip,
+          totalResults: hadIssue && state.totalResults > 0 ? state.totalResults - 1 : state.totalResults,
         );
       }
 
@@ -419,9 +481,11 @@ class SeerrIssuesNotifier extends StateNotifier<SeerrIssuesState> {
     try {
       await _api.deleteIssue(issueId);
       if (!mounted) return;
+      final hadIssue = state.issues.any((SeerrIssue i) => i.id == issueId);
       state = state.copyWith(
         issues: state.issues.where((SeerrIssue i) => i.id != issueId).toList(growable: false),
-        totalResults: state.totalResults > 0 ? state.totalResults - 1 : 0,
+        currentSkip: hadIssue && state.currentSkip > 0 ? state.currentSkip - 1 : state.currentSkip,
+        totalResults: hadIssue && state.totalResults > 0 ? state.totalResults - 1 : state.totalResults,
       );
       await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
     } finally {
@@ -523,12 +587,29 @@ class SeerrRequestsDashboardNotifier extends StateNotifier<SeerrRequestsDashboar
 
   static const int _pageSize = 20;
 
+  int _requestToken = 0;
+
   String? mediaCacheKey(SeerrMedia? media) {
     final tmdbId = media?.tmdbId;
     if (media == null || tmdbId == null) return null;
     final rawType = media.mediaType?.toLowerCase();
     final isTv = rawType == 'tv' || rawType == 'tvshow' || (rawType == null && media.tvdbId != null);
     return '${isTv ? 'tv' : 'movie'}_$tmdbId';
+  }
+
+  List<SeerrMediaRequest> _mergeUniqueRequests(
+    List<SeerrMediaRequest> existing,
+    List<SeerrMediaRequest> incoming,
+  ) {
+    final seenIds = <int>{for (final item in existing) if (item.id != null) item.id!};
+    final merged = <SeerrMediaRequest>[...existing];
+    for (final item in incoming) {
+      final id = item.id;
+      if (id == null || seenIds.add(id)) {
+        merged.add(item);
+      }
+    }
+    return merged;
   }
 
   Future<int?> _resolveCurrentUserId() async {
@@ -539,15 +620,18 @@ class SeerrRequestsDashboardNotifier extends StateNotifier<SeerrRequestsDashboar
   }
 
   Future<void> load() async {
+    final token = ++_requestToken;
+    final activeTab = state.filterTab;
+
     if (mounted) {
-      state = state.copyWith(isLoading: true, clearError: true);
+      state = state.copyWith(isLoading: true, isLoadingMore: false, clearError: true);
     }
 
     try {
       int? requestedBy;
-      if (state.filterTab == SeerrRequestFilterTab.mine) {
+      if (activeTab == SeerrRequestFilterTab.mine) {
         requestedBy = await _resolveCurrentUserId();
-        if (!mounted) return;
+        if (!mounted || token != _requestToken) return;
         if (requestedBy == null) {
           state = state.copyWith(
             isLoading: false,
@@ -560,28 +644,29 @@ class SeerrRequestsDashboardNotifier extends StateNotifier<SeerrRequestsDashboar
       final response = await _api.getRequests(
         take: _pageSize,
         skip: 0,
-        filter: state.filterTab.apiFilter,
+        filter: activeTab.apiFilter,
         sort: 'added',
         sortDirection: 'desc',
         requestedBy: requestedBy,
       );
-      if (!mounted) return;
+      if (!mounted || token != _requestToken) return;
 
-      final results = response.results ?? const <SeerrMediaRequest>[];
-      final total = response.pageInfo?.results ?? results.length;
-      final hasMore = results.isNotEmpty && results.length < total;
+      final rawResults = response.results ?? const <SeerrMediaRequest>[];
+      final uniqueResults = _mergeUniqueRequests(const <SeerrMediaRequest>[], rawResults);
+      final total = response.pageInfo?.results ?? uniqueResults.length;
+      final hasMore = rawResults.isNotEmpty && rawResults.length < total;
 
       state = state.copyWith(
-        requests: results,
-        currentSkip: results.length,
+        requests: uniqueResults,
+        currentSkip: rawResults.length,
         totalResults: total,
         hasMore: hasMore,
         isLoading: false,
       );
 
-      await _resolvePostersForRequests(results);
+      await _resolvePostersForRequests(uniqueResults, token);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _requestToken) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString(),
@@ -591,41 +676,50 @@ class SeerrRequestsDashboardNotifier extends StateNotifier<SeerrRequestsDashboar
 
   Future<void> loadMore() async {
     if (state.isLoading || state.isLoadingMore || !state.hasMore) return;
+    final token = _requestToken;
+    final activeTab = state.filterTab;
+    final requestedSkip = state.currentSkip;
+
     if (mounted) state = state.copyWith(isLoadingMore: true, clearError: true);
 
     try {
       int? requestedBy;
-      if (state.filterTab == SeerrRequestFilterTab.mine) {
+      if (activeTab == SeerrRequestFilterTab.mine) {
         requestedBy = await _resolveCurrentUserId();
-        if (!mounted) return;
+        if (!mounted || token != _requestToken) return;
+        if (requestedBy == null) {
+          state = state.copyWith(isLoadingMore: false);
+          return;
+        }
       }
 
       final response = await _api.getRequests(
         take: _pageSize,
-        skip: state.currentSkip,
-        filter: state.filterTab.apiFilter,
+        skip: requestedSkip,
+        filter: activeTab.apiFilter,
         sort: 'added',
         sortDirection: 'desc',
         requestedBy: requestedBy,
       );
-      if (!mounted) return;
+      if (!mounted || token != _requestToken) return;
 
       final newItems = response.results ?? const <SeerrMediaRequest>[];
-      final combined = <SeerrMediaRequest>[...state.requests, ...newItems];
+      final nextSkip = requestedSkip + newItems.length;
+      final combined = _mergeUniqueRequests(state.requests, newItems);
       final total = response.pageInfo?.results ?? combined.length;
-      final hasMore = newItems.isNotEmpty && combined.length < total;
+      final hasMore = newItems.isNotEmpty && nextSkip < total;
 
       state = state.copyWith(
         requests: combined,
-        currentSkip: combined.length,
+        currentSkip: nextSkip,
         totalResults: total,
         hasMore: hasMore,
         isLoadingMore: false,
       );
 
-      await _resolvePostersForRequests(newItems);
+      await _resolvePostersForRequests(newItems, token);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _requestToken) return;
       state = state.copyWith(
         isLoadingMore: false,
         errorMessage: e.toString(),
@@ -639,7 +733,7 @@ class SeerrRequestsDashboardNotifier extends StateNotifier<SeerrRequestsDashboar
     await load();
   }
 
-  Future<void> _resolvePostersForRequests(List<SeerrMediaRequest> requests) async {
+  Future<void> _resolvePostersForRequests(List<SeerrMediaRequest> requests, int token) async {
     final pendingMedia = <String, SeerrMedia>{};
     for (final request in requests) {
       final media = request.media;
@@ -657,7 +751,7 @@ class SeerrRequestsDashboardNotifier extends StateNotifier<SeerrRequestsDashboar
       }),
     );
 
-    if (!mounted) return;
+    if (!mounted || token != _requestToken) return;
 
     final updatedCache = Map<String, SeerrDashboardPosterModel>.from(state.mediaCache);
     for (final entry in entries) {
@@ -668,29 +762,27 @@ class SeerrRequestsDashboardNotifier extends StateNotifier<SeerrRequestsDashboar
     state = state.copyWith(mediaCache: updatedCache);
   }
 
+  bool _matchesCurrentTab(SeerrMediaRequest updated) {
+    final status = updated.requestStatus;
+    final mediaStatus = SeerrMediaStatus.fromRaw(updated.media?.status);
+    return switch (state.filterTab) {
+      SeerrRequestFilterTab.all || SeerrRequestFilterTab.mine => true,
+      SeerrRequestFilterTab.pending => status == SeerrRequestStatus.pending,
+      SeerrRequestFilterTab.approved => status == SeerrRequestStatus.approved || status == SeerrRequestStatus.completed,
+      SeerrRequestFilterTab.available => mediaStatus == SeerrMediaStatus.available,
+    };
+  }
+
   Future<void> approveRequest(int requestId) async {
-    await _runAction(
-      requestId,
-      () => _api.approveRequest(requestId),
-      removeIfNotPending: state.filterTab == SeerrRequestFilterTab.pending,
-    );
+    await _runAction(requestId, () => _api.approveRequest(requestId));
   }
 
   Future<void> declineRequest(int requestId) async {
-    await _runAction(
-      requestId,
-      () => _api.declineRequest(requestId),
-      removeIfNotPending: state.filterTab == SeerrRequestFilterTab.pending ||
-          state.filterTab == SeerrRequestFilterTab.approved,
-    );
+    await _runAction(requestId, () => _api.declineRequest(requestId));
   }
 
   Future<void> retryRequest(int requestId) async {
-    await _runAction(
-      requestId,
-      () => _api.retryRequest(requestId),
-      removeIfNotPending: false,
-    );
+    await _runAction(requestId, () => _api.retryRequest(requestId));
   }
 
   Future<void> deleteRequest(int requestId) async {
@@ -698,9 +790,11 @@ class SeerrRequestsDashboardNotifier extends StateNotifier<SeerrRequestsDashboar
     try {
       await _api.deleteRequest(requestId);
       if (!mounted) return;
+      final hadRequest = state.requests.any((SeerrMediaRequest r) => r.id == requestId);
       state = state.copyWith(
         requests: state.requests.where((SeerrMediaRequest r) => r.id != requestId).toList(growable: false),
-        totalResults: state.totalResults > 0 ? state.totalResults - 1 : 0,
+        currentSkip: hadRequest && state.currentSkip > 0 ? state.currentSkip - 1 : state.currentSkip,
+        totalResults: hadRequest && state.totalResults > 0 ? state.totalResults - 1 : state.totalResults,
       );
       await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
     } finally {
@@ -710,18 +804,19 @@ class SeerrRequestsDashboardNotifier extends StateNotifier<SeerrRequestsDashboar
 
   Future<void> _runAction(
     int requestId,
-    Future<SeerrMediaRequest> Function() action, {
-    required bool removeIfNotPending,
-  }) async {
+    Future<SeerrMediaRequest> Function() action,
+  ) async {
     _setBusy(requestId, true);
     try {
       final updated = await action();
       if (!mounted) return;
 
-      if (removeIfNotPending && updated.requestStatus != SeerrRequestStatus.pending) {
+      if (!_matchesCurrentTab(updated)) {
+        final hadRequest = state.requests.any((SeerrMediaRequest r) => r.id == requestId);
         state = state.copyWith(
           requests: state.requests.where((SeerrMediaRequest r) => r.id != requestId).toList(growable: false),
-          totalResults: state.totalResults > 0 ? state.totalResults - 1 : 0,
+          currentSkip: hadRequest && state.currentSkip > 0 ? state.currentSkip - 1 : state.currentSkip,
+          totalResults: hadRequest && state.totalResults > 0 ? state.totalResults - 1 : state.totalResults,
         );
       } else {
         final nextRequests = state.requests.map((SeerrMediaRequest existing) {

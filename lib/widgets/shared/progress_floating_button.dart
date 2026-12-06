@@ -29,7 +29,9 @@ class RestartableTimerController {
 
   late Duration _timeLeft = _duration;
   set setTimeLeft(Duration value) {
-    _timeLeftController.add(value);
+    if (!_timeLeftController.isClosed) {
+      _timeLeftController.add(value);
+    }
     _timeLeft = value;
   }
 
@@ -53,7 +55,9 @@ class RestartableTimerController {
   void play() {
     _timer?.cancel();
     _timer = _startTimer();
-    _isActiveController.add(_timer?.isActive ?? true);
+    if (!_isActiveController.isClosed) {
+      _isActiveController.add(_timer?.isActive ?? true);
+    }
   }
 
   RestartableTimer _startTimer() {
@@ -85,12 +89,14 @@ class RestartableTimerController {
       };
 
   void cancel() {
-    if (_timer?.isActive == true) {
+    if (_timer?.isActive == true && !_isDesktop) {
       WakelockPlus.disable();
     }
     _timer?.cancel();
     _timer = null;
-    _isActiveController.add(false);
+    if (!_isActiveController.isClosed) {
+      _isActiveController.add(false);
+    }
   }
 
   void reset() {
@@ -99,10 +105,13 @@ class RestartableTimerController {
   }
 
   void dispose() {
-    if (_timer?.isActive == true) {
+    if (_timer?.isActive == true && !_isDesktop) {
       WakelockPlus.disable();
     }
     _timer?.cancel();
+    _timer = null;
+    _timeLeftController.close();
+    _isActiveController.close();
   }
 }
 
@@ -118,6 +127,7 @@ class ProgressFloatingButton extends ConsumerStatefulWidget {
 
 class _ProgressFloatingButtonState extends ConsumerState<ProgressFloatingButton> {
   late RestartableTimerController timer;
+  late final bool _ownsController;
   late Duration timeLeft = timer._duration;
   late bool isActive = false;
 
@@ -126,6 +136,7 @@ class _ProgressFloatingButtonState extends ConsumerState<ProgressFloatingButton>
   @override
   void initState() {
     super.initState();
+    _ownsController = widget.controller == null;
     timer = widget.controller ??
         RestartableTimerController(
           const Duration(seconds: 1),
@@ -133,16 +144,24 @@ class _ProgressFloatingButtonState extends ConsumerState<ProgressFloatingButton>
           onTimeout: widget.onTimeOut ?? () {},
         );
     subscriptions.addAll([
-      timer.timeLeft.listen((event) => setState(() => timeLeft = event)),
-      timer.isActive.listen((event) => setState(() => isActive = event))
+      timer.timeLeft.listen((event) {
+        if (mounted) setState(() => timeLeft = event);
+      }),
+      timer.isActive.listen((event) {
+        if (mounted) setState(() => isActive = event);
+      }),
     ]);
   }
 
   @override
   void dispose() {
-    timer.cancel();
     for (var element in subscriptions) {
       element.cancel();
+    }
+    subscriptions.clear();
+    timer.cancel();
+    if (_ownsController) {
+      timer.dispose();
     }
     super.dispose();
   }
@@ -161,6 +180,7 @@ class _ProgressFloatingButtonState extends ConsumerState<ProgressFloatingButton>
               HapticFeedback.vibrate();
               final newTimer =
                   await showSimpleDurationPicker(context: context, initialValue: timer._duration, showNever: false);
+              if (!mounted) return;
               widget.onLongPress?.call(newTimer);
               if (newTimer != null) {
                 setState(() {
@@ -180,7 +200,9 @@ class _ProgressFloatingButtonState extends ConsumerState<ProgressFloatingButton>
               color: Theme.of(context).colorScheme.onSecondaryContainer,
               borderRadius: 6,
               strokeWidth: 4,
-              value: timeLeft.inMilliseconds / timer._duration.inMilliseconds,
+              value: timer._duration > Duration.zero
+                  ? (timeLeft.inMilliseconds / timer._duration.inMilliseconds).clamp(0.0, 1.0)
+                  : 0.0,
             ),
             Icon(isActive ? IconsaxPlusBold.pause : IconsaxPlusBold.play)
           ],
@@ -199,9 +221,9 @@ class CustomTrackShape extends RoundedRectSliderTrackShape {
     bool isEnabled = false,
     bool isDiscrete = false,
   }) {
-    final trackHeight = sliderTheme.trackHeight;
+    final trackHeight = sliderTheme.trackHeight ?? 0;
     final trackLeft = offset.dx;
-    final trackTop = offset.dy + (parentBox.size.height - trackHeight!) / 2;
+    final trackTop = offset.dy + (parentBox.size.height - trackHeight) / 2;
     final trackWidth = parentBox.size.width;
     return Rect.fromLTWH(trackLeft, trackTop, trackWidth, trackHeight);
   }

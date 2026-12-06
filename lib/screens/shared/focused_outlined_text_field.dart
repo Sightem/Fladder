@@ -55,12 +55,22 @@ class FocuesOutlinedTextFieldState extends ConsumerState<FocusedOutlinedTextFiel
   @override
   void initState() {
     super.initState();
-    focusNode.addListener(() {
-      if (previousFocus != focusNode.hasFocus) {
-        previousFocus = focusNode.hasFocus;
-        widget.onFocus?.call(focusNode.hasFocus);
-      }
-    });
+    focusNode.addListener(_handleFocusChange);
+  }
+
+  void _handleFocusChange() {
+    if (!mounted) return;
+    if (previousFocus != focusNode.hasFocus) {
+      previousFocus = focusNode.hasFocus;
+      widget.onFocus?.call(focusNode.hasFocus);
+    }
+  }
+
+  @override
+  void dispose() {
+    focusNode.removeListener(_handleFocusChange);
+    focusNode.dispose();
+    super.dispose();
   }
 
   @override

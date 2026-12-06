@@ -13,8 +13,15 @@ import 'package:fladder/util/localization_helper.dart';
 const _pinLength = 4;
 const _minPatternLength = 4;
 
-Future<String?> showLocalCodeDialog(BuildContext context, Authentication method, {String? expected}) {
+Future<String?> showLocalCodeDialog(
+  BuildContext context,
+  Authentication method, {
+  String? expected,
+  bool verifyMode = false,
+  bool Function(String candidate)? verifier,
+}) {
   final pattern = method == Authentication.pattern;
+  final effectiveVerify = verifyMode || expected != null || verifier != null;
   if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone) {
     return showModalBottomSheet<String>(
       context: context,
@@ -22,23 +29,52 @@ Future<String?> showLocalCodeDialog(BuildContext context, Authentication method,
       useSafeArea: true,
       showDragHandle: true,
       enableDrag: !pattern,
-      builder: (context) => LocalCodeDialog(pattern: pattern, expected: expected, sheet: true),
+      builder: (context) => LocalCodeDialog(
+        pattern: pattern,
+        expected: expected,
+        verifyMode: effectiveVerify,
+        verifier: verifier,
+        sheet: true,
+      ),
     );
   }
   return showDialog<String>(
     context: context,
-    builder: (context) => LocalCodeDialog(pattern: pattern, expected: expected),
+    builder: (context) => LocalCodeDialog(
+      pattern: pattern,
+      expected: expected,
+      verifyMode: effectiveVerify,
+      verifier: verifier,
+    ),
   );
 }
 
-Future<bool> verifyLocalCode(BuildContext context, AccountModel user) async =>
-    await showLocalCodeDialog(context, user.authMethod, expected: user.localPin) != null;
+Future<bool> verifyLocalCode(BuildContext context, AccountModel user) async {
+  if (user.localPin.isEmpty) return false;
+  return await showLocalCodeDialog(
+        context,
+        user.authMethod,
+        expected: user.localPin,
+        verifyMode: true,
+        verifier: user.verifyLocalPin,
+      ) !=
+      null;
+}
 
 class LocalCodeDialog extends StatefulWidget {
   final bool pattern;
   final String? expected;
+  final bool verifyMode;
+  final bool Function(String candidate)? verifier;
   final bool sheet;
-  const LocalCodeDialog({required this.pattern, this.expected, this.sheet = false, super.key});
+  const LocalCodeDialog({
+    required this.pattern,
+    this.expected,
+    this.verifyMode = false,
+    this.verifier,
+    this.sheet = false,
+    super.key,
+  });
 
   @override
   State<LocalCodeDialog> createState() => _LocalCodeDialogState();
@@ -61,9 +97,11 @@ class _LocalCodeDialogState extends State<LocalCodeDialog> with SingleTickerProv
     if (busy) return;
     final l = context.localized;
     if (widget.pattern && code.length < _minPatternLength) return reject(l.patternTooShort);
-    final expected = widget.expected;
-    if (expected != null) {
-      if (code == expected) return accept(code);
+    if (widget.verifyMode || widget.expected != null || widget.verifier != null) {
+      final matched = widget.verifier != null
+          ? widget.verifier!(code)
+          : AccountModel.verifyLocalPinHash(code, widget.expected);
+      if (matched) return accept(code);
       return reject(widget.pattern ? l.incorrectPatternTryAgain : l.incorrectPinTryAgain);
     }
     if (firstEntry == null) {

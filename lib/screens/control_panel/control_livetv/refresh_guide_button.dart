@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
@@ -12,6 +13,7 @@ import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/refresh_state.dart';
 
 class RefreshGuideButton extends ConsumerWidget {
+  static const String refreshGuideTaskKey = 'RefreshGuide';
   static const String refreshGuideTaskId = 'bea9b218c97bbf98c5dc1303bdb9a0ca';
 
   const RefreshGuideButton({super.key});
@@ -19,12 +21,16 @@ class RefreshGuideButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final activeTasks = ref.watch(controlActiveTasksProvider);
-    final refreshTask = activeTasks.firstWhere(
-      (task) => task.id == refreshGuideTaskId,
-      orElse: () => const TaskInfo(),
-    );
+    final refreshTask = activeTasks.firstWhereOrNull(
+          (task) => task.key == refreshGuideTaskKey,
+        ) ??
+        activeTasks.firstWhereOrNull(
+          (task) => task.id == refreshGuideTaskId,
+        ) ??
+        const TaskInfo();
     final isRunning = refreshTask.state == TaskState.running;
     final progress = refreshTask.currentProgressPercentage;
+    final resolvedTaskId = refreshTask.id ?? refreshGuideTaskId;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -34,7 +40,7 @@ class RefreshGuideButton extends ConsumerWidget {
           children: [
             ElevatedButton.icon(
               onPressed: () async {
-                final liveTvState = ref.watch(controlLiveTvProvider);
+                final liveTvState = ref.read(controlLiveTvProvider);
                 final tunerHosts = liveTvState.liveTvOptions?.tunerHosts ?? [];
 
                 final result = await showDialog<ListingsProviderInfo>(
@@ -60,7 +66,7 @@ class RefreshGuideButton extends ConsumerWidget {
               onPressed: isRunning
                   ? null
                   : () {
-                      ref.read(controlActiveTasksProvider.notifier).startTask(taskId: refreshGuideTaskId);
+                      ref.read(controlActiveTasksProvider.notifier).startTask(taskId: resolvedTaskId);
                     },
               icon: Icon(isRunning ? Icons.refresh_rounded : IconsaxPlusLinear.refresh),
               label: Text(context.localized.refresh),
@@ -76,11 +82,11 @@ class RefreshGuideButton extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: LinearProgressIndicator(
-                      value: progress != null ? (progress / 100) : null,
+                      value: progress != null ? (progress / 100).clamp(0.0, 1.0) : null,
                       minHeight: 8,
                       borderRadius: BorderRadius.circular(16),
-                      backgroundColor: Theme.of(context).colorScheme.primary,
-                      color: Theme.of(context).colorScheme.primaryContainer,
+                      backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                      color: Theme.of(context).colorScheme.primary,
                     ),
                   ),
                   const SizedBox(width: 8),

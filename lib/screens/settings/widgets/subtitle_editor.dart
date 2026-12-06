@@ -17,13 +17,37 @@ class SubtitleEditor extends ConsumerStatefulWidget {
 }
 
 class _SubtitleEditorState extends ConsumerState<SubtitleEditor> {
+  double _lastScale = 1.0;
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(subtitleSettingsProvider);
     final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillScreen));
     final padding = MediaQuery.of(context).padding;
     final fakeText = context.localized.subtitleConfiguratorPlaceHolder;
-    double lastScale = 0.0;
+
+    final preview = AspectRatio(
+      aspectRatio: 2.1,
+      child: Stack(
+        children: [
+          Padding(
+            padding: (fillScreen ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right)),
+            child: const Center(
+              child: AspectRatio(
+                aspectRatio: 2.1,
+                child: Card(
+                  child: Image(
+                    image: BlurHashImage('LEF}}|0000~p8w~W%N4n~pIU4o%g'),
+                    fit: BoxFit.fill,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SubtitleText(subModel: settings, padding: padding, offset: settings.verticalOffset, text: fakeText),
+        ],
+      ),
+    );
 
     return Padding(
       padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
@@ -33,65 +57,72 @@ class _SubtitleEditorState extends ConsumerState<SubtitleEditor> {
             Row(
               children: [
                 const BackButton(),
-                Text(
-                  context.localized.subtitleConfigurator,
-                  style: Theme.of(context).textTheme.headlineMedium,
+                Flexible(
+                  child: Text(
+                    context.localized.subtitleConfigurator,
+                    style: Theme.of(context).textTheme.headlineMedium,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 )
               ],
             ),
             Flexible(
               child: GestureDetector(
+                onScaleStart: (_) {
+                  _lastScale = 1.0;
+                },
                 onScaleUpdate: (details) {
-                  lastScale = details.scale;
+                  _lastScale = details.scale;
                 },
                 onScaleEnd: (details) {
-                  if (lastScale < 1.0) {
+                  if (_lastScale < 1.0) {
                     ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(false, context: context);
-                  } else if (lastScale > 1.0) {
+                  } else if (_lastScale > 1.0) {
                     ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(true, context: context);
                   }
-                  lastScale = 0.0;
+                  _lastScale = 1.0;
                 },
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: AspectRatio(
-                        aspectRatio: 2.1,
-                        child: Stack(
-                          children: [
-                            Padding(
-                              padding: (fillScreen
-                                  ? EdgeInsets.zero
-                                  : EdgeInsets.only(left: padding.left, right: padding.right)),
-                              child: const Center(
-                                child: AspectRatio(
-                                  aspectRatio: 2.1,
-                                  child: Card(
-                                    child: Image(
-                                      image: BlurHashImage('LEF}}|0000~p8w~W%N4n~pIU4o%g'),
-                                      fit: BoxFit.fill,
-                                    ),
-                                  ),
-                                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isPortrait = constraints.maxWidth < 700 || constraints.maxWidth < constraints.maxHeight;
+                    if (isPortrait) {
+                      return Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                            child: preview,
+                          ),
+                          Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                left: 16 + padding.left,
+                                right: 16 + padding.right,
+                                bottom: 16 + padding.bottom,
                               ),
+                              child: const VideoSubtitleControls(),
                             ),
-                            SubtitleText(
-                                subModel: settings, padding: padding, offset: settings.verticalOffset, text: fakeText),
-                          ],
+                          ),
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: preview,
                         ),
-                      ),
-                    ),
-                    Expanded(
-                      flex: 2,
-                      child: Padding(
-                        padding: MediaQuery.paddingOf(context).add(
-                          const EdgeInsets.all(32).add(const EdgeInsets.only(top: 48)),
+                        Expanded(
+                          flex: 2,
+                          child: Padding(
+                            padding: MediaQuery.paddingOf(context).add(
+                              const EdgeInsets.all(32).add(const EdgeInsets.only(top: 48)),
+                            ),
+                            child: const VideoSubtitleControls(),
+                          ),
                         ),
-                        child: const VideoSubtitleControls(),
-                      ),
-                    ),
-                  ],
+                      ],
+                    );
+                  },
                 ),
               ),
             ),

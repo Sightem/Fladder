@@ -61,6 +61,7 @@ class OverviewModel with OverviewModelMappable {
     return OverviewModel(
       runTime: item.runTimeDuration,
       yearAired: item.productionYear,
+      productionYear: item.productionYear,
       parentalRating: item.officialRating,
       summary: item.overview ?? "",
       genres: item.genres ?? [],

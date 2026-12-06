@@ -9,7 +9,7 @@ class FullScreenHelper implements FullScreenWrapper {
   factory FullScreenHelper.instantiate() => const FullScreenHelper._();
   @override
   Future<void> closeFullScreen(WidgetRef ref) async {
-    if (ref.watch(argumentsStateProvider.select((value) => value.htpcMode))) return;
+    if (ref.read(argumentsStateProvider.select((value) => value.htpcMode))) return;
     final isFullScreen = await windowManager.isFullScreen();
     if (isFullScreen) {
       await windowManager.setFullScreen(false);
@@ -18,7 +18,7 @@ class FullScreenHelper implements FullScreenWrapper {
 
   @override
   Future<void> toggleFullScreen(WidgetRef ref) async {
-    if (ref.watch(argumentsStateProvider.select((value) => value.htpcMode))) return;
+    if (ref.read(argumentsStateProvider.select((value) => value.htpcMode))) return;
     final isFullScreen = await windowManager.isFullScreen();
 
     await windowManager.setFullScreen(!isFullScreen);

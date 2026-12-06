@@ -120,13 +120,30 @@ class _SeerrRequestsSheet extends ConsumerStatefulWidget {
 
 class _SeerrRequestsSheetState extends ConsumerState<_SeerrRequestsSheet> {
   final Set<int> _busyIds = <int>{};
+  late List<SeerrMediaRequest> _requests;
   String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _requests = List<SeerrMediaRequest>.from(widget.requests);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SeerrRequestsSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.requests != widget.requests) {
+      _requests = List<SeerrMediaRequest>.from(widget.requests);
+    }
+  }
 
   Future<void> _executeAction(
     int requestId,
     Future<void> Function(int requestId) action,
-    String successMessage,
-  ) async {
+    String successMessage, {
+    bool removeFromList = false,
+    int? updatedStatus,
+  }) async {
     setState(() {
       _busyIds.add(requestId);
       _errorMessage = null;
@@ -135,7 +152,32 @@ class _SeerrRequestsSheetState extends ConsumerState<_SeerrRequestsSheet> {
       await action(requestId);
       if (!mounted) return;
       FladderSnack.show(successMessage, context: context);
-      Navigator.of(context).pop();
+      if (removeFromList) {
+        _requests = _requests.where((r) => r.id != requestId).toList();
+      } else if (updatedStatus != null) {
+        _requests = _requests.map((r) {
+          if (r.id != requestId) return r;
+          return SeerrMediaRequest(
+            id: r.id,
+            status: updatedStatus,
+            media: r.media,
+            createdAt: r.createdAt,
+            updatedAt: r.updatedAt,
+            requestedBy: r.requestedBy,
+            modifiedBy: r.modifiedBy,
+            is4k: r.is4k,
+            seasons: r.seasons,
+            serverId: r.serverId,
+            profileId: r.profileId,
+            rootFolder: r.rootFolder,
+          );
+        }).toList();
+      }
+      if (_requests.isEmpty || widget.requests.length <= 1) {
+        Navigator.of(context).pop();
+      } else {
+        setState(() {});
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -152,6 +194,8 @@ class _SeerrRequestsSheetState extends ConsumerState<_SeerrRequestsSheet> {
   }
 
   Future<void> _confirmAndDelete(int requestId) async {
+    final deleteCallback = widget.onDelete;
+    if (deleteCallback == null) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
@@ -174,8 +218,7 @@ class _SeerrRequestsSheetState extends ConsumerState<_SeerrRequestsSheet> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    final deleteCallback = widget.onDelete ?? widget.onDecline;
-    await _executeAction(requestId, deleteCallback, 'Request deleted');
+    await _executeAction(requestId, deleteCallback, 'Request deleted', removeFromList: true);
   }
 
   @override
@@ -190,7 +233,7 @@ class _SeerrRequestsSheetState extends ConsumerState<_SeerrRequestsSheet> {
       physics: useParentScroll ? const NeverScrollableScrollPhysics() : const ClampingScrollPhysics(),
       shrinkWrap: useParentScroll,
       padding: const EdgeInsets.all(16),
-      itemCount: widget.requests.length + (_errorMessage != null ? 1 : 0),
+      itemCount: _requests.length + (_errorMessage != null ? 1 : 0),
       separatorBuilder: (_, _) => const Divider(),
       itemBuilder: (BuildContext context, int index) {
         var cursor = index;
@@ -205,14 +248,14 @@ class _SeerrRequestsSheetState extends ConsumerState<_SeerrRequestsSheet> {
           cursor -= 1;
         }
 
-        final request = widget.requests[cursor];
+        final request = _requests[cursor];
         final requestStatus = SeerrRequestStatus.fromRaw(request.status);
         final requestId = request.id;
         final isPending = requestStatus == SeerrRequestStatus.pending;
         final isFailed = requestStatus == SeerrRequestStatus.failed;
         final myRequest = currentSeerrUser?.id != null && request.requestedBy?.id == currentSeerrUser?.id;
         final isBusy = requestId != null && _busyIds.contains(requestId);
-        final canDelete = canManageRequests || (myRequest && isPending);
+        final canDelete = widget.onDelete != null && (canManageRequests || (myRequest && isPending));
 
         final requestPoster = widget.poster.copyWith(
           requestStatus: requestStatus,
@@ -268,6 +311,7 @@ class _SeerrRequestsSheetState extends ConsumerState<_SeerrRequestsSheet> {
                               requestId,
                               widget.onDecline,
                               'Request declined',
+                              updatedStatus: 3,
                             ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: theme.colorScheme.errorContainer,
@@ -284,6 +328,7 @@ class _SeerrRequestsSheetState extends ConsumerState<_SeerrRequestsSheet> {
                               requestId,
                               widget.onApprove,
                               'Request approved',
+                              updatedStatus: 2,
                             ),
                     style: FilledButton.styleFrom(
                       backgroundColor: theme.colorScheme.primaryContainer,
@@ -301,6 +346,7 @@ class _SeerrRequestsSheetState extends ConsumerState<_SeerrRequestsSheet> {
                               requestId,
                               widget.onRetry!,
                               'Request retried',
+                              updatedStatus: 2,
                             ),
                   ),
                 if (canDelete && requestId != null)
@@ -620,8 +666,9 @@ class _DashboardRequestCard extends StatelessWidget {
   void _openDetails(BuildContext context) {
     final tmdbId = request.media?.tmdbId;
     if (tmdbId == null) return;
+    final router = context.router;
     Navigator.of(context).pop();
-    context.router.push(
+    router.push(
       SeerrDetailsRoute(
         mediaType: _isTv ? 'tvshow' : 'movie',
         tmdbId: tmdbId,
@@ -639,9 +686,7 @@ class _DashboardRequestCard extends StatelessWidget {
     final isFailed = requestStatus == SeerrRequestStatus.failed;
     final canManageRequests = currentUser?.canManageRequests ?? false;
     final myRequest = currentUser?.id != null && request.requestedBy?.id == currentUser?.id;
-    final isDeletableUserStatus =
-        isPending || isFailed || requestStatus == SeerrRequestStatus.declined;
-    final canDelete = canManageRequests || (myRequest && isDeletableUserStatus);
+    final canDelete = canManageRequests || (myRequest && isPending);
 
     final tmdbId = request.media?.tmdbId;
     final title = poster?.title ?? (tmdbId != null ? 'Media #$tmdbId' : 'Request #${request.id ?? ''}');

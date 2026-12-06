@@ -8,6 +8,7 @@ import 'package:fladder/screens/settings/settings_list_tile.dart';
 import 'package:fladder/screens/settings/settings_scaffold.dart';
 import 'package:fladder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:fladder/screens/settings/widgets/settings_list_group.dart';
+import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/screens/shared/input_fields.dart';
 import 'package:fladder/screens/shared/outlined_text_field.dart';
 import 'package:fladder/util/localization_helper.dart';
@@ -31,19 +32,50 @@ class _ControlServerPageState extends ConsumerState<ControlServerPage> {
   final maxImageDecodingThreadsController = TextEditingController();
 
   @override
+  void dispose() {
+    serverNameController.dispose();
+    cachePathController.dispose();
+    metadataPathController.dispose();
+    maxConcurrentLibraryScanController.dispose();
+    maxImageDecodingThreadsController.dispose();
+    super.dispose();
+  }
+
+  void _syncController(TextEditingController controller, String nextValue) {
+    if (controller.text != nextValue) {
+      controller.value = TextEditingValue(
+        text: nextValue,
+        selection: TextSelection.collapsed(offset: nextValue.length),
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final serverConfig = ref.watch(controlServerProvider);
     final provider = ref.read(controlServerProvider.notifier);
 
     ref.listen(controlServerProvider, (previous, next) {
-      serverNameController.text = next.name;
-      cachePathController.text = next.cachePath;
-      metadataPathController.text = next.metaDataPath;
-      if (maxConcurrentLibraryScanController.text != (next.maxConcurrentLibraryScan?.toString() ?? "-")) {
-        maxConcurrentLibraryScanController.text = next.maxConcurrentLibraryScan?.toString() ?? "-";
+      if (previous?.name != next.name) {
+        _syncController(serverNameController, next.name);
       }
-      if (maxImageDecodingThreadsController.text != (next.maxImageDecodingThreads?.toString() ?? "-")) {
-        maxImageDecodingThreadsController.text = next.maxImageDecodingThreads?.toString() ?? "-";
+      if (previous?.cachePath != next.cachePath) {
+        _syncController(cachePathController, next.cachePath);
+      }
+      if (previous?.metaDataPath != next.metaDataPath) {
+        _syncController(metadataPathController, next.metaDataPath);
+      }
+      if (previous?.maxConcurrentLibraryScan != next.maxConcurrentLibraryScan) {
+        final nextScan = next.maxConcurrentLibraryScan?.toString() ?? "-";
+        if (maxConcurrentLibraryScanController.text != nextScan) {
+          maxConcurrentLibraryScanController.text = nextScan;
+        }
+      }
+      if (previous?.maxImageDecodingThreads != next.maxImageDecodingThreads) {
+        final nextThreads = next.maxImageDecodingThreads?.toString() ?? "-";
+        if (maxImageDecodingThreadsController.text != nextThreads) {
+          maxImageDecodingThreadsController.text = nextThreads;
+        }
       }
     });
 
@@ -61,8 +93,11 @@ class _ControlServerPageState extends ConsumerState<ControlServerPage> {
                 trailing: OutlinedTextField(
                   placeHolder: context.localized.serverName,
                   controller: serverNameController,
+                  onChanged: (value) => provider.update(
+                    ref.read(controlServerProvider).copyWith(name: value),
+                  ),
                   onSubmitted: (value) => provider.update(
-                    serverConfig.copyWith(name: value),
+                    ref.read(controlServerProvider).copyWith(name: value),
                   ),
                 ),
               )
@@ -78,8 +113,11 @@ class _ControlServerPageState extends ConsumerState<ControlServerPage> {
                 trailing: OutlinedTextField(
                   placeHolder: context.localized.cachePath,
                   controller: cachePathController,
+                  onChanged: (value) => provider.update(
+                    ref.read(controlServerProvider).copyWith(cachePath: value),
+                  ),
                   onSubmitted: (value) => provider.update(
-                    serverConfig.copyWith(cachePath: value),
+                    ref.read(controlServerProvider).copyWith(cachePath: value),
                   ),
                 ),
               ),
@@ -88,8 +126,11 @@ class _ControlServerPageState extends ConsumerState<ControlServerPage> {
                 trailing: OutlinedTextField(
                   placeHolder: context.localized.metadataPath,
                   controller: metadataPathController,
+                  onChanged: (value) => provider.update(
+                    ref.read(controlServerProvider).copyWith(metaDataPath: value),
+                  ),
                   onSubmitted: (value) => provider.update(
-                    serverConfig.copyWith(metaDataPath: value),
+                    ref.read(controlServerProvider).copyWith(metaDataPath: value),
                   ),
                 ),
               ),
@@ -103,12 +144,12 @@ class _ControlServerPageState extends ConsumerState<ControlServerPage> {
               SettingsListTile(
                 label: Text(context.localized.quickConnectTitle),
                 onTap: () => provider.update(
-                  serverConfig.copyWith(quickConnectEnabled: !serverConfig.quickConnectEnabled),
+                  ref.read(controlServerProvider).copyWith(quickConnectEnabled: !serverConfig.quickConnectEnabled),
                 ),
                 trailing: Switch(
                   value: serverConfig.quickConnectEnabled,
                   onChanged: (value) => provider.update(
-                    serverConfig.copyWith(quickConnectEnabled: value),
+                    ref.read(controlServerProvider).copyWith(quickConnectEnabled: value),
                   ),
                 ),
               ),
@@ -126,10 +167,10 @@ class _ControlServerPageState extends ConsumerState<ControlServerPage> {
                 trailing: IntInputField(
                   controller: maxConcurrentLibraryScanController,
                   onChanged: (value) => provider.update(
-                    serverConfig.copyWith(maxConcurrentLibraryScan: value ?? 0),
+                    ref.read(controlServerProvider).copyWith(maxConcurrentLibraryScan: value ?? 0),
                   ),
                   onSubmitted: (value) => provider.update(
-                    serverConfig.copyWith(maxConcurrentLibraryScan: value ?? 0),
+                    ref.read(controlServerProvider).copyWith(maxConcurrentLibraryScan: value ?? 0),
                   ),
                 ),
               ),
@@ -140,10 +181,10 @@ class _ControlServerPageState extends ConsumerState<ControlServerPage> {
                 trailing: IntInputField(
                   controller: maxImageDecodingThreadsController,
                   onChanged: (value) => provider.update(
-                    serverConfig.copyWith(maxImageDecodingThreads: value ?? 0),
+                    ref.read(controlServerProvider).copyWith(maxImageDecodingThreads: value ?? 0),
                   ),
                   onSubmitted: (value) => provider.update(
-                    serverConfig.copyWith(maxImageDecodingThreads: value ?? 0),
+                    ref.read(controlServerProvider).copyWith(maxImageDecodingThreads: value ?? 0),
                   ),
                 ),
               ),
@@ -153,8 +194,13 @@ class _ControlServerPageState extends ConsumerState<ControlServerPage> {
             padding: const EdgeInsets.all(8),
             child: FilledButtonAwait(
               onPressed: () async {
-                await provider.save();
-                await Future.delayed(const Duration(milliseconds: 250));
+                final error = await provider.save();
+                if (!mounted) return;
+                if (error != null) {
+                  FladderSnack.show(error, context: context);
+                } else {
+                  FladderSnack.show(context.localized.saved, context: context);
+                }
               },
               child: Text(context.localized.save),
             ),

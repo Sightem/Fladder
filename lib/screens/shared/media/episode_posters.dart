@@ -165,7 +165,9 @@ class _EpisodePosterState extends ConsumerState<EpisodePosters> {
                     );
                   },
                 );
-                context.refreshData();
+                if (context.mounted) {
+                  context.refreshData();
+                }
               },
               actions: episode.generateActions(context, ref),
               isCurrentEpisode: widget.selectedEpisode == episode,

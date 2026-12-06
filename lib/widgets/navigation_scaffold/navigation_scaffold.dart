@@ -137,7 +137,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
 
     final fullScreenChildRoute = fullScreenRoutes.contains(context.router.current.name);
 
-    final drawer = !showAudioFullScreen && homeRoutes.any((element) => element.name.contains(currentLocation))
+    final drawer = !showAudioFullScreen && homeRoutes.any((element) => element.name == currentLocation)
         ? NestedNavigationDrawer(
             toggleExpanded: (value) => _key.currentState?.closeDrawer(),
             views: views,
@@ -261,7 +261,11 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
                   NavigationBody(
                     child: TabBackGesture(
                       enabled: !showAudioOverlay && currentIndex > 0 && context.router.stackData.length < 2,
-                      onBack: () => widget.destinations.first.action!(),
+                      onBack: () {
+                        if (widget.destinations.isNotEmpty) {
+                          widget.destinations.first.action?.call();
+                        }
+                      },
                       child: widget.nestedChild!,
                     ),
                     parentContext: scaffoldContext,
@@ -297,10 +301,13 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         if (showAudioOverlay) {
+          ref.read(mediaPlaybackProvider.notifier).update(
+                (state) => state.copyWith(state: VideoPlayerState.minimized),
+              );
           return;
         }
-        if (currentIndex != 0) {
-          widget.destinations.first.action!();
+        if (currentIndex != 0 && widget.destinations.isNotEmpty) {
+          widget.destinations.first.action?.call();
         }
       },
       child: Stack(

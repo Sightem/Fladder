@@ -30,9 +30,11 @@ class LibraryFilterChips extends ConsumerStatefulWidget {
 }
 
 class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
+  late final Key _fallbackKey = UniqueKey();
+
   @override
   Widget build(BuildContext context) {
-    final uniqueKey = widget.key ?? UniqueKey();
+    final uniqueKey = widget.key ?? _fallbackKey;
     final libraryProvider = ref.watch(librarySearchProvider(uniqueKey).notifier);
     final groupBy = ref.watch(librarySearchProvider(uniqueKey).select((v) => v.filters.groupBy));
     final favourites = ref.watch(librarySearchProvider(uniqueKey).select((v) => v.filters.favourites));
@@ -220,29 +222,33 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
     showDialog(
       context: context,
       builder: (context) {
-        final groupBy = ref.watch(librarySearchProvider(uniqueKey).select((v) => v.filters.groupBy));
-        return AlertDialog(
-          content: SizedBox(
-            width: MediaQuery.of(context).size.width * 0.65,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                Text(context.localized.groupBy),
-                ...GroupBy.values.map(
-                  (group) => CheckboxListTile(
-                    value: groupBy == group,
-                    onChanged: (_) {
-                      if (group != groupBy) {
-                        provider.setGroupBy(group);
-                      }
-                      Navigator.pop(context);
-                    },
-                    title: Text(group.value(context)),
-                  ),
+        return Consumer(
+          builder: (context, dialogRef, _) {
+            final groupBy = dialogRef.watch(librarySearchProvider(uniqueKey).select((v) => v.filters.groupBy));
+            return AlertDialog(
+              content: SizedBox(
+                width: MediaQuery.of(context).size.width * 0.65,
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    Text(context.localized.groupBy),
+                    ...GroupBy.values.map(
+                      (group) => CheckboxListTile(
+                        value: groupBy == group,
+                        onChanged: (_) {
+                          if (group != groupBy) {
+                            provider.setGroupBy(group);
+                          }
+                          Navigator.pop(context);
+                        },
+                        title: Text(group.value(context)),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );

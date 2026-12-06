@@ -59,11 +59,13 @@ class Chapter {
   Chapter copyWith({
     String? name,
     String? imageUrl,
+    Uint8List? imageData,
     Duration? startPosition,
   }) {
     return Chapter(
       name: name ?? this.name,
       imageUrl: imageUrl ?? this.imageUrl,
+      imageData: imageData ?? this.imageData,
       startPosition: startPosition ?? this.startPosition,
     );
   }
@@ -80,7 +82,7 @@ class Chapter {
     return Chapter(
       name: map['name'] ?? '',
       imageUrl: map['imageUrl'] ?? '',
-      startPosition: Duration(milliseconds: map['startPosition'] as int),
+      startPosition: Duration(milliseconds: (map['startPosition'] as num?)?.toInt() ?? 0),
     );
   }
 
@@ -91,7 +93,7 @@ class Chapter {
 
 extension ChapterExtension on List<Chapter> {
   Chapter? getChapterFromDuration(Duration duration) {
-    return lastWhereOrNull((element) => element.startPosition < duration);
+    return lastWhereOrNull((element) => element.startPosition <= duration);
   }
 
   Chapter? previousChapter(Duration position, {Duration threshold = const Duration(milliseconds: 3000)}) {

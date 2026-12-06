@@ -10,15 +10,13 @@ import 'package:fladder/util/localization_helper.dart';
 class AutoApproveBanner extends StatelessWidget {
   final SeerrUserModel? user;
   final bool isTv;
+  final bool is4k;
 
-  const AutoApproveBanner({required this.user, required this.isTv, super.key});
+  const AutoApproveBanner({required this.user, required this.isTv, this.is4k = false, super.key});
 
   @override
   Widget build(BuildContext context) {
-    final hasGlobalAutoApprove = user?.hasPermission(SeerrPermission.autoApprove) ?? false;
-    final hasMovieAutoApprove = user?.hasPermission(SeerrPermission.autoApproveMovie) ?? false;
-    final hasSeriesAutoApprove = user?.hasPermission(SeerrPermission.autoApproveTv) ?? false;
-    final hasAutoApprove = hasGlobalAutoApprove || (isTv ? hasSeriesAutoApprove : hasMovieAutoApprove);
+    final hasAutoApprove = user?.canAutoApprove(isTv: isTv, is4k: is4k) ?? false;
 
     if (!hasAutoApprove) return const SizedBox.shrink();
 

@@ -58,12 +58,20 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
 
   bool _refreshing = false;
 
+  @override
+  void dispose() {
+    selectedPoster.dispose();
+    super.dispose();
+  }
+
   Future<void> _refreshHome() async {
     if (!mounted) return;
     _refreshing = true;
     try {
       await ref.read(userProvider.notifier).updateInformation();
+      if (!mounted) return;
       await ref.read(viewsProvider.notifier).fetchViews();
+      if (!mounted) return;
       await ref.read(musicDashboardProvider.notifier).fetchMusicHome();
     } finally {
       _refreshing = false;
@@ -372,8 +380,10 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
 
   Future<void> _playTrackFromSection(AudioModel selectedTrack, {required MusicTrackSection section}) async {
     await ref.read(videoPlayerProvider.notifier).init();
+    if (!mounted) return;
 
     final fetchedQueue = await ref.read(musicDashboardProvider.notifier).fetchTrackQueue(section: section);
+    if (!mounted || !context.mounted) return;
     final queue = fetchedQueue.isNotEmpty ? fetchedQueue : <ItemBaseModel>[selectedTrack];
 
     final selectedItem = queue.firstWhereOrNull((item) => item.id == selectedTrack.id) ?? queue.first;
@@ -385,15 +395,17 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
           libraryQueue: queue,
           showPlaybackOptions: false,
         );
+    if (!mounted) return;
 
     if (model == null) {
-      if (mounted) {
+      if (context.mounted) {
         FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       }
       return;
     }
 
     final startPosition = await model.startDuration() ?? Duration.zero;
+    if (!mounted) return;
 
     await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
           model,

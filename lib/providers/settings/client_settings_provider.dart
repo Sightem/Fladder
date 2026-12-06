@@ -33,7 +33,16 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
   @override
   set state(ClientSettingsModel value) {
     super.state = value;
-    _debouncer.run(() => ref.read(sharedUtilityProvider).clientSettings = state);
+    _debouncer.run(() {
+      if (!mounted) return;
+      ref.read(sharedUtilityProvider).clientSettings = state;
+    });
+  }
+
+  @override
+  void dispose() {
+    _debouncer.dispose();
+    super.dispose();
   }
 
   Future<void> initialize(ClientSettingsModel value) async {
@@ -90,10 +99,10 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
   Future<ClientSettingsModel> setSyncPath(String? path) async {
     String? newPath = path;
 
-    if (path != null) {
-      if (!kIsWeb && Platform.isMacOS) {
-        final directoryBookmarks = DirectoryBookmark();
-        await closeDirectory();
+    if (!kIsWeb && Platform.isMacOS) {
+      final directoryBookmarks = DirectoryBookmark();
+      await closeDirectory();
+      if (path != null) {
         await directoryBookmarks.saveDirectory(syncPathKey, path);
         newPath = await directoryBookmarks.resolveDirectory(syncPathKey);
       }

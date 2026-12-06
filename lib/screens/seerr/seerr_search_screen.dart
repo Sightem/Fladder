@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:auto_route/auto_route.dart';
@@ -17,7 +19,6 @@ import 'package:fladder/screens/shared/nested_scaffold.dart';
 import 'package:fladder/screens/shared/outlined_text_field.dart';
 import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:fladder/util/debouncer.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/position_provider.dart';
 import 'package:fladder/util/refresh_state.dart';
@@ -53,24 +54,22 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
   final ScrollController scrollController = ScrollController();
   bool _forceSubmitOnRefresh = false;
 
-  final Debouncer debouncer = Debouncer(const Duration(milliseconds: 500));
+  Timer? _searchDebounceTimer;
 
   List<ImagesData> backgroundImages = [];
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    scrollController.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       final notifier = ref.read(seerrSearchProvider.notifier);
-      notifier.init();
-      if (widget.mode != null) {
-        notifier.setSearchMode(widget.mode!);
-      }
-      if (widget.yearGte != null) {
-        notifier.setYearRange(minYear: widget.yearGte);
-      }
-      scrollController.addListener(_onScroll);
-
+      await notifier.initializeAndSubmit(
+        mode: widget.mode,
+        yearGte: widget.yearGte,
+      );
+      if (!mounted) return;
       _maybeTriggerLoadMore();
     });
   }
@@ -134,6 +133,8 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
 
   @override
   void dispose() {
+    _searchDebounceTimer?.cancel();
+    scrollController.removeListener(_onScroll);
     controller.dispose();
     scrollController.dispose();
     super.dispose();
@@ -141,6 +142,7 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
 
   Future<void> openRequest(BuildContext context, SeerrDashboardPosterModel poster) async {
     await openSeerrRequestPopup(context, poster);
+    if (!mounted) return;
     _triggerSubmitViaRefresh();
   }
 
@@ -159,7 +161,7 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
 
     final searchResults = searchState.results;
 
-    if (backgroundImages.isEmpty) {
+    if (searchResults.isNotEmpty) {
       backgroundImages = searchResults.map((e) => e.images).nonNulls.toList(growable: false);
     }
 
@@ -207,6 +209,7 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
                 )
               : null,
           body: PullToRefresh(
+            refreshOnStart: false,
             refreshKey: refreshKey,
             onRefresh: _refreshSearch,
             child: (context) => CustomScrollView(
@@ -232,7 +235,9 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
                               onChanged: (value) {
                                 ref.read(seerrSearchProvider.notifier).setQuery(value);
                                 if (searchState.searchMode == SeerrSearchMode.search) {
-                                  debouncer.run(() {
+                                  _searchDebounceTimer?.cancel();
+                                  _searchDebounceTimer = Timer(const Duration(milliseconds: 500), () {
+                                    if (!mounted) return;
                                     _triggerSubmitViaRefresh();
                                   });
                                 }
@@ -262,12 +267,17 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     sliver: Builder(
                       builder: (context) {
-                        final posterSize = MediaQuery.sizeOf(context).width /
-                            (AdaptiveLayout.poster(context).gridRatio *
-                                ref.watch(clientSettingsProvider.select((value) => value.posterSize)));
-                        final width = MediaQuery.of(context).size.width;
-                        final cellWidth = (width / posterSize).floorToDouble();
-                        final crossAxisCount = ((width / cellWidth).floor()).clamp(2, 10);
+                        final width = MediaQuery.sizeOf(context).width;
+                        final gridScale = AdaptiveLayout.poster(context).gridRatio *
+                            ref.watch(clientSettingsProvider.select((value) => value.posterSize));
+                        final int crossAxisCount;
+                        if (width <= 0 || gridScale <= 0) {
+                          crossAxisCount = 2;
+                        } else {
+                          final posterSize = width / gridScale;
+                          final cellWidth = posterSize > 0 ? (width / posterSize).floorToDouble() : 0.0;
+                          crossAxisCount = cellWidth > 0 ? ((width / cellWidth).floor()).clamp(2, 10) : 2;
+                        }
 
                         return GridFocusTraveler(
                           itemCount: searchResults.length,

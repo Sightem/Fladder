@@ -24,56 +24,79 @@ class LiveTvScreen extends ConsumerStatefulWidget {
 
 class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
   final ScrollController _horizontalScrollController = ScrollController();
+  bool _refreshing = false;
+
+  @override
+  void dispose() {
+    _horizontalScrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      await ref.read(liveTvProvider.notifier).fetchDashboard();
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(liveTvProvider);
+    final hasLoaded = ref.read(liveTvProvider.notifier).hasLoadedDashboard;
 
     return Scaffold(
       body: Padding(
         padding: const EdgeInsets.all(8.0).add(AdaptiveLayout.adaptivePadding(context)),
-        child: state.channels.isEmpty
-            ? const Center(child: CircularProgressIndicator())
-            : Padding(
-                padding: MediaQuery.paddingOf(context),
-                child: Column(
-                  spacing: 16,
-                  children: [
-                    Row(
-                      spacing: 6,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const BackButton(),
-                        Text(
-                          "TV Guide",
-                          style: Theme.of(context).textTheme.displaySmall,
-                        ),
-                        const SizedBox(width: 48),
-                      ],
-                    ),
-                    Row(
-                      spacing: 6,
-                      children: [
-                        FilledButton(
-                          onPressed: () {
+        child: Padding(
+          padding: MediaQuery.paddingOf(context),
+          child: Column(
+            spacing: 16,
+            children: [
+              Row(
+                spacing: 6,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const BackButton(),
+                  Text(
+                    "TV Guide",
+                    style: Theme.of(context).textTheme.displaySmall,
+                  ),
+                  const SizedBox(width: 48),
+                ],
+              ),
+              Row(
+                spacing: 6,
+                children: [
+                  FilledButton(
+                    onPressed: state.channels.isEmpty
+                        ? null
+                        : () {
+                            if (!_horizontalScrollController.hasClients) return;
                             _horizontalScrollController.animateTo(
                               0,
                               duration: const Duration(milliseconds: 300),
                               curve: Curves.easeInOut,
                             );
                           },
-                          child: Text(context.localized.now),
-                        ),
-                        ElevatedButton(
-                          onPressed: () {
-                            ref.read(liveTvProvider.notifier).fetchDashboard();
-                          },
-                          child: Text(context.localized.refresh),
-                        ),
-                      ],
-                    ),
-                    Expanded(
-                      child: LiveTvGuide(
+                    child: Text(context.localized.now),
+                  ),
+                  ElevatedButton(
+                    onPressed: _refreshing ? null : _refresh,
+                    child: Text(context.localized.refresh),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: state.channels.isEmpty
+                    ? Center(
+                        child: (!hasLoaded || _refreshing)
+                            ? const CircularProgressIndicator()
+                            : Text(context.localized.noItemsToShow),
+                      )
+                    : LiveTvGuide(
                         horizontalScrollController: _horizontalScrollController,
                         onProgramSelected: (program, channel) async {
                           await showDefaultAlertDialog(
@@ -82,6 +105,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
                             context.localized.switchChannelDesc(program.name, channel.name),
                             (currentContext) async {
                               Navigator.of(currentContext).pop();
+                              if (!mounted) return;
                               program.channel.play(context, ref);
                             },
                             context.localized.watch,
@@ -92,10 +116,10 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
                           );
                         },
                       ),
-                    ),
-                  ],
-                ),
               ),
+            ],
+          ),
+        ),
       ),
     );
   }

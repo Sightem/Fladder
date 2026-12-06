@@ -43,6 +43,17 @@ class _AlphaNumericKeyboardState extends ConsumerState<AlphaNumericKeyboard> {
   late TextInputType type = widget.keyboardType;
   late TextInputAction actionType = widget.keyboardActionType;
 
+  @override
+  void didUpdateWidget(covariant AlphaNumericKeyboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.keyboardType != widget.keyboardType) {
+      type = widget.keyboardType;
+    }
+    if (oldWidget.keyboardActionType != widget.keyboardActionType) {
+      actionType = widget.keyboardActionType;
+    }
+  }
+
   bool get isNumericKeyboard => _numericKeyboardTypes.contains(type);
 
   List<List<String>> activeLayout(Locale locale) {

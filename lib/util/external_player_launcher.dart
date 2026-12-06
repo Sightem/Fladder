@@ -8,6 +8,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:url_launcher/url_launcher.dart' as url_launcher;
 
 import 'package:fladder/models/item_base_model.dart';
+import 'package:fladder/models/items/audio_model.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/theme_song_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
@@ -47,6 +48,7 @@ String? buildDirectStreamUrl({
   required String itemId,
   required String token,
   String? mediaSourceId,
+  bool isAudio = false,
 }) {
   if (baseUrl.trim().isEmpty || itemId.trim().isEmpty || token.trim().isEmpty) {
     return null;
@@ -57,7 +59,7 @@ String? buildDirectStreamUrl({
 
   final uri = buildServerUriFromBase(
     baseUrl,
-    pathSegments: <String>['Videos', itemId.trim(), 'stream'],
+    pathSegments: <String>[isAudio ? 'Audio' : 'Videos', itemId.trim(), 'stream'],
     queryParameters: <String, String?>{
       'Static': 'true',
       'mediaSourceId': effectiveMediaSourceId,
@@ -81,6 +83,7 @@ String? resolveDirectStreamUrl(WidgetRef ref, ItemBaseModel item) {
     itemId: item.id,
     token: token,
     mediaSourceId: mediaSourceId,
+    isAudio: item is AudioModel || item.type == FladderItemType.audio,
   );
 }
 
@@ -90,7 +93,8 @@ Uri? buildExternalPlayerUri(ExternalPlayerId playerId, String streamUrl) {
   final trimmed = streamUrl.trim();
   if (trimmed.isEmpty) return null;
   final parsedStream = Uri.tryParse(trimmed);
-  if (parsedStream == null || !parsedStream.hasScheme || parsedStream.host.isEmpty) {
+  final scheme = parsedStream?.scheme.toLowerCase();
+  if (parsedStream == null || (scheme != 'http' && scheme != 'https') || parsedStream.host.isEmpty) {
     return null;
   }
 
@@ -232,9 +236,9 @@ Future<bool> launchExternalPlayerOption(
       FladderSnack.show('Failed to open ${option.label}.', context: context);
     }
     return launched;
-  } catch (e) {
+  } catch (_) {
     if (context.mounted) {
-      FladderSnack.show('Failed to open ${option.label}: $e', context: context);
+      FladderSnack.show('Failed to open ${option.label}.', context: context);
     }
     return false;
   }

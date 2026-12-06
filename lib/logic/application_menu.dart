@@ -24,9 +24,9 @@ class ApplicationMenuImp extends ApplicationMenu {
   Future<void> newInstance() async {
     if (kIsWeb) return;
     if (Platform.isMacOS) {
-      await Process.start('open', ['-n', '-a', Platform.resolvedExecutable]);
+      await Process.start('open', ['-n', '-a', Platform.resolvedExecutable], mode: ProcessStartMode.detached);
     } else if (Platform.isWindows) {
-      await Process.start(Platform.resolvedExecutable, []);
+      await Process.start(Platform.resolvedExecutable, [], mode: ProcessStartMode.detached);
     } else if (Platform.isLinux) {
       await Process.start(Platform.resolvedExecutable, [NotificationKeys.newInstance], mode: ProcessStartMode.detached);
     }

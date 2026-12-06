@@ -47,17 +47,22 @@ class _TabBackGestureState extends State<TabBackGesture>
   @override
   void handleCommitBackGesture() {
     _commitStart = backProgress.value;
-    unawaited(
-      backProgress.animateTo(1).then((_) {
-        if (!mounted) return;
-        try {
-          widget.onBack();
-        } finally {
-          _commitStart = null;
-          backProgress.value = 0;
-        }
-      }),
-    );
+    unawaited(_commitBack());
+  }
+
+  Future<void> _commitBack() async {
+    try {
+      await backProgress.animateTo(1).orCancel;
+    } on TickerCanceled {
+      return;
+    }
+    if (!mounted) return;
+    try {
+      widget.onBack();
+    } finally {
+      _commitStart = null;
+      backProgress.value = 0;
+    }
   }
 
   @override

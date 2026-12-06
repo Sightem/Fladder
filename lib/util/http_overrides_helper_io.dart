@@ -1,8 +1,20 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:fladder/util/network_http_config.dart';
+
+/// Returns true only when self-signed certificates are enabled AND [host]:[port]
+/// belongs to a registered Jellyfin/Seerr server origin.
+@visibleForTesting
+bool shouldTrustBadCertificateForHost(String host, int port) {
+  if (!NetworkHttpConfig.allowSelfSignedCerts) return false;
+  if (host.isEmpty) return false;
+  return NetworkHttpConfig.isRegisteredOrigin(
+    Uri(scheme: 'https', host: host, port: port),
+  );
+}
 
 /// Whether custom [HttpOverrides] TLS certificate trust is supported on this platform.
 const bool isTlsOverrideSupported = true;
@@ -18,7 +30,9 @@ class _FladderHttpOverrides extends HttpOverrides {
   @override
   HttpClient createHttpClient(SecurityContext? context) {
     final client = parent != null ? parent!.createHttpClient(context) : super.createHttpClient(context);
-    client.badCertificateCallback = (X509Certificate cert, String host, int port) => true;
+    client.badCertificateCallback = (X509Certificate cert, String host, int port) {
+      return shouldTrustBadCertificateForHost(host, port);
+    };
     return client;
   }
 }

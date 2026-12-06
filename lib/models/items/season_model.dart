@@ -70,12 +70,14 @@ class SeasonModel extends ItemBaseModel with SeasonModelMappable {
       canDelete: item.canDelete,
       canDownload: item.canDownload,
       seriesName: item.seriesName ?? "",
+      jellyType: item.type,
     );
   }
 
   EpisodeModel? get nextUp {
-    return episodes.lastWhereOrNull((element) => element.userData.progress > 0) ??
-        episodes.firstWhereOrNull((element) => element.userData.played == false);
+    final available = episodes.where((element) => element.status == EpisodeStatus.available);
+    return available.lastWhereOrNull((element) => !element.userData.played && element.userData.progress > 0) ??
+        available.firstWhereOrNull((element) => element.userData.played == false);
   }
 
   @override
@@ -89,7 +91,7 @@ class SeasonModel extends ItemBaseModel with SeasonModelMappable {
   double get progress => 0;
 
   @override
-  String get title => seriesName.isNotEmpty ? seriesName : "";
+  String get title => seriesName.isNotEmpty ? seriesName : name;
 
   @override
   String? get subText => super.title;
@@ -105,7 +107,7 @@ class SeasonModel extends ItemBaseModel with SeasonModelMappable {
   @override
   WatchedState watchedState(AppLocalizations l10n) => userData.played
       ? const Played()
-      : userData.unPlayedItemCount != null
+      : (userData.unPlayedItemCount ?? 0) > 0
           ? PartiallyPlayed(userData.unPlayedItemCount!.toString())
           : const Unplayed();
 
@@ -115,11 +117,11 @@ class SeasonModel extends ItemBaseModel with SeasonModelMappable {
         sortName: '',
         status: "",
         name: seriesName,
-        id: parentId ?? "",
+        id: seriesId.isNotEmpty ? seriesId : (parentId ?? ""),
         playlistId: playlistId,
         overview: overview,
         parentId: parentId,
-        images: images,
+        images: parentImages,
         childCount: childCount,
         primaryRatio: primaryRatio,
         userData: const UserData(),

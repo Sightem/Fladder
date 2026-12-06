@@ -51,7 +51,66 @@ import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/services/ios_storage_service.dart';
 import 'package:fladder/util/duration_extensions.dart';
 import 'package:fladder/util/localization_helper.dart';
+import 'package:fladder/util/network_http_config.dart';
 import 'package:fladder/util/string_extensions.dart';
+
+/// Returns `true` only when [downloadUrl] shares the exact normalized HTTP(S)
+/// origin (`scheme://host:port`) of [serverUrl], preventing auth/custom header
+/// exfiltration to third-party origins.
+bool shouldAttachAuthHeadersToDownloadUrl(String downloadUrl, String? serverUrl) {
+  final downloadOrigin = NetworkHttpConfig.originKeyForUrl(downloadUrl);
+  final serverOrigin = NetworkHttpConfig.originKeyForUrl(serverUrl);
+  return downloadOrigin != null && serverOrigin != null && downloadOrigin == serverOrigin;
+}
+
+/// Safely replaces (or appends) [targetExtension] on a sanitized sync filename
+/// without corrupting names that lack an extension.
+String replaceSyncFileExtension(String? currentName, String itemId, String targetExtension) {
+  final normalizedExt = targetExtension.startsWith('.') ? targetExtension : '.$targetExtension';
+  final safeCurrent = sanitizeSyncPathSegment(currentName ?? '', fallback: '');
+  if (safeCurrent.isEmpty) {
+    return '${sanitizeSyncPathSegment(itemId, fallback: 'media')}$normalizedExt';
+  }
+  final existingExt = path.extension(safeCurrent);
+  final base = existingExt.isNotEmpty ? path.withoutExtension(safeCurrent) : safeCurrent;
+  final safeBase = sanitizeSyncPathSegment(base, fallback: sanitizeSyncPathSegment(itemId, fallback: 'media'));
+  return '$safeBase$normalizedExt';
+}
+
+/// Computes playback progress percentage `[0.0, 100.0]`, guarding against
+/// null/zero runtimes that would otherwise produce `Infinity` or `NaN`.
+double calculatePlaybackProgressPercent(Duration position, Duration? runTime) {
+  final totalMs = runTime?.inMilliseconds ?? 0;
+  if (totalMs <= 0) return 0.0;
+  final raw = (position.inMilliseconds / totalMs) * 100;
+  if (!raw.isFinite) return 0.0;
+  return raw.clamp(0.0, 100.0);
+}
+
+Future<void> _runBounded<T>(
+  Iterable<T> items,
+  Future<void> Function(T item) action, {
+  int maxConcurrent = 3,
+}) async {
+  final list = items.toList(growable: false);
+  if (list.isEmpty) return;
+  final workerCount = maxConcurrent.clamp(1, list.length);
+  var nextIndex = 0;
+
+  Future<void> worker() async {
+    while (true) {
+      final current = nextIndex++;
+      if (current >= list.length) break;
+      try {
+        await action(list[current]);
+      } catch (e) {
+        log('Bounded sync task failed: $e');
+      }
+    }
+  }
+
+  await Future.wait(List.generate(workerCount, (_) => worker()));
+}
 
 final syncProvider = StateNotifierProvider<SyncNotifier, SyncSettingsModel>((ref) => throw UnimplementedError());
 
@@ -76,6 +135,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   final String subPath = "Synced";
 
   bool updatingSyncStatus = false;
+  int _queryStreamGeneration = 0;
 
   StreamSubscription<List<SyncedItem>>? _subscription;
 
@@ -86,11 +146,13 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   }
 
   Future<void> updateSyncStates() async {
-    final lastState =
-        (await _db.getAllItems.get()).where((item) => item.unSyncedData && item.userData != null).toList();
-    if (updatingSyncStatus || lastState.isEmpty) return;
+    if (updatingSyncStatus) return;
+    if (ref.read(userProvider) == null || ref.read(offlineStateProvider)) return;
     updatingSyncStatus = true;
     try {
+      final lastState =
+          (await _db.getAllItems.get()).where((item) => item.unSyncedData && item.userData != null).toList();
+      if (lastState.isEmpty) return;
       for (final item in lastState) {
         if (item.userData == null) continue;
         final updatedItem =
@@ -117,7 +179,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   }
 
   void _init() {
-    cleanupTemporaryFiles();
+    unawaited(cleanupTemporaryFiles());
     if (!kIsWeb && Platform.isIOS && mainDirectory.existsSync()) {
       unawaited(IosStorageService.excludeFromBackup(mainDirectory.path));
     }
@@ -125,9 +187,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
       userProvider,
       (previous, next) {
         if (previous?.id != next?.id) {
-          if (next?.id != null) {
-            _initializeQueryStream(id: next!.id);
-          }
+          _initializeQueryStream(id: next?.id);
         }
       },
     );
@@ -140,21 +200,27 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     _initializeQueryStream();
   }
 
-  void _initializeQueryStream({String? id}) async {
+  Future<void> _initializeQueryStream({String? id}) async {
+    final generation = ++_queryStreamGeneration;
     final userId = id ?? ref.read(userProvider)?.id;
-    _subscription?.cancel();
+    await _subscription?.cancel();
+    _subscription = null;
+    if (!mounted || generation != _queryStreamGeneration) return;
     state = state.copyWith(items: []);
 
-    if (userId == null) return;
+    if (userId == null || userId.isEmpty) return;
 
     await cleanUpEmptyDatabaseEntries();
+    if (!mounted || generation != _queryStreamGeneration) return;
 
     final queryStream = _db.getAllItems.watch().map(_rootSyncItems);
     final initItems = _rootSyncItems(await _db.getAllItems.get());
+    if (!mounted || generation != _queryStreamGeneration) return;
 
     state = state.copyWith(items: initItems);
 
     _subscription = queryStream.listen((items) {
+      if (!mounted || generation != _queryStreamGeneration) return;
       state = state.copyWith(items: items);
     });
   }
@@ -163,9 +229,26 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     return items.where((item) => item.parentId == null).toList();
   }
 
+  Future<bool> _hasPersistedActiveDownloads() async {
+    try {
+      final records = await ref.read(backgroundDownloaderProvider).database.allRecords();
+      return records.any(
+        (record) =>
+            record.status == TaskStatus.enqueued ||
+            record.status == TaskStatus.running ||
+            record.status == TaskStatus.paused ||
+            record.status == TaskStatus.waitingToRetry,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> cleanupTemporaryFiles() async {
+    if (kIsWeb) return;
     final activeDownloads = ref.read(activeDownloadTasksProvider);
     if (activeDownloads.isNotEmpty) return;
+    if (await _hasPersistedActiveDownloads()) return;
 
     // List of directories to check
     final directories = [
@@ -176,7 +259,13 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     ];
 
     for (final dir in directories) {
-      final List<FileSystemEntity> files = dir.listSync();
+      if (!await dir.exists()) continue;
+      final List<FileSystemEntity> files;
+      try {
+        files = dir.listSync();
+      } on FileSystemException {
+        continue;
+      }
 
       for (var file in files) {
         if (file is File) {
@@ -191,8 +280,8 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
                 log('Failed to delete file $fileName: $e');
               }
             }
-          } on PathAccessException {
-            // Skip files that are inaccessible
+          } on FileSystemException {
+            // Skip files that are inaccessible or disappeared concurrently
             continue;
           }
         }
@@ -201,6 +290,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   }
 
   Future<List<String>> getTempFiles() async {
+    if (kIsWeb) return [];
     final tempFiles = <String>[];
 
     // List of directories to check
@@ -212,14 +302,24 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     ];
 
     for (final dir in directories) {
-      final List<FileSystemEntity> files = dir.listSync();
+      if (!await dir.exists()) continue;
+      final List<FileSystemEntity> files;
+      try {
+        files = dir.listSync();
+      } on FileSystemException {
+        continue;
+      }
 
       for (var file in files) {
         if (file is File) {
           final fileName = file.path.split(Platform.pathSeparator).last;
-          final fileSize = await file.length();
-          if (fileName.startsWith('com.bbflight.background_downloader') && fileSize != 0) {
-            tempFiles.add(file.path);
+          try {
+            final fileSize = await file.length();
+            if (fileName.startsWith('com.bbflight.background_downloader') && fileSize != 0) {
+              tempFiles.add(file.path);
+            }
+          } on FileSystemException {
+            continue;
           }
         }
       }
@@ -241,19 +341,21 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   Directory? get saveDirectory {
     try {
       if (kIsWeb) return null;
-      final directory = _savePath != null
-          ? Directory(path.joinAll([_savePath ?? "", subPath, ref.read(userProvider)?.id ?? "UnknownUser"]))
-          : null;
-      directory?.createSync(recursive: true);
-      if (directory?.existsSync() == true) {
-        final noMedia = File(path.joinAll([directory?.path ?? "", ".nomedia"]));
-        noMedia.writeAsString('');
-        noMedia.createSync();
+      final base = _savePath;
+      if (base == null || base.isEmpty) return null;
+      final safeUserId = sanitizeSyncPathSegment(ref.read(userProvider)?.id ?? "UnknownUser", fallback: "UnknownUser");
+      final directory = Directory(path.joinAll([base, subPath, safeUserId]));
+      if (!directory.existsSync()) {
+        directory.createSync(recursive: true);
+      }
+      if (directory.existsSync()) {
+        final noMedia = File(path.joinAll([directory.path, ".nomedia"]));
+        if (!noMedia.existsSync()) {
+          noMedia.createSync();
+        }
         if (Platform.isIOS) {
           unawaited(IosStorageService.excludeFromBackup(mainDirectory.path));
-          if (directory != null) {
-            unawaited(IosStorageService.excludeFromBackup(directory.path));
-          }
+          unawaited(IosStorageService.excludeFromBackup(directory.path));
         }
       }
       return directory;
@@ -266,15 +368,23 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   String? get syncPath => saveDirectory?.path;
 
   Future<int> get directorySize async {
-    if (saveDirectory == null) return 0;
-    var files = await saveDirectory!.list(recursive: true).toList();
-    var dirSize = files.fold(0, (int sum, file) => sum + file.statSync().size);
+    final dir = saveDirectory;
+    if (dir == null || !await dir.exists()) return 0;
+    var dirSize = 0;
+    await for (final entity in dir.list(recursive: true)) {
+      if (entity is! File) continue;
+      try {
+        dirSize += await entity.length();
+      } catch (_) {}
+    }
     return dirSize;
   }
 
   @override
   void dispose() {
+    _queryStreamGeneration++;
     _subscription?.cancel();
+    unawaited(_db.close());
     super.dispose();
   }
 
@@ -317,7 +427,12 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
 
   Stream<SyncedItem?> watchItem(String id) => _db.getItem(id).watchSingleOrNull();
 
-  Future<SyncedItem?> getParentItem(String id) async => await _db.getParent(id).getSingleOrNull();
+  Future<SyncedItem?> getParentItem(String id) async {
+    final item = await getSyncedItem(id);
+    final parentId = item?.parentId;
+    if (parentId == null || parentId.isEmpty) return null;
+    return await getSyncedItem(parentId);
+  }
 
   Future<SyncedItem> refreshSyncItem(SyncedItem item) async {
     List<SyncedItem> itemsToSync = await getNestedChildren(item);
@@ -347,7 +462,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
         fImages: newSyncedItem.fImages,
         fTrickPlayModel: newSyncedItem.fTrickPlayModel,
         subtitles: newSyncedItem.subtitles,
-        userData: UserData.determineLastUserData([item.userData, newSyncedItem.userData]),
+        userData: UserData.determineLastUserData([itemToSync.userData, newSyncedItem.userData]),
       );
 
       newItems.add(updatedItem);
@@ -420,7 +535,10 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     try {
       if (item == null) return false;
 
-      final nestedChildren = await getNestedChildren(item);
+      // Playlists share audio tracks with synced albums/artists; never cascade-delete
+      // linked tracks through removeSync (callers must use removePlaylistSync).
+      final isPlaylist = item.itemModel?.type == FladderItemType.playlist;
+      final nestedChildren = isPlaylist ? const <SyncedItem>[] : await getNestedChildren(item);
 
       state = state.copyWith(
           items: state.items
@@ -429,13 +547,21 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
               )
               .toList());
 
-      await ref.read(backgroundDownloaderProvider).cancelTaskWithId(item.id);
+      final allToDelete = [...nestedChildren, item];
+      final deleteIds = allToDelete.map((e) => e.id).toSet();
 
-      await _db.deleteAllItems([...nestedChildren, item]);
+      for (final element in allToDelete) {
+        await ref.read(backgroundDownloaderProvider).cancelTaskWithId(element.id);
+        ref.read(downloadTasksProvider(element.id).notifier).update((state) => DownloadStream.empty());
+      }
+      ref
+          .read(activeDownloadTasksProvider.notifier)
+          .update((state) => state.where((task) => !deleteIds.contains(task.taskId)).toList());
+
+      await _db.deleteAllItems(allToDelete);
 
       for (var i = 0; i < nestedChildren.length; i++) {
         final element = nestedChildren[i];
-        await ref.read(backgroundDownloaderProvider).cancelTaskWithId(element.id);
         if (await element.directory.exists()) {
           await element.directory.delete(recursive: true);
         }
@@ -449,7 +575,9 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     } catch (e) {
       log('Error deleting synced item ${e.toString()}');
       state = state.copyWith(items: state.items.map((e) => e.copyWith(markedForDelete: false)).toList());
-      FladderSnack.show(context.localized.syncRemoveUnableToDeleteItem, context: context);
+      if (context.mounted) {
+        FladderSnack.show(context.localized.syncRemoveUnableToDeleteItem, context: context);
+      }
       return false;
     }
   }
@@ -493,6 +621,10 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
 
   Future<void> _deleteSyncedItemAndFiles(SyncedItem item) async {
     await ref.read(backgroundDownloaderProvider).cancelTaskWithId(item.id);
+    ref.read(downloadTasksProvider(item.id).notifier).update((state) => DownloadStream.empty());
+    ref
+        .read(activeDownloadTasksProvider.notifier)
+        .update((state) => state.where((task) => task.taskId != item.id).toList());
     await _db.deleteAllItems([item]);
     if (await item.directory.exists()) {
       await item.directory.delete(recursive: true);
@@ -500,10 +632,12 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   }
 
   Future<bool> _hasSyncedAudioDescendants(String parentId) async {
+    final visited = <String>{parentId};
     final queue = <SyncedItem>[...await getChildren(parentId)];
 
     while (queue.isNotEmpty) {
       final current = queue.removeLast();
+      if (!visited.add(current.id)) continue;
       if (current.itemModel is AudioModel) return true;
       queue.addAll(await getChildren(current.id));
     }
@@ -646,6 +780,12 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
       return syncedItem;
     }
 
+    await ref.read(backgroundDownloaderProvider).cancelTaskWithId(syncedItem.id);
+    ref.read(downloadTasksProvider(syncedItem.id).notifier).update((state) => DownloadStream.empty());
+    ref
+        .read(activeDownloadTasksProvider.notifier)
+        .update((state) => state.where((element) => element.taskId != syncedItem.id).toList());
+
     await syncedItem.deleteDatFiles(ref);
 
     syncedItem = syncedItem.copyWith(
@@ -653,11 +793,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     );
     await updateItem(syncedItem);
 
-    ref.read(downloadTasksProvider(syncedItem.id).notifier).update((state) => DownloadStream.empty());
-
-    ref.read(backgroundDownloaderProvider).cancelTaskWithId(syncedItem.id);
-
-    cleanupTemporaryFiles();
+    unawaited(cleanupTemporaryFiles());
     refresh();
     return syncedItem;
   }
@@ -731,17 +867,23 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     final trickPlayFile = isAudioItem ? null : await saveTrickPlayData(item, directory);
     final mediaSegments = isAudioItem ? null : (await api.mediaSegmentsGet(id: syncItem.id))?.body;
 
+    final sanitizedVideoFileName = transcodeEnabled
+        ? replaceSyncFileExtension(
+            syncItem.videoFileName,
+            syncItem.id,
+            isAudioItem
+                ? effectiveMusicTranscodeModel.container.extension
+                : effectiveTranscodeModel.container.extension,
+          )
+        : sanitizeSyncPathSegment(
+            syncItem.videoFileName ?? '',
+            fallback: sanitizeSyncPathSegment(syncItem.id, fallback: 'media'),
+          );
+
     syncItem = syncItem.copyWith(
       fChapters: await saveChapterImages(item.overview.chapters, directory) ?? [],
       subtitles: subtitles,
-      videoFileName: transcodeEnabled
-          ? syncItem.videoFileName?.replaceAll(
-              path.extension(syncItem.videoFileName ?? ""),
-              isAudioItem
-                  ? effectiveMusicTranscodeModel.container.extension
-                  : effectiveTranscodeModel.container.extension,
-            )
-          : syncItem.videoFileName,
+      videoFileName: sanitizedVideoFileName,
       fTrickPlayModel: trickPlayFile,
       mediaSegments: mediaSegments,
       transcodeDownloadModel: isAudioItem ? null : effectiveTranscodeModel,
@@ -790,8 +932,16 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
         await ref.read(backgroundDownloaderProvider).cancelTaskWithId(currentTask.id);
       }
       if (!skipDownload) {
+        if (downloadUrl.isEmpty) {
+          log('Resolved empty download URL for item ${syncItem.id}');
+          return null;
+        }
+        final includeAuthHeaders = shouldAttachAuthHeadersToDownloadUrl(
+          downloadUrl,
+          ref.read(serverUrlProvider),
+        );
         final curlHeaders = {
-          ...user.credentials.header(ref),
+          if (includeAuthHeaders) ...user.credentials.header(ref),
           if (transcodeEnabled)
             ...(isAudioItem
                 ? effectiveMusicTranscodeModel.curlHeaders(item.overview.runTime ?? Duration.zero, item: item)
@@ -816,11 +966,27 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
           return [...existingTasks, downloadTask];
         });
 
-        final defaultDownloadStream = DownloadStream(id: syncItem.id, task: downloadTask, status: TaskStatus.enqueued);
+        final defaultDownloadStream = DownloadStream(
+          id: syncItem.id,
+          task: downloadTask,
+          isTranscoding: transcodeEnabled,
+          status: TaskStatus.enqueued,
+        );
         ref.read(downloadTasksProvider(syncItem.id).notifier).update((state) => defaultDownloadStream);
-        return await ref.read(backgroundDownloaderProvider).enqueue(downloadTask);
+        final enqueued = await ref.read(backgroundDownloaderProvider).enqueue(downloadTask);
+        if (!enqueued) {
+          ref.read(activeDownloadTasksProvider.notifier).update(
+                (state) => state.where((element) => element.taskId != downloadTask.taskId).toList(),
+              );
+          ref.read(downloadTasksProvider(syncItem.id).notifier).update((state) => DownloadStream.empty());
+        }
+        return enqueued;
       }
     } catch (e) {
+      ref.read(activeDownloadTasksProvider.notifier).update(
+            (state) => state.where((element) => element.taskId != syncItem.id).toList(),
+          );
+      ref.read(downloadTasksProvider(syncItem.id).notifier).update((state) => DownloadStream.empty());
       log(e.toString());
       return null;
     }
@@ -829,10 +995,23 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   }
 
   Future<void> removeAllSyncedData() async {
-    if (await mainDirectory.exists()) {
+    final activeTasks = ref.read(activeDownloadTasksProvider);
+    if (!kIsWeb) {
+      try {
+        await ref.read(backgroundDownloaderProvider).cancelAll();
+      } catch (e) {
+        log('Error cancelling downloads during removeAllSyncedData: $e');
+      }
+    }
+    for (final task in activeTasks) {
+      ref.read(downloadTasksProvider(task.taskId).notifier).update((state) => DownloadStream.empty());
+    }
+    ref.read(activeDownloadTasksProvider.notifier).state = [];
+
+    await _db.clearDatabase();
+    if (!kIsWeb && await mainDirectory.exists()) {
       await mainDirectory.delete(recursive: true);
     }
-    await _db.clearDatabase();
     state = state.copyWith(items: []);
   }
 
@@ -845,7 +1024,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     final item = syncedItem.itemModel;
     if (item == null) return;
 
-    final progress = position.inMilliseconds / (item.overview.runTime?.inMilliseconds ?? 0) * 100;
+    final progress = calculatePlaybackProgressPercent(position, item.overview.runTime);
 
     final updatedItem = syncedItem.copyWith(
       userData: syncedItem.userData?.copyWith(
@@ -966,13 +1145,11 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   Future<void> updateFavoriteItem(String? itemId, {required bool isFavorite, bool responseSuccessful = false}) async {
     if (itemId == null) return;
 
-    final syncedItem = _db.getItem(itemId).getSingleOrNull();
-    syncedItem.then((item) async {
-      if (item == null) return;
-      final updatedUserData = item.userData?.copyWith(isFavourite: isFavorite);
-      final updatedItem = item.copyWith(userData: updatedUserData, unSyncedData: !responseSuccessful);
-      await _db.insertItem(updatedItem);
-    });
+    final item = await _db.getItem(itemId).getSingleOrNull();
+    if (item == null) return;
+    final updatedUserData = item.userData?.copyWith(isFavourite: isFavorite);
+    final updatedItem = item.copyWith(userData: updatedUserData, unSyncedData: !responseSuccessful);
+    await _db.insertItem(updatedItem);
   }
 
   Future<void> _saveSyncedLyrics(SyncedItem syncItem) async {
@@ -1021,17 +1198,25 @@ extension SyncNotifierHelpers on SyncNotifier {
       await _db.insertItem(syncItem);
     }
 
+    final rawBaseName = response.path?.universalBasename ?? "";
+    final safeVideoFileName = rawBaseName.isEmpty
+        ? ""
+        : sanitizeSyncPathSegment(rawBaseName, fallback: sanitizeSyncPathSegment(item.id, fallback: 'media'));
+
     return syncItem.copyWith(
       fileSize: response.mediaSources?.firstOrNull?.size ?? 0,
       syncing: false,
-      videoFileName: response.path?.universalBasename ?? "",
+      videoFileName: safeVideoFileName,
     );
   }
 
   Future<SyncedItem> _syncItemData(SyncedItem? parent, ItemBaseModel item, BaseItemDto response) async {
-    final Directory? parentDirectory = parent?.directory;
+    final Directory? parentDirectory = parent?.directory ?? saveDirectory;
+    if (parentDirectory == null || parentDirectory.path.isEmpty) {
+      throw StateError('No sync save directory available');
+    }
 
-    final directory = Directory(path.joinAll([(parentDirectory ?? saveDirectory)?.path ?? "", item.id]));
+    final directory = Directory(resolveSafeSyncPath(parentDirectory.path, item.id, fallback: 'item'));
 
     await directory.create(recursive: true);
 
@@ -1214,10 +1399,12 @@ extension SyncNotifierHelpers on SyncNotifier {
     await _db.insertMultipleEntries(newItems.values.toList());
 
     if (!skipDownload) {
-      for (var i = 0; i < itemsToDownload.length; i++) {
-        final track = itemsToDownload.values.elementAt(i);
-        syncFile(track, false, musicTranscodeModel: musicTranscodeModel);
-      }
+      unawaited(
+        _runBounded(
+          itemsToDownload.values,
+          (track) => syncFile(track, false, musicTranscodeModel: musicTranscodeModel),
+        ),
+      );
     }
 
     return albumItem;
@@ -1297,10 +1484,12 @@ extension SyncNotifierHelpers on SyncNotifier {
     await _db.insertMultipleEntries(newItems.values.toList());
 
     if (!skipDownload) {
-      for (var i = 0; i < itemsToDownload.length; i++) {
-        final track = itemsToDownload.values.elementAt(i);
-        syncFile(track, false, musicTranscodeModel: musicTranscodeModel);
-      }
+      unawaited(
+        _runBounded(
+          itemsToDownload.values,
+          (track) => syncFile(track, false, musicTranscodeModel: musicTranscodeModel),
+        ),
+      );
     }
 
     return artistItem;
@@ -1441,11 +1630,12 @@ extension SyncNotifierHelpers on SyncNotifier {
 
     await _db.insertMultipleEntries(newItems);
 
-    for (var i = 0; i < itemsToDownload.length; i++) {
-      final item = itemsToDownload[i];
-      //No need to await file sync happens in the background
-      syncFile(item, false, transcodeModel: transcodeModel);
-    }
+    unawaited(
+      _runBounded(
+        itemsToDownload,
+        (item) => syncFile(item, false, transcodeModel: transcodeModel),
+      ),
+    );
 
     return seriesItem;
   }
@@ -1491,9 +1681,12 @@ extension SyncNotifierHelpers on SyncNotifier {
 
     await _db.insertMultipleEntries(newItems.values.toList());
 
-    for (final photoItem in itemsToDownload.values) {
-      syncPhotoFile(photoItem);
-    }
+    unawaited(
+      _runBounded(
+        itemsToDownload.values,
+        (photoItem) => syncPhotoFile(photoItem),
+      ),
+    );
 
     return albumSyncItem;
   }
@@ -1501,8 +1694,10 @@ extension SyncNotifierHelpers on SyncNotifier {
   SyncedItem _withPhotoFileName(SyncedItem item, BaseItemDto dto) {
     if (item.videoFileName?.isNotEmpty == true) return item;
     final container = dto.container?.split(',').firstOrNull?.trim();
-    final extension = container?.isNotEmpty == true ? container! : (dto.type == BaseItemKind.video ? 'mp4' : 'jpg');
-    return item.copyWith(videoFileName: '${item.id}.$extension');
+    final rawExt = container?.isNotEmpty == true ? container! : (dto.type == BaseItemKind.video ? 'mp4' : 'jpg');
+    final safeExt = sanitizeSyncPathSegment(rawExt, fallback: dto.type == BaseItemKind.video ? 'mp4' : 'jpg');
+    final safeId = sanitizeSyncPathSegment(item.id, fallback: 'photo');
+    return item.copyWith(videoFileName: '$safeId.$safeExt');
   }
 
   Future<bool?> syncPhotoFile(SyncedItem photoItem) async {
@@ -1511,8 +1706,9 @@ extension SyncNotifierHelpers on SyncNotifier {
     final user = ref.read(userProvider);
     if (user == null) return null;
 
-    final fileName = photoItem.videoFileName;
-    if (fileName == null || fileName.isEmpty) return null;
+    final rawFileName = photoItem.videoFileName;
+    if (rawFileName == null || rawFileName.isEmpty) return null;
+    final fileName = sanitizeSyncPathSegment(rawFileName, fallback: '${sanitizeSyncPathSegment(photoItem.id)}.jpg');
 
     try {
       final currentTask = ref.read(downloadTasksProvider(photoItem.id));
@@ -1522,14 +1718,21 @@ extension SyncNotifierHelpers on SyncNotifier {
 
       await photoItem.directory.create(recursive: true);
 
+      final downloadUrl = buildServerUrl(ref, pathSegments: ['Items', photoItem.id, 'Download']);
+      if (downloadUrl.isEmpty) return null;
+      final includeAuthHeaders = shouldAttachAuthHeadersToDownloadUrl(
+        downloadUrl,
+        ref.read(serverUrlProvider),
+      );
+
       final downloadTask = DownloadTask(
         taskId: photoItem.id,
-        url: buildServerUrl(ref, pathSegments: ['Items', photoItem.id, 'Download']),
+        url: downloadUrl,
         directory: photoItem.directory.path,
         filename: fileName,
         updates: Updates.statusAndProgress,
         baseDirectory: BaseDirectory.root,
-        headers: user.credentials.header(ref),
+        headers: includeAuthHeaders ? user.credentials.header(ref) : const <String, String>{},
         requiresWiFi: ref.read(clientSettingsProvider.select((value) => value.requireWifi)),
         retries: 3,
         allowPause: true,
@@ -1542,8 +1745,19 @@ extension SyncNotifierHelpers on SyncNotifier {
 
       final defaultDownloadStream = DownloadStream(id: photoItem.id, task: downloadTask, status: TaskStatus.enqueued);
       ref.read(downloadTasksProvider(photoItem.id).notifier).update((state) => defaultDownloadStream);
-      return await ref.read(backgroundDownloaderProvider).enqueue(downloadTask);
+      final enqueued = await ref.read(backgroundDownloaderProvider).enqueue(downloadTask);
+      if (!enqueued) {
+        ref.read(activeDownloadTasksProvider.notifier).update(
+              (state) => state.where((element) => element.taskId != downloadTask.taskId).toList(),
+            );
+        ref.read(downloadTasksProvider(photoItem.id).notifier).update((state) => DownloadStream.empty());
+      }
+      return enqueued;
     } catch (e) {
+      ref.read(activeDownloadTasksProvider.notifier).update(
+            (state) => state.where((element) => element.taskId != photoItem.id).toList(),
+          );
+      ref.read(downloadTasksProvider(photoItem.id).notifier).update((state) => DownloadStream.empty());
       log('Error syncing photo ${photoItem.id}: ${e.toString()}');
       return null;
     }

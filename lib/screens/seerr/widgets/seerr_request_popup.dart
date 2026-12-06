@@ -36,7 +36,9 @@ Future<void> openSeerrRequestPopup(
       requestModel: poster,
     ),
   );
-  await context.refreshData();
+  if (context.mounted) {
+    await context.refreshData();
+  }
 }
 
 class SeerrRequestPopup extends ConsumerStatefulWidget {
@@ -86,30 +88,6 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
     }
   }
 
-  bool _canSubmitEffective(SeerrRequestModel requestState) {
-    if (requestState.hasRequestPermission != true) return false;
-    if (requestState.isQuotaRestricted) return false;
-    if (requestState.isTv) {
-      return requestState.selectedSeasonNumbers?.isNotEmpty ?? false;
-    }
-
-    final targetIs4k = requestState.selectedRadarrServer?.is4k ?? requestState.use4k;
-    final requests = requestState.poster?.mediaInfo?.requests ?? const <SeerrMediaRequest>[];
-    if (requests.isEmpty) return true;
-
-    final currentUserId = requestState.currentUser?.id;
-    final hasMatchingActiveRequest = requests.any((SeerrMediaRequest request) {
-      final status = SeerrRequestStatus.fromRaw(request.status);
-      if (status == SeerrRequestStatus.declined || status == SeerrRequestStatus.failed) {
-        return false;
-      }
-      if ((request.is4k ?? false) != targetIs4k) return false;
-      if (currentUserId == null) return true;
-      return request.requestedBy?.id == currentUserId;
-    });
-    return !hasMatchingActiveRequest;
-  }
-
   @override
   Widget build(BuildContext context) {
     final notifier = ref.read(seerrRequestProvider.notifier);
@@ -119,16 +97,12 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
     final seasonStatuses = requestState.seasonStatuses;
 
     final currentUser = requestState.currentUser;
-    final canShowAdvancedConfiguration = currentUser?.canManageRequests ?? false;
-    final canRequest4k = currentUser != null &&
-        (currentUser.hasPermission(SeerrPermission.request4k) ||
-            (requestState.isTv
-                ? currentUser.hasPermission(SeerrPermission.request4kTv)
-                : currentUser.hasPermission(SeerrPermission.request4kMovie)));
+    final canShowAdvancedConfiguration = currentUser?.canRequestAdvanced ?? false;
+    final canRequest4k = requestState.canRequest4k;
     final hasNon4kServer = requestState.availableServers.any((SeerrServer server) => server.is4k != true);
-    final show4kToggle = requestState.has4k && canRequest4k && hasNon4kServer;
+    final show4kToggle = requestState.has4k && canRequest4k && requestState.canRequestStandard && hasNon4kServer;
     final is4kEnabled = requestState.use4k || (requestState.activeServer?.is4k ?? false);
-    final canSubmit = _canSubmitEffective(requestState);
+    final canSubmit = requestState.canSubmitRequest;
 
     return PullToRefresh(
       onRefresh: () => notifier.initialize(widget.requestModel),
@@ -146,7 +120,7 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
                   mainAxisSize: MainAxisSize.min,
                   spacing: 8,
                   children: [
-                    AutoApproveBanner(user: currentUser, isTv: requestState.isTv),
+                    AutoApproveBanner(user: currentUser, isTv: requestState.isTv, is4k: is4kEnabled),
                     if (requestState.activeQuota != null && requestState.activeQuota?.hasRestrictions == true)
                       QuotaLimitCard(
                         quota: requestState.activeQuota!,
@@ -378,12 +352,13 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
             FilledButtonAwait(
               onPressed: canSubmit
                   ? () async {
-                      await FladderSnack.showResponse(
+                      final result = await FladderSnack.showResponse(
                         notifier.submitRequest(),
                         successTitle: context.localized.requestedSuccessForItem(model.title),
                       );
+                      if (!result.isSuccess || !mounted) return;
                       await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
-                      if (context.mounted) {
+                      if (mounted && context.mounted) {
                         Navigator.of(context).pop();
                       }
                     }

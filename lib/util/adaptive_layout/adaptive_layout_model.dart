@@ -96,10 +96,25 @@ class AdaptiveLayoutModel {
     if (identical(this, other)) return true;
     return other.viewSize == viewSize &&
         other.layoutMode == layoutMode &&
+        other.inputDevice == inputDevice &&
+        other.platform == platform &&
+        other.isDesktop == isDesktop &&
+        other.posterDefaults == posterDefaults &&
         other.sideBarWidth == sideBarWidth &&
-        other.inputDevice == inputDevice;
+        other.topBarHeight == topBarHeight &&
+        other.statusBarHeight == statusBarHeight;
   }
 
   @override
-  int get hashCode => viewSize.hashCode ^ layoutMode.hashCode ^ sideBarWidth.hashCode;
+  int get hashCode => Object.hash(
+        viewSize,
+        layoutMode,
+        inputDevice,
+        platform,
+        isDesktop,
+        posterDefaults,
+        sideBarWidth,
+        topBarHeight,
+        statusBarHeight,
+      );
 }

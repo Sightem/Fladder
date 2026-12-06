@@ -10,6 +10,7 @@ import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/widgets/shared/filled_button_await.dart';
 
 Future<ApiResult<dynamic>?> showDeleteDialog(BuildContext context, ItemBaseModel item, WidgetRef ref) async {
+  final api = ref.read(jellyApiProvider);
   Response<dynamic>? response;
   await showDialog(
     context: context,
@@ -29,8 +30,10 @@ Future<ApiResult<dynamic>?> showDeleteDialog(BuildContext context, ItemBaseModel
             iconColor: Theme.of(context).colorScheme.onErrorContainer,
           ),
           onPressed: () async {
-            response = await ref.read(jellyApiProvider).deleteItem(item.id);
-            Navigator.of(context).pop();
+            response = await api.deleteItem(item.id);
+            if (context.mounted) {
+              Navigator.of(context).pop();
+            }
           },
           child: Text(
             context.localized.delete,

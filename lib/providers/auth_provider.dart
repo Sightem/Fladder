@@ -14,12 +14,17 @@ import 'package:fladder/providers/dashboard_provider.dart';
 import 'package:fladder/providers/favourites_provider.dart';
 import 'package:fladder/providers/image_provider.dart';
 import 'package:fladder/providers/library_screen_provider.dart';
+import 'package:fladder/providers/live_tv_provider.dart';
 import 'package:fladder/providers/music_dashboard_provider.dart';
 import 'package:fladder/providers/seerr_api_provider.dart';
 import 'package:fladder/providers/seerr_dashboard_provider.dart';
+import 'package:fladder/providers/seerr_extended_provider.dart';
+import 'package:fladder/providers/seerr_search_provider.dart';
+import 'package:fladder/providers/seerr_user_provider.dart';
 import 'package:fladder/providers/service_provider.dart';
 import 'package:fladder/providers/shared_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
+import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/providers/views_provider.dart';
 import 'package:fladder/screens/login/lock_screen.dart';
 import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
@@ -38,6 +43,7 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
   final Ref ref;
 
   late final JellyService api = ref.read(jellyApiProvider);
+  int _serverFetchGeneration = 0;
 
   BuildContext? get localContext => ref.read(localizationContextProvider);
 
@@ -65,6 +71,7 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
   }
 
   Future<void> _fetchServerInfo(String url) async {
+    final generation = ++_serverFetchGeneration;
     try {
       final newCredentials = CredentialsModel.createNewCredentials().copyWith(url: url);
       final newLoginModel = ServerLoginModel(tempCredentials: newCredentials);
@@ -73,9 +80,13 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
         loading: true,
       );
       final publicUsers = (await getPublicUsers())?.body ?? [];
+      if (generation != _serverFetchGeneration) return;
       final quickConnectStatus = (await api.quickConnectEnabled()).body ?? false;
+      if (generation != _serverFetchGeneration) return;
       final branding = await api.getBranding();
+      if (generation != _serverFetchGeneration) return;
       final serverResponse = await api.systemInfoPublicGet();
+      if (generation != _serverFetchGeneration) return;
       final serverId = serverResponse.body?.id ?? "";
       state = state.copyWith(
         errorMessage: null,
@@ -95,6 +106,7 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
       final seerrUrl = _findSeerrUrlForServer(serverId);
       setTempSeerrUrl(seerrUrl);
     } catch (e) {
+      if (generation != _serverFetchGeneration) return;
       state = state.copyWith(
         errorMessage: localContext?.localized.invalidUrl,
         loading: false,
@@ -166,12 +178,13 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
             localPin: "",
           ) ??
           loggedIn;
-      ref.read(sharedUtilityProvider).addAccount(newUser);
+      await ref.read(sharedUtilityProvider).addAccount(newUser);
       ref.read(userProvider.notifier).userState = newUser;
       final currentAccounts = getSavedAccounts();
 
       state = state.copyWith(
         accounts: currentAccounts,
+        serverLoginModel: state.hasBaseUrl ? state.serverLoginModel : null,
       );
 
       return Response(response.base, newUser);
@@ -181,14 +194,18 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
 
   Future<Response?> logOutUser() async {
     final currentUser = ref.read(userProvider);
-    state = state.copyWith(serverLoginModel: null);
-    await ref.read(sharedUtilityProvider).removeAccount(currentUser);
-
+    state = state.copyWith(serverLoginModel: state.hasBaseUrl ? state.serverLoginModel : null);
+    try {
+      await ref.read(videoPlayerProvider).stop();
+    } catch (_) {
+      // Ignore stop errors if no player is active
+    }
     try {
       await ref.read(seerrApiProvider).logout();
-    } catch (e) {
+    } catch (_) {
       // Ignore logout errors for seerr
     }
+    await ref.read(sharedUtilityProvider).removeAccount(currentUser);
     clearAllProviders();
     return null;
   }
@@ -204,6 +221,10 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
     container.read(libraryScreenProvider.notifier).clear();
     container.read(seerrDashboardProvider.notifier).clear();
     container.read(musicDashboardProvider.notifier).clear();
+    container.invalidate(seerrUserProvider);
+    container.invalidate(seerrSearchProvider);
+    container.invalidate(seerrDashboardSummaryProvider);
+    container.invalidate(liveTvProvider);
   }
 
   Future<void> setServer(String server) async {
@@ -216,6 +237,13 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
     if (trimmed.isEmpty) return;
     if (!await _hasLocalNetworkPermission(trimmed)) return;
     final result = await probeAndNormalizeUrl(trimmed, probeJellyfinUrl);
+    if (result.url.isEmpty) {
+      state = state.copyWith(
+        errorMessage: localContext?.localized.invalidUrl,
+        loading: false,
+      );
+      return;
+    }
     await _fetchServerInfo(result.url);
   }
 

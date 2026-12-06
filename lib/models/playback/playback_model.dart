@@ -111,8 +111,7 @@ class PlaybackModel {
       mediaStreams?.currentVersionStream?.id ?? playbackInfo?.mediaSources?.firstOrNull?.id ?? item.id;
 
   Duration resolvedStopPosition(Duration position, Duration? totalDuration) {
-    if (!isAudioPlayback) return position;
-    return totalDuration ?? item.overview.runTime ?? position;
+    return position;
   }
 
   Future<Duration> resolvedStartPosition([Duration? requestedStartPosition]) async {
@@ -183,7 +182,7 @@ class PlaybackModelHelper {
     if (newModel == null) return null;
     final advancedQueue = currentModel?.playbackQueue.advanceFromCurrentTo(currentModel.item.id, newItem.id);
     final modelToLoad = advancedQueue != null ? newModel.updatePlaybackQueue(advancedQueue) : newModel;
-    ref.read(videoPlayerProvider.notifier).loadPlaybackItem(modelToLoad, Duration.zero);
+    await ref.read(videoPlayerProvider.notifier).loadPlaybackItem(modelToLoad, Duration.zero);
     return modelToLoad;
   }
 
@@ -216,7 +215,7 @@ class PlaybackModelHelper {
         );
 
     if (newModel == null) return;
-    ref.read(videoPlayerProvider.notifier).loadPlaybackItem(newModel, Duration.zero);
+    await ref.read(videoPlayerProvider.notifier).loadPlaybackItem(newModel, Duration.zero);
   }
 
   Future<OfflinePlaybackModel?> _createOfflinePlaybackModel(
@@ -507,6 +506,7 @@ class PlaybackModelHelper {
           media: Media(url: buildServerUrl(ref, relativeUrl: mediaSource.transcodingUrl)),
           mediaStreams: mediaStreamsWithUrls,
           bitRateOptions: qualityOptions,
+          forcedTranscode: type == PlaybackType.transcode,
         );
       }
       return null;
@@ -516,10 +516,14 @@ class PlaybackModelHelper {
     }
   }
 
-  String? isValidVideoUrl(String path) {
-    Uri? uri = Uri.tryParse(path);
-    return (uri != null && uri.hasScheme && uri.hasAuthority) ? path : null;
+  static String? validateHttpVideoUrl(String path) {
+    final uri = Uri.tryParse(path.trim());
+    if (uri == null || !uri.hasScheme || !uri.hasAuthority) return null;
+    final scheme = uri.scheme.toLowerCase();
+    return (scheme == 'http' || scheme == 'https') ? path.trim() : null;
   }
+
+  String? isValidVideoUrl(String path) => validateHttpVideoUrl(path);
 
   Future<List<ItemBaseModel>> collectQueue(ItemBaseModel model) async {
     switch (model) {
@@ -555,109 +559,122 @@ class PlaybackModelHelper {
       return;
     }
 
-    final item = playbackModel.item;
+    try {
+      final item = playbackModel.item;
 
-    final userId = ref.read(userProvider)?.id;
-    if (userId?.isEmpty == true) return;
+      final userId = ref.read(userProvider)?.id;
+      if (userId?.isEmpty == true) return;
 
-    final currentPosition = ref.read(mediaPlaybackProvider.select((value) => value.position));
+      final currentPosition = ref.read(mediaPlaybackProvider.select((value) => value.position));
 
-    final audioIndex = selectAudioStream(
-        ref.read(userProvider.select((value) => value?.userConfiguration?.rememberAudioSelections ?? true)),
-        playbackModel.mediaStreams?.currentAudioStream,
-        playbackModel.audioStreams,
-        playbackModel.mediaStreams?.defaultAudioStreamIndex);
-    final subIndex = selectSubStream(
-        ref.read(userProvider.select((value) => value?.userConfiguration?.rememberSubtitleSelections ?? true)),
-        playbackModel.mediaStreams?.currentSubStream,
-        playbackModel.subStreams,
-        playbackModel.mediaStreams?.defaultSubStreamIndex);
+      final audioIndex = selectAudioStream(
+          ref.read(userProvider.select((value) => value?.userConfiguration?.rememberAudioSelections ?? true)),
+          playbackModel.mediaStreams?.currentAudioStream,
+          playbackModel.audioStreams,
+          playbackModel.mediaStreams?.defaultAudioStreamIndex);
+      final subIndex = selectSubStream(
+          ref.read(userProvider.select((value) => value?.userConfiguration?.rememberSubtitleSelections ?? true)),
+          playbackModel.mediaStreams?.currentSubStream,
+          playbackModel.subStreams,
+          playbackModel.mediaStreams?.defaultSubStreamIndex);
 
-    Response<PlaybackInfoResponse> response = await api.itemsItemIdPlaybackInfoPost(
-      itemId: item.id,
-      body: PlaybackInfoDto(
-        startTimeTicks: currentPosition.toRuntimeTicks,
-        audioStreamIndex: audioIndex,
-        enableDirectPlay: true,
-        enableDirectStream: true,
-        subtitleStreamIndex: subIndex,
-        enableTranscoding: true,
-        autoOpenLiveStream: true,
-        deviceProfile: ref.read(videoProfileProvider),
-        userId: userId,
-        maxStreamingBitrate: playbackModel.bitRateOptions.enabledFirst.entries.firstOrNull?.key.bitRate,
-        mediaSourceId: playbackModel.mediaStreams?.currentVersionStream?.id,
-      ),
-    );
+      final maxStreamingBitrate = playbackModel.bitRateOptions.enabledFirst.entries.firstOrNull?.key.bitRate;
+      final keepForcedTranscode = playbackModel is TranscodePlaybackModel &&
+          playbackModel.forcedTranscode &&
+          maxStreamingBitrate == null;
 
-    PlaybackInfoResponse playbackInfo = response.bodyOrThrow;
+      Response<PlaybackInfoResponse> response = await api.itemsItemIdPlaybackInfoPost(
+        itemId: item.id,
+        body: PlaybackInfoDto(
+          startTimeTicks: currentPosition.toRuntimeTicks,
+          audioStreamIndex: audioIndex,
+          enableDirectPlay: !keepForcedTranscode,
+          enableDirectStream: !keepForcedTranscode,
+          subtitleStreamIndex: subIndex,
+          enableTranscoding: true,
+          autoOpenLiveStream: true,
+          deviceProfile: ref.read(videoProfileProvider),
+          userId: userId,
+          maxStreamingBitrate: maxStreamingBitrate,
+          mediaSourceId: playbackModel.mediaStreams?.currentVersionStream?.id,
+        ),
+      );
 
-    final mediaSource = selectPlaybackMediaSource(
-      playbackInfo.mediaSources,
-      playbackModel.mediaStreams?.currentVersionStream?.id,
-    );
+      final playbackInfo = response.body;
+      if (playbackInfo == null) return;
 
-    if (mediaSource == null) return;
+      final mediaSource = selectPlaybackMediaSource(
+        playbackInfo.mediaSources,
+        playbackModel.mediaStreams?.currentVersionStream?.id,
+      );
 
-    final mediaStreamsWithUrls = MediaStreamsModel.fromMediaStreamsList([mediaSource], ref).copyWith(
-      defaultAudioStreamIndex: audioIndex,
-      defaultSubStreamIndex: subIndex,
-    );
+      if (mediaSource == null) return;
 
-    PlaybackModel? newModel;
+      final mediaStreamsWithUrls = MediaStreamsModel.fromMediaStreamsList([mediaSource], ref).copyWith(
+        defaultAudioStreamIndex: audioIndex,
+        defaultSubStreamIndex: subIndex,
+      );
 
-    if ((mediaSource.supportsDirectStream ?? false) || (mediaSource.supportsDirectPlay ?? false)) {
-      final Map<String, String?> directOptions = {
-        'Static': 'true',
-        'mediaSourceId': mediaSource.id,
-        'ApiKey': ref.read(userProvider)?.credentials.token,
-      };
+      PlaybackModel? newModel;
 
-      if (mediaSource.eTag != null) {
-        directOptions['Tag'] = mediaSource.eTag;
+      if ((mediaSource.supportsDirectStream ?? false) || (mediaSource.supportsDirectPlay ?? false)) {
+        final Map<String, String?> directOptions = {
+          'Static': 'true',
+          'mediaSourceId': mediaSource.id,
+          'ApiKey': ref.read(userProvider)?.credentials.token,
+        };
+
+        if (mediaSource.eTag != null) {
+          directOptions['Tag'] = mediaSource.eTag;
+        }
+
+        if (mediaSource.liveStreamId != null) {
+          directOptions['LiveStreamId'] = mediaSource.liveStreamId;
+        }
+
+        final directPlay = buildServerUrl(
+          ref,
+          pathSegments: ['Videos', mediaSource.id ?? '', 'stream'],
+          queryParameters: directOptions,
+        );
+
+        final mediaPath = isValidVideoUrl(mediaSource.path ?? "");
+
+        newModel = DirectPlaybackModel(
+          item: playbackModel.item,
+          queue: playbackModel.queue,
+          playbackQueue: playbackModel.playbackQueue,
+          queueSource: playbackModel.queueSource,
+          mediaSegments: playbackModel.mediaSegments,
+          chapters: playbackModel.chapters,
+          playbackInfo: playbackInfo,
+          trickPlay: playbackModel.trickPlay,
+          media: Media(url: mediaPath ?? directPlay),
+          mediaStreams: mediaStreamsWithUrls,
+          bitRateOptions: playbackModel.bitRateOptions,
+        );
+      } else if ((mediaSource.supportsTranscoding ?? false) && mediaSource.transcodingUrl != null) {
+        newModel = TranscodePlaybackModel(
+          item: playbackModel.item,
+          queue: playbackModel.queue,
+          playbackQueue: playbackModel.playbackQueue,
+          queueSource: playbackModel.queueSource,
+          mediaSegments: playbackModel.mediaSegments,
+          chapters: playbackModel.chapters,
+          playbackInfo: playbackInfo,
+          trickPlay: playbackModel.trickPlay,
+          media: Media(url: buildServerUrl(ref, relativeUrl: mediaSource.transcodingUrl)),
+          mediaStreams: mediaStreamsWithUrls,
+          bitRateOptions: playbackModel.bitRateOptions,
+          forcedTranscode: keepForcedTranscode,
+        );
       }
-
-      if (mediaSource.liveStreamId != null) {
-        directOptions['LiveStreamId'] = mediaSource.liveStreamId;
+      if (newModel == null) return;
+      if (newModel.runtimeType != playbackModel.runtimeType || newModel is TranscodePlaybackModel) {
+        await ref.read(videoPlayerProvider.notifier).loadPlaybackItem(newModel, currentPosition);
       }
-
-      final directPlay = buildServerUrl(
-        ref,
-        pathSegments: ['Videos', mediaSource.id ?? '', 'stream'],
-        queryParameters: directOptions,
-      );
-
-      final mediaPath = isValidVideoUrl(mediaSource.path ?? "");
-
-      newModel = DirectPlaybackModel(
-        item: playbackModel.item,
-        queue: playbackModel.queue,
-        playbackQueue: playbackModel.playbackQueue,
-        mediaSegments: playbackModel.mediaSegments,
-        chapters: playbackModel.chapters,
-        playbackInfo: playbackInfo,
-        trickPlay: playbackModel.trickPlay,
-        media: Media(url: mediaPath ?? directPlay),
-        mediaStreams: mediaStreamsWithUrls,
-        bitRateOptions: playbackModel.bitRateOptions,
-      );
-    } else if ((mediaSource.supportsTranscoding ?? false) && mediaSource.transcodingUrl != null) {
-      newModel = TranscodePlaybackModel(
-        item: playbackModel.item,
-        queue: playbackModel.queue,
-        playbackQueue: playbackModel.playbackQueue,
-        mediaSegments: playbackModel.mediaSegments,
-        chapters: playbackModel.chapters,
-        playbackInfo: playbackInfo,
-        trickPlay: playbackModel.trickPlay,
-        media: Media(url: buildServerUrl(ref, relativeUrl: mediaSource.transcodingUrl)),
-        mediaStreams: mediaStreamsWithUrls,
-        bitRateOptions: playbackModel.bitRateOptions,
-      );
-    }
-    if (newModel == null) return;
-    if (newModel.runtimeType != playbackModel.runtimeType || newModel is TranscodePlaybackModel) {
-      ref.read(videoPlayerProvider.notifier).loadPlaybackItem(newModel, currentPosition);
+    } catch (e, stackTrace) {
+      log('shouldReload failed: $e\n$stackTrace');
     }
   }
 }

@@ -75,8 +75,14 @@ class _AmbientBlurState extends State<AmbientBlur> with SingleTickerProviderStat
   @override
   void dispose() {
     _blendController.dispose();
-    _oldImage?.dispose();
-    _currentImage?.dispose();
+    final oldImage = _oldImage;
+    final currentImage = _currentImage;
+    _oldImage = null;
+    _currentImage = null;
+    oldImage?.dispose();
+    if (currentImage != null && !identical(currentImage, oldImage)) {
+      currentImage.dispose();
+    }
     super.dispose();
   }
 
@@ -110,11 +116,14 @@ class _AmbientBlurState extends State<AmbientBlur> with SingleTickerProviderStat
 
       canvas.drawImage(unblurredImage, Offset.zero, paint);
       final picture = recorder.endRecording();
-
-      blurredImage = await picture.toImage(
-        unblurredImage.width,
-        unblurredImage.height,
-      );
+      try {
+        blurredImage = await picture.toImage(
+          unblurredImage.width,
+          unblurredImage.height,
+        );
+      } finally {
+        picture.dispose();
+      }
 
       if (!mounted) {
         blurredImage.dispose();

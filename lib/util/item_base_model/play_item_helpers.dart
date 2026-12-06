@@ -61,7 +61,7 @@ extension BookBaseModelExtension on BookModel? {
 
     if (newProvider == null) {
       newProvider = bookDetailsProvider(this?.id ?? "");
-      await ref.watch(bookDetailsProvider(this?.id ?? "").notifier).fetchDetails(this!);
+      await ref.read(bookDetailsProvider(this?.id ?? "").notifier).fetchDetails(this!);
     }
 
     ref.read(bookViewerProvider.notifier).fetchBook(this);
@@ -137,54 +137,61 @@ extension ChannelModelExtension on ChannelModel? {
     StateNotifierProvider<BookDetailsProviderNotifier, BookProviderModel>? provider,
     BuildContext? parentContext,
   }) async {
-    if (this == null) return;
-
-    final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-          context,
-          this,
-          forcedPlaybackType: PlaybackType.tv,
-          showPlaybackOptions: false,
-          startPosition: Duration.zero,
-        ));
-
-    final loadingHandle = _showLoadingIndicator(context, this!, op);
-
-    final PlaybackModel? model;
+    if (this == null || _isStartingVideoPlayback) return;
+    _isStartingVideoPlayback = true;
+    _LoadingDialogHandle? loadingHandle;
     try {
-      model = await op.valueOrCancellation(null);
-    } catch (_) {
-      loadingHandle.dismiss();
-      if (!loadingHandle.isCanceled && context.mounted) {
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
-    }
+      final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
+            context,
+            this,
+            forcedPlaybackType: PlaybackType.tv,
+            showPlaybackOptions: false,
+            startPosition: Duration.zero,
+          ));
 
-    if (loadingHandle.isCanceled || model == null) {
-      loadingHandle.dismiss();
-      if (!loadingHandle.isCanceled && context.mounted) {
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
-    }
+      loadingHandle = _showLoadingIndicator(context, this!, op);
 
-    if (model is! TvPlaybackModel) {
-      loadingHandle.dismiss();
-      if (context.mounted) {
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+      final PlaybackModel? model;
+      try {
+        model = await op.valueOrCancellation(null);
+      } catch (_) {
+        loadingHandle.dismiss();
+        if (!loadingHandle.isCanceled && context.mounted) {
+          FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+        }
+        return;
       }
-      return;
-    }
 
-    await _playVideo(
-      context,
-      startPosition: Duration.zero,
-      current: model.copyWith(
-        channel: this,
-      ),
-      ref: ref,
-      loadingHandle: loadingHandle,
-    );
+      if (loadingHandle.isCanceled || model == null) {
+        loadingHandle.dismiss();
+        if (!loadingHandle.isCanceled && context.mounted) {
+          FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+        }
+        return;
+      }
+
+      if (model is! TvPlaybackModel) {
+        loadingHandle.dismiss();
+        if (context.mounted) {
+          FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+        }
+        return;
+      }
+
+      await _playVideo(
+        context,
+        startPosition: Duration.zero,
+        current: model.copyWith(
+          channel: this,
+        ),
+        ref: ref,
+        loadingHandle: loadingHandle,
+        onBeforeOpenPlayer: () => _isStartingVideoPlayback = false,
+      );
+    } finally {
+      loadingHandle?.dismiss();
+      _isStartingVideoPlayback = false;
+    }
   }
 }
 
@@ -200,13 +207,13 @@ extension AudioModelAudioPlayback on AudioModel? {
 
     final queue = await _fetchAudioTrackQueue(audio, ref);
     if (queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+      if (context.mounted) FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       return;
     }
 
     final currentIndex = queue.indexWhere((element) => element.id == audio.id).clamp(0, queue.length - 1);
     final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-          context,
+          context.mounted ? context : null,
           audio,
           libraryQueue: queue,
           showPlaybackOptions: showPlaybackOption,
@@ -215,7 +222,7 @@ extension AudioModelAudioPlayback on AudioModel? {
 
     final model = await op.valueOrCancellation(null);
     if (op.isCanceled || model == null) {
-      if (!op.isCanceled && !showPlaybackOption) {
+      if (!op.isCanceled && !showPlaybackOption && context.mounted) {
         FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       }
       return;
@@ -244,12 +251,12 @@ extension PlayQueueSource on PlaybackQueueSource? {
 
     final queue = await queueSource.fetchQueue(ref.read);
     if (queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+      if (context.mounted) FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       return;
     }
 
     final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-          context,
+          context.mounted ? context : null,
           queue.firstOrNull,
           libraryQueue: queue,
           queueSource: queueSource,
@@ -259,7 +266,7 @@ extension PlayQueueSource on PlaybackQueueSource? {
 
     final model = await op.valueOrCancellation(null);
     if (op.isCanceled || model == null) {
-      if (!op.isCanceled && !showPlaybackOption) {
+      if (!op.isCanceled && !showPlaybackOption && context.mounted) {
         FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       }
       return;
@@ -297,7 +304,7 @@ extension ArtistModelLatestTracksPlayback on ArtistModel? {
     final queue = await queueSource.fetchQueue(ref.read);
 
     if (queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+      if (context.mounted) FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       return;
     }
 
@@ -309,7 +316,7 @@ extension ArtistModelLatestTracksPlayback on ArtistModel? {
     final currentIndex = queue.indexWhere((element) => element.id == selectedItem.id).clamp(0, queue.length - 1);
 
     final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-          context,
+          context.mounted ? context : null,
           selectedItem,
           libraryQueue: queue,
           queueSource: queueSource,
@@ -319,7 +326,7 @@ extension ArtistModelLatestTracksPlayback on ArtistModel? {
 
     final model = await op.valueOrCancellation(null);
     if (op.isCanceled || model == null) {
-      if (!op.isCanceled && !showPlaybackOption) {
+      if (!op.isCanceled && !showPlaybackOption && context.mounted) {
         FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       }
       return;
@@ -357,7 +364,7 @@ extension AudioModelListPlayback on List<AudioModel> {
 
     final model = await op.valueOrCancellation(null);
     if (op.isCanceled || model == null) {
-      if (!op.isCanceled && !showPlaybackOption) {
+      if (!op.isCanceled && !showPlaybackOption && context.mounted) {
         FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       }
       return;
@@ -386,12 +393,12 @@ extension AlbumModelInstantMixPlayback on AlbumModel? {
 
     final queue = await _fetchAlbumQueue(album, ref);
     if (queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+      if (context.mounted) FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       return;
     }
 
     final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-          context,
+          context.mounted ? context : null,
           queue.first,
           libraryQueue: queue,
           showPlaybackOptions: showPlaybackOption,
@@ -400,7 +407,7 @@ extension AlbumModelInstantMixPlayback on AlbumModel? {
 
     final model = await op.valueOrCancellation(null);
     if (op.isCanceled || model == null) {
-      if (!op.isCanceled && !showPlaybackOption) {
+      if (!op.isCanceled && !showPlaybackOption && context.mounted) {
         FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       }
       return;
@@ -441,7 +448,7 @@ extension AlbumModelInstantMixPlayback on AlbumModel? {
 
     final queue = await _fetchAlbumQueue(album, ref);
     if (queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+      if (context.mounted) FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       return;
     }
 
@@ -498,7 +505,9 @@ extension AudioModelAddToQueue on AudioModel? {
     if (audio == null) return;
 
     await ref.read(videoPlayerProvider.notifier).addToTemporaryQueue([audio]);
-    FladderSnack.show(context.localized.addedToQueue(1), context: context);
+    if (context.mounted) {
+      FladderSnack.show(context.localized.addedToQueue(1), context: context);
+    }
   }
 }
 
@@ -511,7 +520,7 @@ extension ArtistModelAddToQueue on ArtistModel? {
     final queue = await queueSource.fetchQueue(ref.read);
 
     if (queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+      if (context.mounted) FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       return;
     }
 
@@ -574,12 +583,12 @@ Future<void> _playInstantMix(
 }) async {
   final queue = await queueSource.fetchQueue(ref.read);
   if (queue.isEmpty) {
-    FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+    if (context.mounted) FladderSnack.show(context.localized.unableToPlayMedia, context: context);
     return;
   }
 
   final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-        context,
+        context.mounted ? context : null,
         queue.first,
         libraryQueue: queue,
         queueSource: queueSource,
@@ -589,7 +598,7 @@ Future<void> _playInstantMix(
 
   final model = await op.valueOrCancellation(null);
   if (op.isCanceled || model == null) {
-    if (!op.isCanceled && !showPlaybackOption) {
+    if (!op.isCanceled && !showPlaybackOption && context.mounted) {
       FladderSnack.show(context.localized.unableToPlayMedia, context: context);
     }
     return;
@@ -615,9 +624,24 @@ extension ItemBaseModelExtensions on ItemBaseModel? {
   }) async =>
       switch (this) {
         PhotoAlbumModel album => album.play(context, ref),
-        AlbumModel album => album.play(context, ref),
-        AudioModel audio => audio.play(context, ref),
-        ArtistModel artist => artist.playLatestTracks(context, ref),
+        AlbumModel album => album.play(
+            context,
+            ref,
+            startPosition: startPosition,
+            showPlaybackOption: showPlaybackOption,
+          ),
+        AudioModel audio => audio.play(
+            context,
+            ref,
+            startPosition: startPosition,
+            showPlaybackOption: showPlaybackOption,
+          ),
+        ArtistModel artist => artist.playLatestTracks(
+            context,
+            ref,
+            startPosition: startPosition,
+            showPlaybackOption: showPlaybackOption,
+          ),
         PlaylistModel playlist => playlist.play(
             context,
             ref,

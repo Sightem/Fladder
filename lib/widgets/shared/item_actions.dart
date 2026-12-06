@@ -181,12 +181,14 @@ class ItemActionButton extends ItemAction {
         foregroundColor: WidgetStatePropertyAll(foregroundColor),
         iconColor: WidgetStatePropertyAll(foregroundColor),
       ),
-      onPressed: () {
-        if (shouldPop) {
-          Navigator.of(context).pop();
-        }
-        action?.call();
-      },
+      onPressed: action == null
+          ? null
+          : () {
+              if (shouldPop) {
+                Navigator.of(context).pop();
+              }
+              action?.call();
+            },
       child: useIcons
           ? Builder(
               builder: (context) {
@@ -226,12 +228,14 @@ class ItemActionButton extends ItemAction {
     return Builder(
       builder: (buttonContext) {
         return FocusButton(
-          onTap: () {
-            if (shouldPop) {
-              Navigator.of(context).pop();
-            }
-            action?.call();
-          },
+          onTap: action == null
+              ? null
+              : () {
+                  if (shouldPop) {
+                    Navigator.of(context).pop();
+                  }
+                  action?.call();
+                },
           onFocusChanged: (focus) {
             if (focus) {
               buttonContext.ensureVisible(

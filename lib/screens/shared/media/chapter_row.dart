@@ -37,6 +37,7 @@ class ChapterRow extends ConsumerWidget {
         }
 
         return FocusButton(
+          onTap: onPressed != null ? () => onPressed!.call(chapter) : null,
           onSecondaryTapDown: (details) async {
             Offset localPosition = details.globalPosition;
             RelativeRect position =

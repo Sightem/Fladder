@@ -6,6 +6,7 @@ import 'package:fladder/providers/control_panel/control_users_provider.dart';
 import 'package:fladder/screens/settings/settings_list_tile.dart';
 import 'package:fladder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:fladder/screens/settings/widgets/settings_list_group.dart';
+import 'package:fladder/screens/shared/default_alert_dialog.dart';
 import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/screens/shared/outlined_text_field.dart';
 import 'package:fladder/util/localization_helper.dart';
@@ -23,6 +24,14 @@ class _ControlUserEditPasswordState extends ConsumerState<ControlUserEditPasswor
   final currentPasswordController = TextEditingController();
   final newPasswordController = TextEditingController();
   final confirmPasswordController = TextEditingController();
+
+  @override
+  void dispose() {
+    currentPasswordController.dispose();
+    newPasswordController.dispose();
+    confirmPasswordController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,18 +52,24 @@ class _ControlUserEditPasswordState extends ConsumerState<ControlUserEditPasswor
                 label: Text(context.localized.currentPassword),
                 trailing: OutlinedTextField(
                   controller: currentPasswordController,
+                  keyboardType: TextInputType.visiblePassword,
+                  autocorrect: false,
                 ),
               ),
             SettingsListTile(
               label: Text(context.localized.newPassword),
               trailing: OutlinedTextField(
                 controller: newPasswordController,
+                keyboardType: TextInputType.visiblePassword,
+                autocorrect: false,
               ),
             ),
             SettingsListTile(
               label: Text(context.localized.confirmPassword),
               trailing: OutlinedTextField(
                 controller: confirmPasswordController,
+                keyboardType: TextInputType.visiblePassword,
+                autocorrect: false,
               ),
             ),
           ],
@@ -70,19 +85,36 @@ class _ControlUserEditPasswordState extends ConsumerState<ControlUserEditPasswor
               children: [
                 FilledButtonAwait.tonal(
                   onPressed: () async {
-                    final success = await ref.read(controlUsersProvider.notifier).resetUserPassword();
-                    if (success) {
-                      FladderSnack.show(
-                        context.localized.passwordResetSuccess,
-                        context: context,
-                      );
-                    } else {
-                      FladderSnack.show(
-                        context.localized.passwordResetFailed,
-                        context: context,
-                      );
-                    }
-                    await context.refreshData();
+                    await showDefaultAlertDialog(
+                      context,
+                      context.localized.resetPassword,
+                      currentUser?.name ?? '',
+                      (dialogContext) async {
+                        final success = await ref.read(controlUsersProvider.notifier).resetUserPassword();
+                        if (dialogContext.mounted) {
+                          Navigator.of(dialogContext).pop();
+                        }
+                        if (!context.mounted) return;
+                        if (success) {
+                          FladderSnack.show(
+                            context.localized.passwordResetSuccess,
+                            context: context,
+                          );
+                        } else {
+                          FladderSnack.show(
+                            context.localized.passwordResetFailed,
+                            context: context,
+                          );
+                        }
+                        if (!context.mounted) return;
+                        await context.refreshData();
+                      },
+                      context.localized.resetPassword,
+                      (dialogContext) {
+                        Navigator.of(dialogContext).pop();
+                      },
+                      context.localized.cancel,
+                    );
                   },
                   child: Text(context.localized.resetPassword),
                 ),
@@ -101,6 +133,7 @@ class _ControlUserEditPasswordState extends ConsumerState<ControlUserEditPasswor
                           newPassword: newPasswordController.text,
                           confirmPassword: confirmPasswordController.text,
                         );
+                    if (!context.mounted) return;
                     if (responseMessage == null) {
                       FladderSnack.show(
                         context.localized.passwordChangeSuccess,
@@ -115,6 +148,7 @@ class _ControlUserEditPasswordState extends ConsumerState<ControlUserEditPasswor
                         context: context,
                       );
                     }
+                    if (!context.mounted) return;
                     await context.refreshData();
                   },
                   child: Text(context.localized.savePassword),

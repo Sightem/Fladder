@@ -46,8 +46,7 @@ class ImagesData {
   });
 
   bool get isEmpty {
-    if (primary == null && thumb == null && backDrop == null) return true;
-    return false;
+    return primary == null && (backDrop?.isEmpty ?? true) && thumb == null && logo == null;
   }
 
   ImageData? get firstOrNull {
@@ -123,20 +122,23 @@ class ImagesData {
               hash: item.imageBlurHashes?.thumb?[item.imageTags?['Thumb']] ?? "",
             )
           : null,
-      logo: ImageData(
-          path: getOriginalSize
-              ? imageProvider.getItemsOrigImageUrl(
-                  itemid,
-                  type: enums.ImageType.logo,
-                )
-              : imageProvider.getItemsImageUrl(
-                  itemid,
-                  type: enums.ImageType.logo,
-                  maxHeight: logo.height.toInt(),
-                  maxWidth: logo.width.toInt(),
-                ),
-          key: "${itemid}_logo_${item.imageTags?['Logo']}${_sizeSuffix(logo, _defaultLogo, original: getOriginalSize)}",
-          hash: item.imageTags?['Logo'] != null ? (item.imageBlurHashes?.logo?[item.imageTags?['Logo']] ?? "") : ""),
+      logo: item.imageTags?['Logo'] != null
+          ? ImageData(
+              path: getOriginalSize
+                  ? imageProvider.getItemsOrigImageUrl(
+                      itemid,
+                      type: enums.ImageType.logo,
+                    )
+                  : imageProvider.getItemsImageUrl(
+                      itemid,
+                      type: enums.ImageType.logo,
+                      maxHeight: logo.height.toInt(),
+                      maxWidth: logo.width.toInt(),
+                    ),
+              key: "${itemid}_logo_${item.imageTags?['Logo']}${_sizeSuffix(logo, _defaultLogo, original: getOriginalSize)}",
+              hash: item.imageBlurHashes?.logo?[item.imageTags?['Logo']] ?? "",
+            )
+          : null,
       backDrop: (item.backdropImageTags ?? [])
           .mapIndexed(
             (index, backdrop) {
@@ -176,12 +178,20 @@ class ImagesData {
     Size logo = _defaultLogo,
     Size primary = _defaultPrimary,
   }) {
-    if (item.seriesId == null && item.parentId == null) return null;
+    if (item.seriesId == null &&
+        item.parentId == null &&
+        item.parentThumbItemId == null &&
+        item.parentLogoItemId == null &&
+        item.parentBackdropItemId == null) {
+      return null;
+    }
 
     final imageProvider = ref.read(imageUtilityProvider);
+    final logoItemId = item.parentLogoItemId ?? item.seriesId ?? item.parentId;
+    final backdropItemId = item.parentBackdropItemId ?? item.seriesId ?? item.parentId;
 
     final newImgesData = ImagesData(
-      primary: (item.seriesPrimaryImageTag != null)
+      primary: (item.seriesPrimaryImageTag != null && item.seriesId != null && item.seriesId!.isNotEmpty)
           ? ImageData(
               path: imageProvider.getItemsImageUrl(
                 item.seriesId,
@@ -193,7 +203,8 @@ class ImagesData {
                   "${item.seriesId}_primary_${item.seriesPrimaryImageTag ?? ""}${_sizeSuffix(primary, _defaultPrimary)}",
               hash: item.imageBlurHashes?.primary?[item.seriesPrimaryImageTag] ?? "")
           : null,
-      thumb: ((item.seriesThumbImageTag ?? item.parentThumbImageTag) != null)
+      thumb: ((item.seriesThumbImageTag ?? item.parentThumbImageTag) != null &&
+              (item.parentThumbItemId ?? item.seriesId ?? item.parentId)?.isNotEmpty == true)
           ? ImageData(
               path: imageProvider.getItemsImageUrl(
                 item.parentThumbItemId ?? item.seriesId ?? item.parentId,
@@ -207,37 +218,36 @@ class ImagesData {
               hash: item.imageBlurHashes?.thumb?[item.seriesThumbImageTag ?? item.parentThumbImageTag] ?? "",
             )
           : null,
-      logo: ImageData(
-          path: imageProvider.getItemsImageUrl(
-            item.seriesId,
-            type: enums.ImageType.logo,
-            maxHeight: logo.height.toInt(),
-            maxWidth: logo.width.toInt(),
-          ),
-          key: "${item.seriesId}_logo_${item.parentLogoImageTag ?? ""}${_sizeSuffix(logo, _defaultLogo)}",
-          hash: item.parentLogoImageTag != null ? (item.imageBlurHashes?.logo?[item.parentLogoImageTag] ?? "") : ""),
-      backDrop: (item.backdropImageTags ?? [])
-          .mapIndexed(
-            (index, backdrop) {
-              final itemId = item.seriesId ?? item.parentId;
-              if (itemId == null) return null;
-              final image = ImageData(
-                path: imageProvider.getBackdropImage(
-                  itemId,
-                  index,
-                  backdrop,
-                  maxHeight: backDrop.height.toInt(),
-                  maxWidth: backDrop.width.toInt(),
+      logo: (item.parentLogoImageTag != null && logoItemId != null && logoItemId.isNotEmpty)
+          ? ImageData(
+              path: imageProvider.getItemsImageUrl(
+                logoItemId,
+                type: enums.ImageType.logo,
+                maxHeight: logo.height.toInt(),
+                maxWidth: logo.width.toInt(),
+              ),
+              key: "${logoItemId}_logo_${item.parentLogoImageTag}${_sizeSuffix(logo, _defaultLogo)}",
+              hash: item.imageBlurHashes?.logo?[item.parentLogoImageTag] ?? "",
+            )
+          : null,
+      backDrop: (backdropItemId != null && backdropItemId.isNotEmpty)
+          ? (item.parentBackdropImageTags ?? [])
+              .mapIndexed(
+                (index, backdrop) => ImageData(
+                  path: imageProvider.getBackdropImage(
+                    backdropItemId,
+                    index,
+                    backdrop,
+                    maxHeight: backDrop.height.toInt(),
+                    maxWidth: backDrop.width.toInt(),
+                  ),
+                  key: "${backdropItemId}_backdrop_${index}_$backdrop${_sizeSuffix(backDrop, _defaultBackDrop)}",
+                  largeArt: true,
+                  hash: item.imageBlurHashes?.backdrop?[backdrop] ?? "",
                 ),
-                key: "${itemId}_backdrop_${index}_$backdrop${_sizeSuffix(backDrop, _defaultBackDrop)}",
-                largeArt: true,
-                hash: item.imageBlurHashes?.backdrop?[backdrop] ?? "",
-              );
-              return image;
-            },
-          )
-          .nonNulls
-          .toList(),
+              )
+              .toList()
+          : [],
     );
     return newImgesData;
   }
@@ -250,7 +260,7 @@ class ImagesData {
     Size primary = _defaultPersonPrimary,
   }) {
     return ImagesData(
-      primary: (item.primaryImageTag != null && item.imageBlurHashes != null)
+      primary: item.primaryImageTag != null
           ? ImageData(
               path: ref.read(imageUtilityProvider).getItemsImageUrl(
                     item.id ?? "",
@@ -308,18 +318,26 @@ class ImagesData {
 
   factory ImagesData.fromJson(String source) => ImagesData.fromMap(json.decode(source));
 
+  static const _listEquality = ListEquality<ImageData>();
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
 
     return other is ImagesData &&
-        other.primary?.hash == primary?.hash &&
-        other.backDrop?.length == backDrop?.length &&
-        other.logo?.hash == logo?.hash;
+        other.primary == primary &&
+        other.thumb == thumb &&
+        other.logo == logo &&
+        _listEquality.equals(other.backDrop, backDrop);
   }
 
   @override
-  int get hashCode => Object.hash(primary?.hash, Object.hashAll(backDrop?.map((e) => e.hash) ?? []), logo?.hash);
+  int get hashCode => Object.hash(
+        primary,
+        thumb,
+        logo,
+        backDrop == null ? null : _listEquality.hash(backDrop),
+      );
 }
 
 class ImageData {
@@ -356,7 +374,8 @@ class ImageData {
 
   ImageProvider sizedImageProvider(ImageRequestSize size, BoxFit fit) {
     if (size.isEmpty || !path.startsWith("http")) return imageProvider;
-    final uri = Uri.parse(path);
+    final uri = Uri.tryParse(path);
+    if (uri == null) return imageProvider;
     final fillBox = switch (fit) {
       BoxFit.contain || BoxFit.scaleDown || BoxFit.none => false,
       _ => true,
@@ -432,4 +451,18 @@ class ImageData {
   String toJson() => json.encode(toMap());
 
   factory ImageData.fromJson(String source) => ImageData.fromMap(json.decode(source));
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+
+    return other is ImageData &&
+        other.path == path &&
+        other.hash == hash &&
+        other.key == key &&
+        other.largeArt == largeArt;
+  }
+
+  @override
+  int get hashCode => Object.hash(path, hash, key, largeArt);
 }

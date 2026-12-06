@@ -13,6 +13,28 @@ import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/widgets/shared/ensure_visible.dart';
 import 'package:fladder/widgets/shared/trick_play_image.dart';
 
+double? calculateActivityProgress({
+  required Duration? currentPosition,
+  required Duration? runTime,
+}) {
+  if (currentPosition == null || runTime == null || runTime <= Duration.zero) {
+    return null;
+  }
+  final ratio = currentPosition.inMilliseconds / runTime.inMilliseconds;
+  if (ratio.isNaN || ratio.isInfinite) {
+    return null;
+  }
+  return ratio.clamp(0.0, 1.0);
+}
+
+Duration calculateRemainingDuration({
+  required Duration? runTime,
+  required Duration currentPosition,
+}) {
+  final remaining = (runTime ?? Duration.zero) - currentPosition;
+  return remaining.isNegative ? Duration.zero : remaining;
+}
+
 class ControlPanelActivityCard extends StatefulWidget {
   final ControlActivityModel activity;
   const ControlPanelActivityCard({
@@ -33,7 +55,10 @@ class _ControlPanelActivityCardState extends State<ControlPanelActivityCard> {
     final trickPlayModel = widget.activity.trickPlay;
     final playState = widget.activity.playState;
     final calculatedProgress = playState != null && nowPlayingItem != null
-        ? playState.currentPosition.inMilliseconds / (nowPlayingItem.overview.runTime ?? Duration.zero).inMilliseconds
+        ? calculateActivityProgress(
+            currentPosition: playState.currentPosition,
+            runTime: nowPlayingItem.overview.runTime,
+          )
         : null;
     final backgroundColor = Theme.of(context).colorScheme.tertiaryContainer;
     return FocusButton(
@@ -176,7 +201,7 @@ class _ControlPanelActivityCardState extends State<ControlPanelActivityCard> {
                                   ),
                                   if (playState != null && nowPlayingItem != null) ...[
                                     Text(
-                                      "${playState.currentPosition.humanizeSmall ?? ""} / -${(nowPlayingItem.overview.runTime ?? Duration.zero - playState.currentPosition).humanizeSmall}",
+                                      "${playState.currentPosition.humanizeSmall ?? ""} / -${calculateRemainingDuration(runTime: nowPlayingItem.overview.runTime, currentPosition: playState.currentPosition).humanizeSmall ?? ""}",
                                     ),
                                   ]
                                 ],

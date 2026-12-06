@@ -15,6 +15,7 @@ import 'package:fladder/models/credentials_model.dart';
 import 'package:fladder/models/library_filters_model.dart';
 import 'package:fladder/models/seerr_credentials_model.dart';
 import 'package:fladder/models/settings/home_settings_model.dart';
+import 'package:fladder/services/local_pin_hasher.dart';
 import 'package:fladder/util/localization_helper.dart';
 
 part 'account_model.freezed.dart';
@@ -61,6 +62,17 @@ abstract class AccountModel with _$AccountModel {
     if (identical(this, other)) return true;
     return other.id == id && other.credentials.serverId == credentials.serverId;
   }
+
+  static String hashLocalPin(String pin) => LocalPinHasher.hash(pin);
+
+  static bool verifyLocalPinHash(String candidate, String? stored) {
+    if (stored == null || stored.isEmpty) return false;
+    return LocalPinHasher.verify(candidate, stored);
+  }
+
+  bool verifyLocalPin(String candidate) => verifyLocalPinHash(candidate, localPin);
+
+  bool get hasLegacyPlaintextPin => localPin.isNotEmpty && !localPin.startsWith('v1\$');
 }
 
 //Converter to convert old json to new json formats
@@ -243,10 +255,17 @@ enum Authentication {
       };
 
   static Future<Set<Authentication>> available() async {
-    final localAuthentication = LocalAuthentication();
-    final canCheckBiometrics = await localAuthentication.canCheckBiometrics;
-    final getAvailableBiometrics = await localAuthentication.getAvailableBiometrics();
-    final bool hasBiometrics = canCheckBiometrics || getAvailableBiometrics.isNotEmpty;
+    var hasBiometrics = false;
+    if (!kIsWeb) {
+      try {
+        final localAuthentication = LocalAuthentication();
+        final canCheckBiometrics = await localAuthentication.canCheckBiometrics;
+        final getAvailableBiometrics = await localAuthentication.getAvailableBiometrics();
+        hasBiometrics = canCheckBiometrics || getAvailableBiometrics.isNotEmpty;
+      } catch (_) {
+        hasBiometrics = false;
+      }
+    }
     return {
       Authentication.autoLogin,
       if (hasBiometrics) Authentication.biometrics,
@@ -287,7 +306,10 @@ enum Authentication {
   }
 
   static Authentication fromMap(int value) {
-    return Authentication.values[value];
+    return Authentication.values.firstWhere(
+      (element) => element.value == value,
+      orElse: () => Authentication.none,
+    );
   }
 
   int toMap() {

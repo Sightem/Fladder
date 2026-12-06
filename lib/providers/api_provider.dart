@@ -90,6 +90,7 @@ class _TempJellyRequest implements Interceptor {
 }
 
 final int _maxRetries = 3;
+const Set<String> _idempotentMethods = {'GET', 'HEAD', 'OPTIONS'};
 
 bool _isConnectionError(Object e) {
   return e is IOException || e is TimeoutException;
@@ -104,39 +105,45 @@ class JellyRequest implements Interceptor {
   FutureOr<Response<BodyType>> intercept<BodyType>(Chain<BodyType> chain) async {
     final connectivityNotifier = ref.read(connectivityStatusProvider.notifier);
     await connectivityNotifier.waitForProbe();
-    final serverUrl = ref.read(serverUrlProvider);
-
-    if (serverUrl == null || serverUrl.isEmpty) {
-      throw const HttpException('No server URL provided');
-    }
-    NetworkHttpConfig.registerServerUrl(serverUrl);
 
     // Use current logged in user otherwise use the authProvider
     final loginModel = ref.read(userProvider)?.credentials ?? ref.read(authProvider).serverLoginModel?.tempCredentials;
     if (loginModel == null) {
-      throw UnimplementedError();
+      throw const HttpException('No active credentials');
     }
 
     final headers = loginModel.header(ref);
+    final isIdempotent = _idempotentMethods.contains(chain.request.method.toUpperCase());
+    final maxAttempts = isIdempotent ? _maxRetries : 0;
 
-    for (var attempt = 0; attempt <= _maxRetries; attempt++) {
+    for (var attempt = 0; attempt <= maxAttempts; attempt++) {
+      final serverUrl = ref.read(serverUrlProvider);
+      if (serverUrl == null || serverUrl.isEmpty) {
+        throw const HttpException('No server URL provided');
+      }
+      final baseUri = Uri.tryParse(serverUrl);
+      if (baseUri == null || baseUri.host.isEmpty) {
+        throw const HttpException('Invalid server URL');
+      }
+      NetworkHttpConfig.registerServerUrl(serverUrl);
+
       try {
         final response = await chain.proceed(
           applyHeaders(
-            chain.request.copyWith(baseUri: Uri.parse(serverUrl)),
+            chain.request.copyWith(baseUri: baseUri),
             headers,
           ),
         );
         unawaited(connectivityNotifier.checkConnectivityThrottled());
         return response;
       } catch (e) {
-        if (!_isConnectionError(e) || attempt == _maxRetries) {
+        if (!_isConnectionError(e) || attempt == maxAttempts) {
           unawaited(connectivityNotifier.checkConnectivity(immediate: true));
           rethrow;
         }
 
         final delay = Duration(milliseconds: 200 * (attempt + 1));
-        log('Connection failed (attempt ${attempt + 1}/$_maxRetries), retrying in ${delay.inMilliseconds}ms: $e');
+        log('Connection failed (attempt ${attempt + 1}/$maxAttempts), retrying in ${delay.inMilliseconds}ms: $e');
         await Future.delayed(delay);
       }
     }
@@ -156,7 +163,10 @@ String normalizeUrl(String url) {
   if (trimmed.isEmpty) return '';
 
   final withScheme = hasHttpScheme(trimmed) ? trimmed : 'http://$trimmed';
-  final parsed = Uri.parse(withScheme);
+  final parsed = Uri.tryParse(withScheme);
+  if (parsed == null || parsed.host.isEmpty || (parsed.scheme != 'http' && parsed.scheme != 'https')) {
+    return '';
+  }
 
   // Only punycode non-ASCII hostnames. IP addresses are always ASCII, so no special handling needed.
   final host = parsed.host;
@@ -172,16 +182,19 @@ String normalizeUrl(String url) {
   }
 }
 
-Future<String?> _probeUrl(String baseUrl, String endpoint) async {
+Future<String?> _probeUrl(String baseUrl, List<String> pathSegments) async {
+  if (baseUrl.isEmpty) return null;
+  final uri = buildServerUriFromBase(baseUrl, pathSegments: pathSegments);
+  if (uri == null) return null;
   NetworkHttpConfig.registerServerUrl(baseUrl);
   final client = createFladderHttpClient(attachCustomHeadersAlways: true);
   try {
-    await client.head(Uri.parse('$baseUrl$endpoint')).timeout(const Duration(seconds: 5));
+    await client.head(uri).timeout(const Duration(seconds: 5));
     // Any HTTP response (including 4xx/5xx) means the server is reachable at this URL.
     // This only acts as scheme detection, not as health check.
     return baseUrl;
   } catch (e) {
-    log('Probe failed for $baseUrl$endpoint: $e');
+    log('Probe failed for $uri: $e');
   } finally {
     client.close();
   }
@@ -189,10 +202,10 @@ Future<String?> _probeUrl(String baseUrl, String endpoint) async {
 }
 
 /// Probes a Seerr server URL by hitting /api/v1/status.
-Future<String?> probeSeerrUrl(String baseUrl) => _probeUrl(baseUrl, '/api/v1/status');
+Future<String?> probeSeerrUrl(String baseUrl) => _probeUrl(baseUrl, const ['api', 'v1', 'status']);
 
 /// Probes a Jellyfin server URL by hitting /System/Info/Public.
-Future<String?> probeJellyfinUrl(String baseUrl) => _probeUrl(baseUrl, '/System/Info/Public');
+Future<String?> probeJellyfinUrl(String baseUrl) => _probeUrl(baseUrl, const ['System', 'Info', 'Public']);
 
 /// Result of [probeAndNormalizeUrl]: the resolved URL and whether a probe succeeded.
 typedef ProbeResult = ({String url, bool probed});
@@ -204,13 +217,17 @@ Future<ProbeResult> probeAndNormalizeUrl(String url, Future<String?> Function(St
   if (!hasHttpScheme(url)) {
     final httpsUrl = normalizeUrl('https://$url');
     final httpUrl = normalizeUrl('http://$url');
-    final httpFuture = probeFn(httpUrl);
-    final httpsResult = await probeFn(httpsUrl);
+    if (httpsUrl.isEmpty && httpUrl.isEmpty) {
+      return (url: '', probed: false);
+    }
+    final httpFuture = httpUrl.isNotEmpty ? probeFn(httpUrl) : Future<String?>.value(null);
+    final httpsResult = httpsUrl.isNotEmpty ? await probeFn(httpsUrl) : null;
     if (httpsResult != null) return (url: httpsResult, probed: true);
     final httpResult = await httpFuture;
     return (url: httpResult ?? httpsUrl, probed: httpResult != null);
   }
-  return (url: normalizeUrl(url), probed: true);
+  final normalized = normalizeUrl(url);
+  return (url: normalized, probed: normalized.isNotEmpty);
 }
 
 Uri? tryParseServerBaseUri(String? url) {
@@ -220,6 +237,8 @@ Uri? tryParseServerBaseUri(String? url) {
 
   final parsed = Uri.tryParse(trimmed);
   if (parsed == null || parsed.scheme.isEmpty || parsed.host.isEmpty) return null;
+  final scheme = parsed.scheme.toLowerCase();
+  if (scheme != 'http' && scheme != 'https') return null;
   return parsed;
 }
 
@@ -237,10 +256,14 @@ Uri? buildServerUriFromBase(
   Uri? relative;
   if (relativeUrl != null && relativeUrl.trim().isNotEmpty) {
     relative = Uri.tryParse(relativeUrl.trim());
-  }
-
-  if (relative?.hasScheme == true && relative?.host.isNotEmpty == true) {
-    return relative;
+    if (relative == null) return null;
+    if (relative.hasScheme) {
+      final relScheme = relative.scheme.toLowerCase();
+      if ((relScheme != 'http' && relScheme != 'https') || relative.host.isEmpty) {
+        return null;
+      }
+      return relative;
+    }
   }
 
   final baseSegments = base.pathSegments.where((s) => s.isNotEmpty).toList(growable: false);

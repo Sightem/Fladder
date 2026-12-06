@@ -152,9 +152,15 @@ List<Widget> buildClientSettingsVisual(
         trailing: IntInputField(
           controller: libraryPageSizeController,
           placeHolder: "500",
-          onSubmitted: (value) => ref.read(clientSettingsProvider.notifier).update(
-                (current) => current.copyWith(libraryPageSize: value),
-              ),
+          onSubmitted: (value) {
+            if (value != null && value <= 0) {
+              libraryPageSizeController.text = clientSettings.libraryPageSize?.toString() ?? "";
+              return;
+            }
+            ref.read(clientSettingsProvider.notifier).update(
+                  (current) => current.copyWith(libraryPageSize: value),
+                );
+          },
         ),
       ),
       SettingsListTile(

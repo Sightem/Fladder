@@ -80,9 +80,9 @@ class EpisodeDetailsList extends ConsumerWidget {
                                   episode.seasonEpisodeLabel(context.localized),
                                   style: textStyle,
                                 ),
-                                if (episode.overview.runTime != null)
+                                if (episode.overview.runTime?.humanize case final rt?)
                                   SelectableText(
-                                    " - ${episode.overview.runTime!.humanize!}",
+                                    " - $rt",
                                     style: textStyle,
                                   ),
                               ],

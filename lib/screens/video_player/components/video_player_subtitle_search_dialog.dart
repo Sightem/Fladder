@@ -132,7 +132,7 @@ class _SubtitleSearchDialogState extends ConsumerState<_SubtitleSearchDialog> {
 
       final currentPosition = ref.read(mediaPlaybackProvider).position;
       final refreshed = await ref.read(playbackModelHelper).createPlaybackModel(
-            context,
+            null,
             currentModel.item,
             oldModel: currentModel,
             startPosition: currentPosition,

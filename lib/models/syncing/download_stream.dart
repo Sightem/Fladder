@@ -33,6 +33,7 @@ class DownloadStream {
     dl.DownloadTask? task,
     double? progress,
     String? downloadSpeed,
+    bool? isTranscoding,
     dl.TaskStatus? status,
   }) {
     return DownloadStream(
@@ -40,6 +41,7 @@ class DownloadStream {
       task: task ?? this.task,
       progress: progress ?? this.progress,
       downloadSpeed: downloadSpeed ?? this.downloadSpeed,
+      isTranscoding: isTranscoding ?? this.isTranscoding,
       status: status ?? this.status,
     );
   }

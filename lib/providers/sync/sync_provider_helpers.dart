@@ -188,7 +188,7 @@ class SyncDownloadStatus extends _$SyncDownloadStatus {
       }
     }
 
-    final isFullySynced = syncedChildrenCount == syncAbleChildrenCount;
+    final isFullySynced = syncAbleChildrenCount > 0 && syncedChildrenCount == syncAbleChildrenCount;
     final averageProgress = activeDownloadCount > 0
         ? aggregatedProgress / activeDownloadCount
         : (isFullySynced ? 1.0 : mainStream.progress);

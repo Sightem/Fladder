@@ -1,4 +1,5 @@
 import 'package:collection/collection.dart';
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:fladder/jellyfin/jellyfin_open_api.enums.swagger.dart' as dto;
@@ -67,7 +68,7 @@ class ChannelModel extends ItemBaseModel {
   int get currentPage => userData.playbackPositionTicks ~/ 10000;
 
   @override
-  String playText(AppLocalizations l10n) => l10n.read(name);
+  String playText(AppLocalizations l10n) => l10n.watchChannel(name);
 
   @override
   ImageData? get bannerImage => getPosters?.backDrop?.lastOrNull ?? images?.primary ?? getPosters?.primary;
@@ -82,11 +83,11 @@ class ChannelModel extends ItemBaseModel {
       return 0;
     }
     final totalDuration = currentProgram.endDate.difference(currentProgram.startDate).inSeconds;
-    final elapsed = DateTime.now().difference(currentProgram.startDate).inSeconds;
-    if (totalDuration == 0) {
+    if (totalDuration <= 0) {
       return 0;
     }
-    return (elapsed / totalDuration) * 100;
+    final elapsed = DateTime.now().difference(currentProgram.startDate).inSeconds;
+    return ((elapsed / totalDuration) * 100).clamp(0.0, 100.0).toDouble();
   }
 
   @override
@@ -106,11 +107,14 @@ class ChannelModel extends ItemBaseModel {
   }
 
   @override
-  ImagesData? get getPosters => images?.copyWith(
-        primary: () => programs.firstOrNull?.images?.primary ?? images?.primary,
-        backDrop: () => programs.firstOrNull?.images?.backDrop,
-        logo: () => images?.primary,
-      );
+  ImagesData? get getPosters {
+    final programImages = currentProgram?.images;
+    return images?.copyWith(
+      primary: () => programImages?.primary ?? images?.primary,
+      backDrop: () => (programImages?.backDrop?.isNotEmpty == true) ? programImages?.backDrop : images?.backDrop,
+      logo: () => images?.primary,
+    );
+  }
 
   factory ChannelModel.fromBaseDto(BaseItemDto item, Ref? ref) {
     final images = ref != null ? ImagesData.fromBaseItem(item, ref) : null;
@@ -159,6 +163,10 @@ class ChannelModel extends ItemBaseModel {
     );
   }
 
+  @override
+  ItemBaseModelCopyWith<ChannelModel, ChannelModel, ChannelModel> get copyWith =>
+      _ChannelModelCopyWithImpl<ChannelModel, ChannelModel>(this, $identity, $identity);
+
   ChannelModel copyChannelWith({
     String? channelId,
     List<ChannelProgram>? programs,
@@ -198,4 +206,80 @@ class ChannelModel extends ItemBaseModel {
       canDelete: canDelete ?? this.canDelete,
     );
   }
+}
+
+class _ChannelModelCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, ChannelModel, $Out>
+    implements ItemBaseModelCopyWith<$R, ChannelModel, $Out> {
+  _ChannelModelCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<ItemBaseModel> $mapper = ItemBaseModelMapper.ensureInitialized();
+
+  @override
+  OverviewModelCopyWith<$R, OverviewModel, OverviewModel> get overview =>
+      $value.overview.copyWith.$chain((v) => call(overview: v));
+
+  @override
+  UserDataCopyWith<$R, UserData, UserData> get userData =>
+      $value.userData.copyWith.$chain((v) => call(userData: v));
+
+  @override
+  $R call({
+    String? name,
+    String? id,
+    OverviewModel? overview,
+    Object? parentId = $none,
+    Object? playlistId = $none,
+    Object? images = $none,
+    Object? childCount = $none,
+    Object? primaryRatio = $none,
+    UserData? userData,
+    Object? canDownload = $none,
+    Object? canDelete = $none,
+    Object? jellyType = $none,
+  }) =>
+      $apply(
+        FieldCopyWithData({
+          #name: ?name,
+          #id: ?id,
+          #overview: ?overview,
+          if (parentId != $none) #parentId: parentId,
+          if (playlistId != $none) #playlistId: playlistId,
+          if (images != $none) #images: images,
+          if (childCount != $none) #childCount: childCount,
+          if (primaryRatio != $none) #primaryRatio: primaryRatio,
+          #userData: ?userData,
+          if (canDownload != $none) #canDownload: canDownload,
+          if (canDelete != $none) #canDelete: canDelete,
+          if (jellyType != $none) #jellyType: jellyType,
+        }),
+      );
+
+  @override
+  ChannelModel $make(CopyWithData data) => ChannelModel(
+        channelId: $value.channelId,
+        programs: $value.programs,
+        iCurrentProgram: $value.iCurrentProgram,
+        startDate: $value.startDate,
+        endDate: $value.endDate,
+        name: data.get(#name, or: $value.name),
+        id: data.get(#id, or: $value.id),
+        overview: data.get(#overview, or: $value.overview),
+        parentId: data.get(#parentId, or: $value.parentId),
+        playlistId: data.get(#playlistId, or: $value.playlistId),
+        images: data.get(#images, or: $value.images),
+        childCount: data.get(#childCount, or: $value.childCount),
+        primaryRatio: data.get(#primaryRatio, or: $value.primaryRatio),
+        userData: data.get(#userData, or: $value.userData),
+        canDownload: data.get(#canDownload, or: $value.canDownload),
+        canDelete: data.get(#canDelete, or: $value.canDelete),
+        jellyType: data.get(#jellyType, or: $value.jellyType),
+      );
+
+  @override
+  ItemBaseModelCopyWith<$R2, ChannelModel, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) =>
+      _ChannelModelCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }

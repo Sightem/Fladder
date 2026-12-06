@@ -27,12 +27,14 @@ mixin DashboardFiltersMixin<T> on StateNotifier<T> {
   Future<void> fetchDashboardFilters() async {
     final filters = ref.read(libraryFiltersByKeyProvider(filterSortKey));
     final revision = requests.startAll([DashboardFilterModel, ...filters.map((filter) => _key(filter.id))]);
-    final rows = await _fetch(filters);
-    if (!requests.isLatest(DashboardFilterModel, revision)) return;
-    final current = {for (final row in dashboardFilters) row.filter.id: row};
-    dashboardFilters = rows
-        .map((row) => requests.isLatest(_key(row.filter.id), revision) ? row : current[row.filter.id] ?? row)
-        .toList();
+    try {
+      final rows = await _fetch(filters);
+      if (!mounted || !requests.isLatest(DashboardFilterModel, revision)) return;
+      final current = {for (final row in dashboardFilters) row.filter.id: row};
+      dashboardFilters = rows
+          .map((row) => requests.isLatest(_key(row.filter.id), revision) ? row : current[row.filter.id] ?? row)
+          .toList();
+    } catch (_) {}
   }
 
   Future<void> refreshDashboardFilters(bool Function(LibraryFiltersModel filter) affected) async {
@@ -44,6 +46,7 @@ mixin DashboardFiltersMixin<T> on StateNotifier<T> {
         for (final row in await _fetch(filters))
           if (requests.isLatest(_key(row.filter.id), revision)) row.filter.id: row,
       };
+      if (!mounted) return;
       if (rows.isNotEmpty) dashboardFilters = dashboardFilters.map((row) => rows[row.filter.id] ?? row).toList();
     } catch (_) {}
   }

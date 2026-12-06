@@ -1,3 +1,5 @@
+import 'dart:developer';
+
 import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -35,54 +37,84 @@ class _CollectionSetModel {
 }
 
 final collectionsProvider = StateNotifierProvider.autoDispose<BoxSetNotifier, _CollectionSetModel>((ref) {
-  final notifier = BoxSetNotifier(ref)..setItems([]);
-  return notifier;
+  return BoxSetNotifier(ref);
 });
 
 class BoxSetNotifier extends StateNotifier<_CollectionSetModel> {
   BoxSetNotifier(this.ref) : super(_CollectionSetModel(items: [], collections: {}));
   final Ref ref;
+  int _generation = 0;
 
   late final JellyService api = ref.read(jellyApiProvider);
 
   Future<void> setItems(List<ItemBaseModel> items) async {
+    final generation = ++_generation;
     final collections = ref.read(collectionStateProvider);
     state = state.copyWith(
       collections: Map.fromIterables(collections, List.generate(collections.length, (index) => null)),
       items: items,
       isLoading: true,
     );
-    return _init();
+    return _init(generation);
   }
 
-  Future<void> _init() async {
-    final collections = await api.usersUserIdItemsGet(
-      recursive: true,
-      includeItemTypes: [
-        BaseItemKind.boxset,
-      ],
-    );
-    if (!mounted) return;
-
-    final boxSets = collections.body?.items?.map((e) => BoxSetModel.fromBaseDto(e, ref)).toList();
-
-    ref.read(collectionStateProvider.notifier).state = boxSets ?? [];
-
-    state = state.copyWith(
-      collections: Map.fromIterables(boxSets ?? [], List.generate(boxSets?.length ?? 0, (index) => null)),
-    );
-
-    for (final boxSet in boxSets ?? []) {
-      final itemList = await api.usersUserIdItemsGet(
-        parentId: boxSet.id,
+  Future<void> _init(int generation) async {
+    try {
+      final collections = await api.usersUserIdItemsGet(
+        recursive: true,
+        includeItemTypes: [
+          BaseItemKind.boxset,
+        ],
       );
+      if (!mounted || _generation != generation) return;
+
+      final boxSets = collections.body?.items?.map((e) => BoxSetModel.fromBaseDto(e, ref)).toList() ?? [];
+
+      ref.read(collectionStateProvider.notifier).state = boxSets;
+
+      final targetIds = state.items.map((e) => e.id).toSet();
+      if (targetIds.isEmpty) {
+        state = state.copyWith(
+          collections: {for (final boxSet in boxSets) boxSet: false},
+        );
+        return;
+      }
+
       state = state.copyWith(
-        collections: state.collections
-            .setKey(boxSet, itemList.body?.items?.map((e) => e.id).contains(state.items.firstOrNull?.id) ?? false),
+        collections: Map.fromIterables(boxSets, List.generate(boxSets.length, (index) => null)),
       );
-    }
 
-    state = state.copyWith(isLoading: false);
+      for (final boxSet in boxSets) {
+        if (!mounted || _generation != generation) return;
+        bool? contains;
+        try {
+          final itemList = await api.usersUserIdItemsGet(
+            parentId: boxSet.id,
+          );
+          if (!mounted || _generation != generation) return;
+          final collectionItemIds = itemList.body?.items?.map((e) => e.id).whereType<String>().toSet() ?? const {};
+          final matchedCount = targetIds.where(collectionItemIds.contains).length;
+          if (matchedCount == 0) {
+            contains = false;
+          } else if (matchedCount == targetIds.length) {
+            contains = true;
+          } else {
+            contains = null;
+          }
+        } catch (e) {
+          log('Could not read items of collection ${boxSet.id}: $e');
+          contains = null;
+        }
+        if (!mounted || _generation != generation) return;
+        state = state.copyWith(
+          collections: state.collections.setKey(boxSet, contains),
+        );
+      }
+    } finally {
+      if (mounted && _generation == generation) {
+        state = state.copyWith(isLoading: false);
+      }
+    }
   }
 
   Future<Response> toggleCollection(
@@ -91,8 +123,9 @@ class BoxSetNotifier extends StateNotifier<_CollectionSetModel> {
         ? await api.collectionsCollectionIdItemsPost(collectionId: boxSet.id, ids: [item.id])
         : await api.collectionsCollectionIdItemsDelete(collectionId: boxSet.id, ids: [item.id]);
 
+    if (!mounted) return response;
     if (response.isSuccessful) {
-      state = state.copyWith(collections: state.collections.setKey(boxSet, response.isSuccessful ? value : !value));
+      state = state.copyWith(collections: state.collections.setKey(boxSet, value));
     }
     return response;
   }
@@ -104,16 +137,20 @@ class BoxSetNotifier extends StateNotifier<_CollectionSetModel> {
         : await api.collectionsCollectionIdItemsDelete(
             collectionId: boxSet.id, ids: state.items.map((e) => e.id).toList());
 
+    if (!mounted) return response;
     if (response.isSuccessful) {
-      state = state.copyWith(collections: state.collections.setKey(boxSet, response.isSuccessful ? add : !add));
+      state = state.copyWith(collections: state.collections.setKey(boxSet, add));
     }
     return response;
   }
 
   Future<void> addToNewCollection({required String name}) async {
     final result = await api.collectionsPost(name: name, ids: state.items.map((e) => e.id).toList());
+    if (!mounted) return;
     if (result.isSuccessful) {
-      await _init();
+      final generation = ++_generation;
+      state = state.copyWith(isLoading: true);
+      await _init(generation);
     }
   }
 }

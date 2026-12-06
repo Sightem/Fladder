@@ -272,6 +272,7 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
 
     if (newParams != currentParams) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         videoViewParametersNotifier.value = newParams;
       });
     }

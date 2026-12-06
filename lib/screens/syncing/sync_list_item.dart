@@ -51,7 +51,7 @@ class SyncListItem extends ConsumerWidget {
           direction: DismissDirection.startToEnd,
           confirmDismiss: (direction) async {
             if (baseItem?.type == FladderItemType.playlist) {
-              await _showPlaylistDeleteDialog(context, ref, syncedItem);
+              await showPlaylistDeleteDialog(context, ref, syncedItem);
             } else {
               await showDefaultAlertDialog(
                   context,
@@ -95,10 +95,10 @@ class SyncListItem extends ConsumerWidget {
                           )),
                     ),
                     Expanded(
-                      child: FutureBuilder(
-                        future: ref.read(syncProvider.notifier).getNestedChildren(syncedItem),
-                        builder: (context, asyncSnapshot) {
-                          final nestedChildren = asyncSnapshot.data ?? [];
+                      child: Builder(
+                        builder: (context) {
+                          final nestedAsync = ref.watch(syncedNestedChildrenProvider(syncedItem));
+                          final nestedChildren = nestedAsync.value ?? const <SyncedItem>[];
                           return SyncProgressBuilder(
                             item: syncedItem,
                             children: nestedChildren,
@@ -162,12 +162,13 @@ class SyncListItem extends ConsumerWidget {
 ///
 /// The user can cancel, keep linked tracks (delete only the playlist entry),
 /// or remove linked tracks alongside the playlist entry.
-Future<void> _showPlaylistDeleteDialog(
+/// Returns `true` if the playlist was deleted, `false` otherwise.
+Future<bool> showPlaylistDeleteDialog(
   BuildContext context,
   WidgetRef ref,
   SyncedItem item,
-) {
-  return showDialog(
+) async {
+  final result = await showDialog<bool>(
     context: context,
     builder: (dialogContext) {
       final localized = context.localized;
@@ -178,14 +179,18 @@ Future<void> _showPlaylistDeleteDialog(
           Consumer(
             builder: (context, ref, _) => ElevatedButton(
               autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-              onPressed: () => Navigator.of(dialogContext).pop(),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
               child: Text(localized.cancel),
             ),
           ),
           ElevatedButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              ref.read(syncProvider.notifier).removePlaylistSync(context, item, removeLinkedItems: false);
+            onPressed: () async {
+              final removed = await ref
+                  .read(syncProvider.notifier)
+                  .removePlaylistSync(context, item, removeLinkedItems: false);
+              if (dialogContext.mounted) {
+                Navigator.of(dialogContext).pop(removed);
+              }
             },
             child: Text(localized.syncPlaylistKeepTracks),
           ),
@@ -194,9 +199,13 @@ Future<void> _showPlaylistDeleteDialog(
               backgroundColor: Theme.of(context).colorScheme.errorContainer,
               foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
             ),
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              ref.read(syncProvider.notifier).removePlaylistSync(context, item, removeLinkedItems: true);
+            onPressed: () async {
+              final removed = await ref
+                  .read(syncProvider.notifier)
+                  .removePlaylistSync(context, item, removeLinkedItems: true);
+              if (dialogContext.mounted) {
+                Navigator.of(dialogContext).pop(removed);
+              }
             },
             child: Text(localized.syncPlaylistRemoveTracks),
           ),
@@ -204,4 +213,5 @@ Future<void> _showPlaylistDeleteDialog(
       );
     },
   );
+  return result ?? false;
 }

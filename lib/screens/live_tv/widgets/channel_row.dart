@@ -35,22 +35,25 @@ class ChannelRow extends ConsumerStatefulWidget {
 }
 
 class ChannelRowState extends ConsumerState<ChannelRow> {
+  void _scheduleFetchPrograms() {
+    Future.microtask(() {
+      if (!mounted) return;
+      ref.read(liveTvProvider.notifier).fetchPrograms(widget.channel);
+    });
+  }
+
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.read(liveTvProvider.notifier).fetchPrograms(widget.channel));
+    _scheduleFetchPrograms();
   }
 
   @override
   void didUpdateWidget(covariant ChannelRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    Future.microtask(() => ref.read(liveTvProvider.notifier).fetchPrograms(widget.channel));
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    Future.microtask(() => ref.read(liveTvProvider.notifier).fetchPrograms(widget.channel));
+    if (oldWidget.channel.id != widget.channel.id || widget.channel.programs.isEmpty) {
+      _scheduleFetchPrograms();
+    }
   }
 
   @override

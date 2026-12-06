@@ -67,7 +67,7 @@ class _ExpandingTextState extends ConsumerState<ExpandingText> {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             HtmlWidget(
-              widget.text.substring(0, !expanded ? maxLength.clamp(0, widget.text.length) : widget.text.length - 1) +
+              (expanded ? widget.text : widget.text.substring(0, maxLength.clamp(0, widget.text.length))) +
                   (!expanded && canExpand ? ' ....' : ''),
               textStyle: Theme.of(context).textTheme.bodyLarge,
             ),

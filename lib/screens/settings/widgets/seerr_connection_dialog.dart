@@ -19,6 +19,7 @@ import 'package:fladder/screens/shared/outlined_text_field.dart';
 import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/util/fladder_config.dart';
 import 'package:fladder/util/localization_helper.dart';
+import 'package:fladder/util/network_http_config.dart';
 import 'package:fladder/util/seerr_helpers.dart';
 
 final _stackTracePattern = RegExp(r'\n#\d');
@@ -107,32 +108,37 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
   void _addHeader() {
     final key = headerKeyController.text.trim();
     final value = headerValueController.text.trim();
-    if (key.isEmpty) return;
+    final validationError = NetworkHttpConfig.validateHeaderName(key) ?? NetworkHttpConfig.validateHeaderValue(value);
+    if (validationError != null) {
+      setState(() {
+        error = validationError;
+      });
+      return;
+    }
     setState(() {
+      error = null;
       customHeaders[key] = value;
       headerKeyController.text = '';
       headerValueController.text = '';
     });
-    ref.read(userProvider.notifier).setSeerrCustomHeaders(customHeaders);
+    ref.read(userProvider.notifier).setSeerrCustomHeaders(Map<String, String>.from(customHeaders));
   }
 
   void _removeHeader(String key) {
     setState(() {
       customHeaders.remove(key);
     });
-    ref.read(userProvider.notifier).setSeerrCustomHeaders(customHeaders);
+    ref.read(userProvider.notifier).setSeerrCustomHeaders(Map<String, String>.from(customHeaders));
   }
 
   Future<void> _refreshSession() async {
+    if (!mounted) return;
     final serverUrl = (FladderConfig.seerrBaseUrl?.trim().isNotEmpty == true)
         ? FladderConfig.seerrBaseUrl?.trim()
         : (serverController.text.trim().isNotEmpty
             ? serverController.text.trim()
             : ref.read(userProvider)?.seerrCredentials?.serverUrl.trim());
-    if (serverUrl != null && serverUrl.isNotEmpty) {
-      if (!_hasPresetSeerrBaseUrl) {
-        ref.read(userProvider.notifier).setSeerrServerUrl(serverUrl);
-      }
+    if (serverUrl != null && serverUrl.isNotEmpty && serverController.text.trim().isEmpty) {
       serverController.text = serverUrl;
     }
 
@@ -183,6 +189,7 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
   }
 
   Future<bool> _applyServerUrl() async {
+    if (!mounted) return false;
     warning = null;
     error = null;
     final rawUrl = serverController.text.trim();
@@ -199,6 +206,14 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
 
     if (!mounted) return false;
 
+    final parsed = Uri.tryParse(result.url);
+    if (parsed == null || !parsed.hasScheme || parsed.host.isEmpty) {
+      setState(() {
+        error = context.localized.seerrUrlSchemeWarning;
+      });
+      return false;
+    }
+
     if (!result.probed) {
       warning = context.localized.seerrUrlSchemeWarning;
     }
@@ -206,12 +221,15 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
     if (result.url != rawUrl) {
       serverController.text = result.url;
     }
-    ref.read(userProvider.notifier).setSeerrServerUrl(result.url);
+    if (!_hasPresetSeerrBaseUrl) {
+      ref.read(userProvider.notifier).setSeerrServerUrl(result.url);
+    }
     if (mounted) setState(() {});
     return true;
   }
 
   Future<bool> _beginProcessing() async {
+    if (!mounted || processing) return false;
     setState(() {
       processing = true;
       error = null;
@@ -221,11 +239,15 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
       if (mounted) setState(() => processing = false);
       return false;
     }
+    if (!mounted) return false;
     return true;
   }
 
   Future<void> _useApiKey() async {
+    if (processing) return;
+    final previousServerUrl = ref.read(userProvider)?.seerrCredentials?.serverUrl;
     if (!await _beginProcessing()) return;
+    if (!mounted) return;
 
     final apiKey = apiKeyController.text.trim();
     ref.read(userProvider.notifier).setSeerrApiKey(apiKey);
@@ -234,43 +256,54 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
     }
 
     await _refreshSession();
+    if (!mounted) return;
 
-    if (mounted) {
-      if (apiKey.isEmpty) {
-        FladderSnack.show('API key cleared', context: context);
-      } else if (seerrUser != null) {
-        FladderSnack.show(context.localized.seerrApiKeySaved, context: context);
-      } else if (error != null) {
+    if (apiKey.isEmpty) {
+      FladderSnack.show('API key cleared', context: context);
+    } else if (seerrUser != null) {
+      FladderSnack.show(context.localized.seerrApiKeySaved, context: context);
+    } else {
+      if (!_hasPresetSeerrBaseUrl && previousServerUrl != null && previousServerUrl.isNotEmpty) {
+        ref.read(userProvider.notifier).setSeerrServerUrl(previousServerUrl);
+      }
+      if (error != null) {
         FladderSnack.show(error!, context: context);
       }
-      setState(() {
-        processing = false;
-      });
-      ref.read(seerrDashboardProvider.notifier).clear();
     }
+    setState(() {
+      processing = false;
+    });
+    ref.read(seerrDashboardProvider.notifier).clear();
   }
 
   Future<void> _loginLocal() async {
+    if (processing) return;
+    final previousServerUrl = ref.read(userProvider)?.seerrCredentials?.serverUrl;
     if (!await _beginProcessing()) return;
+    if (!mounted) return;
 
     try {
       final cookie = await ref.read(seerrApiProvider).authenticateLocal(
             email: localEmailController.text.trim(),
             password: localPasswordController.text,
-            headers: customHeaders.isEmpty ? null : customHeaders,
+            headers: customHeaders.isEmpty ? null : Map<String, String>.from(customHeaders),
           );
+      if (!mounted) return;
       ref.read(userProvider.notifier).setSeerrSessionCookie(cookie);
       ref.read(userProvider.notifier).setSeerrApiKey('');
       await _refreshSession();
-      if (mounted && seerrUser != null) {
+      if (!mounted) return;
+      if (seerrUser != null) {
         FladderSnack.show(context.localized.seerrLoggedIn, context: context);
       }
     } catch (e) {
-      if (mounted) {
-        final message = _sanitizeErrorMessage(e);
-        error = message;
-        FladderSnack.show(message, context: context);
+      if (!mounted) return;
+      if (!_hasPresetSeerrBaseUrl && previousServerUrl != null && previousServerUrl.isNotEmpty) {
+        ref.read(userProvider.notifier).setSeerrServerUrl(previousServerUrl);
       }
+      final message = _sanitizeErrorMessage(e);
+      error = message;
+      FladderSnack.show(message, context: context);
     } finally {
       if (mounted) {
         setState(() {
@@ -282,26 +315,33 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
   }
 
   Future<void> _loginJellyfin() async {
+    if (processing) return;
+    final previousServerUrl = ref.read(userProvider)?.seerrCredentials?.serverUrl;
     if (!await _beginProcessing()) return;
+    if (!mounted) return;
 
     try {
       final cookie = await ref.read(seerrApiProvider).authenticateJellyfin(
             username: jfUsernameController.text.trim(),
             password: jfPasswordController.text,
-            headers: customHeaders.isEmpty ? null : customHeaders,
+            headers: customHeaders.isEmpty ? null : Map<String, String>.from(customHeaders),
           );
+      if (!mounted) return;
       ref.read(userProvider.notifier).setSeerrSessionCookie(cookie);
       ref.read(userProvider.notifier).setSeerrApiKey('');
       await _refreshSession();
-      if (mounted && seerrUser != null) {
+      if (!mounted) return;
+      if (seerrUser != null) {
         FladderSnack.show(context.localized.seerrLoggedIn, context: context);
       }
     } catch (e) {
-      if (mounted) {
-        final message = _sanitizeErrorMessage(e);
-        error = message;
-        FladderSnack.show(message, context: context);
+      if (!mounted) return;
+      if (!_hasPresetSeerrBaseUrl && previousServerUrl != null && previousServerUrl.isNotEmpty) {
+        ref.read(userProvider.notifier).setSeerrServerUrl(previousServerUrl);
       }
+      final message = _sanitizeErrorMessage(e);
+      error = message;
+      FladderSnack.show(message, context: context);
     } finally {
       if (mounted) {
         setState(() {
@@ -313,10 +353,10 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
   }
 
   Future<void> _logout() async {
-    final serverUrl = serverController.text.trim();
-    if (serverUrl.isNotEmpty) {
-      ref.read(userProvider.notifier).setSeerrServerUrl(serverUrl);
-    }
+    if (processing) return;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final seerrApi = container.read(seerrApiProvider);
+
     setState(() {
       processing = true;
       error = null;
@@ -324,7 +364,7 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
     });
 
     try {
-      await ref.read(seerrApiProvider).logout();
+      await seerrApi.logout();
     } catch (e) {
       if (mounted) {
         final message = _sanitizeErrorMessage(e);
@@ -332,15 +372,17 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
         FladderSnack.show(message, context: context);
       }
     } finally {
-      ref.read(userProvider.notifier).logoutSeerr();
-      ref.read(seerrUserProvider.notifier).clearUser();
-      ref.read(seerrDashboardProvider.notifier).clear();
-      ref.read(seerrDashboardSummaryProvider.notifier).clear();
-      await _refreshSession();
+      container.read(userProvider.notifier).logoutSeerr();
+      container.read(seerrUserProvider.notifier).clearUser();
+      container.read(seerrDashboardProvider.notifier).clear();
+      container.read(seerrDashboardSummaryProvider.notifier).clear();
       if (mounted) {
-        setState(() {
-          processing = false;
-        });
+        await _refreshSession();
+        if (mounted) {
+          setState(() {
+            processing = false;
+          });
+        }
       }
     }
   }
@@ -489,7 +531,9 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
           textInputAction: TextInputAction.next,
           enabled: !_hasPresetSeerrBaseUrl,
           onSubmitted: (_) async {
+            if (processing) return;
             await _applyServerUrl();
+            if (!mounted) return;
             await _refreshSession();
           },
         ),
@@ -540,10 +584,15 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
                 runSpacing: 8,
                 children: customHeaders.entries
                     .map(
-                      (e) => InputChip(
-                        label: Text('${e.key}: ${e.value}'),
-                        onDeleted: () => _removeHeader(e.key),
-                      ),
+                      (e) {
+                        final displayValue = NetworkHttpConfig.looksLikeSecretHeaderKey(e.key)
+                            ? NetworkHttpConfig.maskHeaderValue(e.value)
+                            : e.value;
+                        return InputChip(
+                          label: Text('${e.key}: $displayValue'),
+                          onDeleted: () => _removeHeader(e.key),
+                        );
+                      },
                     )
                     .toList(),
               ),
@@ -585,7 +634,10 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
               label: context.localized.seerrAuthApiKey,
               controller: apiKeyController,
               keyboardType: TextInputType.visiblePassword,
-              onSubmitted: (_) => _useApiKey(),
+              onSubmitted: (_) {
+                if (processing) return;
+                _useApiKey();
+              },
             ),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -621,7 +673,10 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
                     textInputAction: TextInputAction.done,
                     keyboardType: TextInputType.visiblePassword,
                     label: context.localized.password,
-                    onSubmitted: (_) => _loginLocal(),
+                    onSubmitted: (_) {
+                      if (processing) return;
+                      _loginLocal();
+                    },
                   ),
                 ],
               ),
@@ -659,7 +714,10 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
                     textInputAction: TextInputAction.done,
                     keyboardType: TextInputType.visiblePassword,
                     label: context.localized.password,
-                    onSubmitted: (_) => _loginJellyfin(),
+                    onSubmitted: (_) {
+                      if (processing) return;
+                      _loginJellyfin();
+                    },
                   ),
                 ],
               ),

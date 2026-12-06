@@ -30,14 +30,11 @@ class MediaStreamsModel {
   List<SubStreamModel> get subStreams => currentVersionStream?.subStreams ?? [];
 
   bool get isNull {
-    return defaultAudioStreamIndex == null ||
-        defaultSubStreamIndex == null ||
-        audioStreams.isEmpty ||
-        subStreams.isEmpty;
+    return !isNotEmpty;
   }
 
   bool get isNotEmpty {
-    return audioStreams.isNotEmpty && subStreams.isNotEmpty;
+    return videoStreams.isNotEmpty || audioStreams.isNotEmpty || subStreams.isNotEmpty;
   }
 
   AudioStreamModel? get currentAudioStream {
@@ -69,7 +66,10 @@ class MediaStreamsModel {
     return "${stream.width}x${stream.height}";
   }
 
-  String? get mediaInfoTag => '${displayProfile?.value} ${resolution?.value}';
+  String? get mediaInfoTag {
+    final parts = [displayProfile?.value, resolution?.value].nonNulls.where((e) => e.isNotEmpty).toList();
+    return parts.isEmpty ? null : parts.join(' ');
+  }
 
   Widget? audioIcon(
     BuildContext context,
@@ -146,12 +146,14 @@ class MediaStreamsModel {
     final currentVersionStreams = versionStreams ?? this.versionStreams;
     return MediaStreamsModel(
       versionStreamIndex: versionStreamIndex ?? this.versionStreamIndex,
-      defaultAudioStreamIndex: streamIndexChanged
-          ? currentVersionStreams.elementAtOrNull(versionStreamIndex)?.defaultAudioStreamIndex
-          : defaultAudioStreamIndex ?? this.defaultAudioStreamIndex,
-      defaultSubStreamIndex: streamIndexChanged
-          ? currentVersionStreams.elementAtOrNull(versionStreamIndex)?.defaultSubStreamIndex
-          : defaultSubStreamIndex ?? this.defaultSubStreamIndex,
+      defaultAudioStreamIndex: defaultAudioStreamIndex ??
+          (streamIndexChanged
+              ? currentVersionStreams.elementAtOrNull(versionStreamIndex)?.defaultAudioStreamIndex
+              : this.defaultAudioStreamIndex),
+      defaultSubStreamIndex: defaultSubStreamIndex ??
+          (streamIndexChanged
+              ? currentVersionStreams.elementAtOrNull(versionStreamIndex)?.defaultSubStreamIndex
+              : this.defaultSubStreamIndex),
       versionStreams: versionStreams ?? this.versionStreams,
     );
   }
@@ -258,7 +260,10 @@ class VideoStreamModel extends StreamModel {
     );
   }
   String get prettyName {
-    return "${Resolution.fromVideoStream(this)?.value} - ${DisplayProfile.fromVideoStream(this).value} - (${codec.toUpperCase()})";
+    final resolution = Resolution.fromVideoStream(this)?.value;
+    final profile = DisplayProfile.fromVideoStream(this).value;
+    final codecLabel = codec.isNotEmpty ? '(${codec.toUpperCase()})' : null;
+    return [resolution, profile, codecLabel].nonNulls.where((e) => e.isNotEmpty).join(' - ');
   }
 
   @override
@@ -409,10 +414,14 @@ class SubStreamModel extends AudioAndSubStreamModel {
 
   factory SubStreamModel.fromMediaStream(dto.MediaStream stream, Ref ref) {
     final deliveryUrl = stream.deliveryUrl;
-    final deliveryUri = Uri.tryParse(deliveryUrl ?? '');
-    final relativeSrtUrl = deliveryUri?.replace(path: deliveryUri.path.replaceAll('.vtt', '.srt')).toString();
-
-    final subStreamUrl = relativeSrtUrl == null ? null : buildServerUrl(ref, relativeUrl: relativeSrtUrl);
+    String? subStreamUrl;
+    if (deliveryUrl != null && deliveryUrl.isNotEmpty) {
+      final deliveryUri = Uri.tryParse(deliveryUrl);
+      final relativeSrtUrl = deliveryUri?.replace(path: deliveryUri.path.replaceAll('.vtt', '.srt')).toString();
+      if (relativeSrtUrl != null && relativeSrtUrl.isNotEmpty) {
+        subStreamUrl = buildServerUrl(ref, relativeUrl: relativeSrtUrl);
+      }
+    }
 
     return SubStreamModel(
       name: stream.title ?? "",

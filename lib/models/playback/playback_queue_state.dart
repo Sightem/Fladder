@@ -243,25 +243,66 @@ class PlaybackQueueState {
     if (queueIdx < 0) return this;
     final newQueue = List<ItemBaseModel>.from(queue)..removeAt(queueIdx);
     final newOriginal = List<ItemBaseModel>.from(originalQueue)..removeWhere((e) => e.id == itemId);
+    final removingAnchor = mainQueueCurrentId == itemId;
     if (newQueue.isEmpty) {
-      return copyWith(queue: const [], originalQueue: const []);
+      return copyWith(
+        queue: const [],
+        originalQueue: const [],
+        clearMainQueueCurrentId: removingAnchor,
+      );
     }
-    return copyWith(queue: newQueue, originalQueue: newOriginal);
+    final nextAnchor = removingAnchor
+        ? (queueIdx > 0 ? newQueue[queueIdx - 1].id : newQueue.first.id)
+        : mainQueueCurrentId;
+    return copyWith(
+      queue: newQueue,
+      originalQueue: newOriginal,
+      mainQueueCurrentId: nextAnchor,
+    );
   }
 
   PlaybackQueueState reorderSection(AudioQueueSection section, int oldIndex, int newIndex) {
-    if (section != AudioQueueSection.nextUp || nextUpQueue.length <= 1) return this;
-    final updated = List<ItemBaseModel>.from(nextUpQueue)..moveInPlace(oldIndex, newIndex);
+    if (section != AudioQueueSection.nextUp) return this;
+    final offset = playingFromNextUp ? 1 : 0;
+    final visibleCount = nextUpQueue.length - offset;
+    if (visibleCount <= 1 || oldIndex < 0 || oldIndex >= visibleCount) return this;
+    final fromIndex = oldIndex + offset;
+    final toIndex = newIndex.clamp(0, visibleCount - 1) + offset;
+    final updated = List<ItemBaseModel>.from(nextUpQueue)..moveInPlace(fromIndex, toIndex);
     return copyWith(nextUpQueue: updated);
   }
 
-  PlaybackQueueState removeSectionItem(AudioQueueSection section, int sectionIndex) {
+  PlaybackQueueState removeSectionItem(
+    AudioQueueSection section,
+    int sectionIndex, {
+    String? currentPlayingId,
+    bool wrapAround = false,
+  }) {
+    if (sectionIndex < 0) return this;
     if (section == AudioQueueSection.nextUp) {
-      if (sectionIndex < 0 || sectionIndex >= nextUpQueue.length) return this;
-      return copyWith(nextUpQueue: List.from(nextUpQueue)..removeAt(sectionIndex));
+      final offset = playingFromNextUp ? 1 : 0;
+      final targetIndex = sectionIndex + offset;
+      if (targetIndex >= nextUpQueue.length) return this;
+      return copyWith(nextUpQueue: List.from(nextUpQueue)..removeAt(targetIndex));
     }
-    if (sectionIndex < 0 || sectionIndex >= queue.length) return this;
-    return removeItemById(queue[sectionIndex].id);
+    final displayedExisting = _existingItemsForDisplay(
+      currentPlayingId ?? mainQueueCurrentId,
+      wrapAround: wrapAround,
+    );
+    if (sectionIndex >= displayedExisting.length) return this;
+    return removeItemById(displayedExisting[sectionIndex].id);
+  }
+
+  List<ItemBaseModel> _existingItemsForDisplay(String? currentPlayingId, {required bool wrapAround}) {
+    if (queue.isEmpty) return const [];
+    if (currentPlayingId == null) return queue;
+    if (playingFromNextUp && nextUpQueue.isNotEmpty) {
+      return _queueAfterMainAnchor();
+    }
+    final queueIdx = queue.indexWhere((e) => e.id == currentPlayingId);
+    final queueAfter = queueIdx >= 0 ? queue.sublist(queueIdx + 1) : _queueAfterAnchor(currentPlayingId);
+    final queueBefore = wrapAround && queueIdx > 0 ? queue.sublist(0, queueIdx) : const <ItemBaseModel>[];
+    return [...queueAfter, ...queueBefore];
   }
 
   int? nextUpStartInDisplay(String? currentPlayingId) {
@@ -318,6 +359,7 @@ class PlaybackQueueState {
     bool? shuffleEnabled,
     AudioRepeatMode? repeatMode,
     String? mainQueueCurrentId,
+    bool clearMainQueueCurrentId = false,
     bool? playingFromNextUp,
   }) {
     return PlaybackQueueState(
@@ -326,7 +368,7 @@ class PlaybackQueueState {
       nextUpQueue: nextUpQueue ?? this.nextUpQueue,
       shuffleEnabled: shuffleEnabled ?? this.shuffleEnabled,
       repeatMode: repeatMode ?? this.repeatMode,
-      mainQueueCurrentId: mainQueueCurrentId ?? this.mainQueueCurrentId,
+      mainQueueCurrentId: clearMainQueueCurrentId ? null : (mainQueueCurrentId ?? this.mainQueueCurrentId),
       playingFromNextUp: playingFromNextUp ?? this.playingFromNextUp,
     );
   }

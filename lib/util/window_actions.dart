@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -9,7 +11,18 @@ import 'package:fladder/screens/shared/default_alert_dialog.dart';
 import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/util/localization_helper.dart';
 
+bool get _isDesktop => !kIsWeb && (Platform.isLinux || Platform.isMacOS || Platform.isWindows);
+
 Future<bool> closeCurrentWindow() async {
+  if (kIsWeb) {
+    return false;
+  }
+
+  if (!_isDesktop) {
+    await SystemNavigator.pop();
+    return true;
+  }
+
   final manager = WindowManager.instance;
 
   if (!await manager.isClosable()) {
@@ -22,6 +35,11 @@ Future<bool> closeCurrentWindow() async {
 
 Future<void> quitApplication(BuildContext context) async {
   if (kIsWeb) {
+    return;
+  }
+
+  if (!_isDesktop) {
+    await SystemNavigator.pop();
     return;
   }
 

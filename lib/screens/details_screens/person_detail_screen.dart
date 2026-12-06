@@ -1,10 +1,14 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
-import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:intl/intl.dart';
 
+import 'package:fladder/models/items/images_models.dart';
 import 'package:fladder/models/items/item_shared_models.dart';
+import 'package:fladder/models/items/person_model.dart';
 import 'package:fladder/providers/items/person_details_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_poster_row.dart';
@@ -13,7 +17,6 @@ import 'package:fladder/screens/shared/media/external_urls.dart';
 import 'package:fladder/screens/shared/media/poster_row.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/fladder_image.dart';
-import 'package:fladder/util/list_extensions.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/string_extensions.dart';
 import 'package:fladder/util/widget_extensions.dart';
@@ -28,17 +31,47 @@ class PersonDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
-  late final providerID = personDetailsProvider(widget.person.id);
+  StateNotifierProvider<PersonDetailsNotifier, PersonModel?> get providerID =>
+      personDetailsProvider(widget.person.id);
+
+  String? _backdropPersonId;
+  ImagesData? _selectedBackdrop;
+  final Random _random = Random();
+
+  ImagesData? _resolveStableBackdrop(PersonModel? details) {
+    if (_backdropPersonId != widget.person.id) {
+      _backdropPersonId = widget.person.id;
+      _selectedBackdrop = null;
+    }
+    if (_selectedBackdrop != null) return _selectedBackdrop;
+    final candidates = [
+      ...?details?.movies.map((m) => m.images).nonNulls,
+      ...?details?.series.map((s) => s.images).nonNulls,
+    ];
+    if (candidates.isEmpty) return null;
+    _selectedBackdrop = candidates[_random.nextInt(candidates.length)];
+    return _selectedBackdrop;
+  }
+
+  @override
+  void didUpdateWidget(covariant PersonDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.person.id != widget.person.id) {
+      _backdropPersonId = widget.person.id;
+      _selectedBackdrop = null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final details = ref.watch(providerID);
+    final backDrops = _resolveStableBackdrop(details);
     return DetailScaffold(
       label: details?.name ?? "",
       onRefresh: () async {
         await ref.read(providerID.notifier).fetchPerson(widget.person);
       },
-      backDrops: [...?details?.movies, ...?details?.series].random().firstOrNull?.images,
+      backDrops: backDrops,
       content: (context, padding) => [
         SizedBox(height: MediaQuery.of(context).size.height / 6),
         Padding(

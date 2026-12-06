@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher_string.dart';
 
 import 'package:fladder/models/items/item_shared_models.dart';
 import 'package:fladder/providers/arguments_provider.dart';
+import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/sticky_header_text.dart';
@@ -50,18 +51,34 @@ class ExternalUrlsRow extends ConsumerWidget {
 }
 
 Future<void> launchUrl(BuildContext context, String link) async {
-  final Uri url = Uri.parse(link);
+  final Uri? url = Uri.tryParse(link);
+  final scheme = url?.scheme.toLowerCase();
+  if (url == null || !url.hasAuthority || (scheme != 'http' && scheme != 'https')) {
+    if (context.mounted) {
+      FladderSnack.show('Could not launch $link', context: context);
+    }
+    return;
+  }
 
   if (AdaptiveLayout.of(context).isDesktop) {
-    if (!await urilauncher.launchUrl(url, mode: LaunchMode.externalApplication)) {
-      throw Exception('Could not launch $url');
+    try {
+      if (!await urilauncher.launchUrl(url, mode: LaunchMode.externalApplication)) {
+        if (context.mounted) {
+          FladderSnack.show('Could not launch $url', context: context);
+        }
+      }
+    } catch (e) {
+      debugPrint(e.toString());
+      if (context.mounted) {
+        FladderSnack.show('Could not launch $url', context: context);
+      }
     }
   } else {
     try {
       final mediaQuery = MediaQuery.of(context);
       final theme = Theme.of(context);
       await customtab.launchUrl(
-        Uri.parse(link),
+        url,
         customTabsOptions: customtab.CustomTabsOptions.partial(
           configuration: customtab.PartialCustomTabsConfiguration.adaptiveSheet(
             initialHeight: mediaQuery.size.height * 0.7,
@@ -99,6 +116,9 @@ Future<void> launchUrl(BuildContext context, String link) async {
     } catch (e) {
       // An exception is thrown if browser app is not installed on Android device.
       debugPrint(e.toString());
+      if (context.mounted) {
+        FladderSnack.show('Could not launch $url', context: context);
+      }
     }
   }
 }

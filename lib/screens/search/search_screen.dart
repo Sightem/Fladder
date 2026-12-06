@@ -1,6 +1,7 @@
+import 'dart:async';
+
 import 'package:fladder/providers/search_provider.dart';
 import 'package:fladder/screens/shared/media/poster_grid.dart';
-import 'package:fladder/util/debouncer.dart';
 import 'package:fladder/util/string_extensions.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,15 +15,22 @@ class SearchScreen extends ConsumerStatefulWidget {
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
   final TextEditingController _controller = TextEditingController();
-
-  final Debouncer searchDebouncer = Debouncer(const Duration(milliseconds: 500));
+  Timer? _debounceTimer;
 
   @override
   void initState() {
     super.initState();
     Future.microtask(() {
+      if (!mounted) return;
       ref.read(searchProvider.notifier).clear();
     });
+  }
+
+  @override
+  void dispose() {
+    _debounceTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
   }
 
   @override
@@ -63,11 +71,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             border: InputBorder.none,
           ),
           onSubmitted: (value) {
+            _debounceTimer?.cancel();
             ref.read(searchProvider.notifier).searchQuery();
           },
           onChanged: (query) {
             ref.read(searchProvider.notifier).setQuery(query);
-            searchDebouncer.run(() {
+            _debounceTimer?.cancel();
+            _debounceTimer = Timer(const Duration(milliseconds: 500), () {
+              if (!mounted) return;
               ref.read(searchProvider.notifier).searchQuery();
             });
           },

@@ -16,10 +16,12 @@ abstract class HomeSettingsModel with _$HomeSettingsModel {
   const HomeSettingsModel._();
 
   factory HomeSettingsModel({
-    @Default({...LayoutMode.values}) Set<LayoutMode> screenLayouts,
-    @Default({...ViewSize.values}) Set<ViewSize> layoutStates,
-    @Default(HomeBanner.carousel) HomeBanner homeBanner,
-    @Default(HomeCarouselSettings.combined) HomeCarouselSettings carouselSettings,
+    @JsonKey(fromJson: _screenLayoutsFromJson) @Default({...LayoutMode.values}) Set<LayoutMode> screenLayouts,
+    @JsonKey(fromJson: _layoutStatesFromJson) @Default({...ViewSize.values}) Set<ViewSize> layoutStates,
+    @JsonKey(unknownEnumValue: HomeBanner.carousel) @Default(HomeBanner.carousel) HomeBanner homeBanner,
+    @JsonKey(unknownEnumValue: HomeCarouselSettings.combined)
+    @Default(HomeCarouselSettings.combined)
+    HomeCarouselSettings carouselSettings,
     @JsonKey(unknownEnumValue: HomeNextUp.separate) @Default(HomeNextUp.separate) HomeNextUp nextUp,
   }) = _HomeSettingsModel;
 
@@ -32,8 +34,36 @@ abstract class HomeSettingsModel with _$HomeSettingsModel {
   factory HomeSettingsModel.fromJson(Map<String, dynamic> json) => _$HomeSettingsModelFromJson(json);
 }
 
+Set<LayoutMode> _screenLayoutsFromJson(Object? json) {
+  if (json is! List) return const {...LayoutMode.values};
+  return json
+      .map(
+        (e) => $enumDecodeNullable(
+          _$LayoutModeEnumMap,
+          e,
+          unknownValue: JsonKey.nullForUndefinedEnumValue,
+        ),
+      )
+      .nonNulls
+      .toSet();
+}
+
+Set<ViewSize> _layoutStatesFromJson(Object? json) {
+  if (json is! List) return const {...ViewSize.values};
+  return json
+      .map(
+        (e) => $enumDecodeNullable(
+          _$ViewSizeEnumMap,
+          e,
+          unknownValue: JsonKey.nullForUndefinedEnumValue,
+        ),
+      )
+      .nonNulls
+      .toSet();
+}
+
 T selectAvailableOrSmaller<T>(T value, Set<T> availableOptions, List<T> allOptions) {
-  if (availableOptions.contains(value)) {
+  if (availableOptions.isEmpty || availableOptions.contains(value)) {
     return value;
   }
 

@@ -21,11 +21,11 @@ import 'package:fladder/screens/login/login_user_grid.dart';
 import 'package:fladder/screens/login/widgets/advanced_login_options_dialog.dart';
 import 'package:fladder/screens/login/widgets/connect_link_dialog.dart';
 import 'package:fladder/screens/login/widgets/discover_servers_widget.dart';
+import 'package:fladder/screens/login/widgets/verify_local_code_dialog.dart';
 import 'package:fladder/screens/settings/widgets/network_security_dialog.dart';
 import 'package:fladder/screens/shared/animated_fade_size.dart';
 import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/screens/shared/outlined_text_field.dart';
-import 'package:fladder/screens/shared/passcode_input.dart';
 import 'package:fladder/services/local_network_permission.dart';
 import 'package:fladder/util/auth_service.dart';
 import 'package:fladder/util/deep_link_helper.dart';
@@ -66,23 +66,30 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
     serverTextController.text = pendingLink.serverUrl;
     usernameController.text = pendingLink.userName;
     passwordController.text = pendingLink.password ?? "";
-    ref.read(authProvider.notifier).setServer(pendingLink.serverUrl);
     try {
+      await ref.read(authProvider.notifier).setServer(pendingLink.serverUrl);
+      if (!mounted) return;
+      final serverLoginModel = ref.read(authProvider).serverLoginModel;
+      final hasError = ref.read(authProvider).errorMessage != null;
+      if (serverLoginModel == null || hasError) {
+        return;
+      }
       if (passwordController.text.isNotEmpty) {
-        setState(() {
-          loggingIn = true;
-        });
         await loginUsingCredentials();
       } else {
         focusNode.requestFocus();
       }
     } catch (e) {
       log("Error during auto-login with auth link: $e");
-      FladderSnack.show(context.localized.error);
+      if (mounted) {
+        FladderSnack.show(context.localized.error, context: context);
+      }
     } finally {
-      setState(() {
-        loggingIn = false;
-      });
+      if (mounted && loggingIn) {
+        setState(() {
+          loggingIn = false;
+        });
+      }
     }
   }
 
@@ -329,20 +336,29 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
                   if (hasQuickConnect)
                     FilledButton(
                       onPressed: () async {
-                        final result = await ref.read(jellyApiProvider).quickConnectInitiate();
-                        if (result.body != null) {
-                          await openLoginCodeDialog(
-                            context,
-                            quickConnectInfo: result.body!,
-                            onAuthenticated: (context, secret) async {
-                              context.pop();
-                              if (secret.isNotEmpty) {
-                                await loginUsingSecret(secret);
-                              }
-                            },
-                          );
-                        } else {
-                          FladderSnack.show(context.localized.quickConnectPostFailed, context: context);
+                        try {
+                          final result = await ref.read(jellyApiProvider).quickConnectInitiate();
+                          if (!context.mounted) return;
+                          if (result.body != null) {
+                            await openLoginCodeDialog(
+                              context,
+                              quickConnectInfo: result.body!,
+                              onAuthenticated: (dialogContext, secret) async {
+                                if (dialogContext.mounted) {
+                                  dialogContext.pop();
+                                }
+                                if (secret.isNotEmpty && mounted) {
+                                  await loginUsingSecret(secret);
+                                }
+                              },
+                            );
+                          } else {
+                            FladderSnack.show(context.localized.quickConnectPostFailed, context: context);
+                          }
+                        } catch (_) {
+                          if (context.mounted) {
+                            FladderSnack.show(context.localized.quickConnectPostFailed, context: context);
+                          }
                         }
                       },
                       child: Row(
@@ -374,39 +390,48 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
   Future<void> Function()? get enterCredentialsTryLogin => emptyFields() ? null : () => loginUsingCredentials();
 
   Future<void> loginUsingCredentials() async {
+    if (loggingIn) return;
     setState(() {
       loggingIn = true;
     });
 
-    final response = await ref.read(authProvider.notifier).authenticateByName(
-          usernameController.text,
-          passwordController.text,
-        );
+    try {
+      final response = await ref.read(authProvider.notifier).authenticateByName(
+            usernameController.text,
+            passwordController.text,
+          );
+      if (!mounted) return;
 
-    if (response?.isSuccessful == false) {
-      FladderSnack.show(
-          "(${response?.base.statusCode}) ${response?.base.reasonPhrase ?? context.localized.somethingWentWrongPasswordCheck}",
-          context: context);
-      setState(() {
-        loggingIn = false;
-      });
-      return;
-    }
+      if (response?.isSuccessful == false) {
+        FladderSnack.show(
+            "(${response?.base.statusCode}) ${response?.base.reasonPhrase ?? context.localized.somethingWentWrongPasswordCheck}",
+            context: context);
+        return;
+      }
 
-    if (response?.body == null) {
-      setState(() {
-        loggingIn = false;
-      });
-      return;
-    }
+      if (response?.body == null) {
+        return;
+      }
 
-    final tempSeerrUrl = ref.read(authProvider.select((value) => value.tempSeerrUrl));
-    if (tempSeerrUrl != null && tempSeerrUrl.isNotEmpty) {
-      await _tryAuthenticateSeerr(tempSeerrUrl);
-    }
+      final tempSeerrUrl = ref.read(authProvider.select((value) => value.tempSeerrUrl));
+      if (tempSeerrUrl != null && tempSeerrUrl.isNotEmpty) {
+        await _tryAuthenticateSeerr(tempSeerrUrl);
+      }
 
-    if (context.mounted) {
-      await loggedInGoToHome(context, ref);
+      if (mounted) {
+        await loggedInGoToHome(context, ref);
+      }
+    } catch (e) {
+      log("Error during credential login: $e");
+      if (mounted) {
+        FladderSnack.show(context.localized.somethingWentWrongPasswordCheck, context: context);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          loggingIn = false;
+        });
+      }
     }
   }
 
@@ -443,18 +468,26 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
   }
 
   Future<void> loginUsingSecret(String secret) async {
+    if (loggingIn) return;
     setState(() {
       loggingIn = true;
     });
-    final response = await FladderSnack.showResponse(
-      ref.read(authProvider.notifier).authenticateUsingSecret(secret),
-    );
-    if (response.isSuccess && context.mounted) {
-      loggedInGoToHome(context, ref);
+    try {
+      final response = await FladderSnack.showResponse(
+        ref.read(authProvider.notifier).authenticateUsingSecret(secret),
+      );
+      if (response.isSuccess && mounted) {
+        await loggedInGoToHome(context, ref);
+      }
+    } catch (e) {
+      log("Error during quick connect login: $e");
+    } finally {
+      if (mounted) {
+        setState(() {
+          loggingIn = false;
+        });
+      }
     }
-    setState(() {
-      loggingIn = false;
-    });
   }
 
   bool emptyFields() => usernameController.text.isEmpty;
@@ -487,25 +520,35 @@ Future<void> _handleLogin(BuildContext context, AccountModel user, WidgetRef ref
 }
 
 void tapLoggedInAccount(BuildContext context, AccountModel user, WidgetRef ref, {PageRouteInfo? redirect}) async {
-  Future<void> loginFunction() => _handleLogin(context, user, ref, redirect: redirect);
+  Future<void> loginFunction(AccountModel effectiveUser) =>
+      _handleLogin(context, effectiveUser, ref, redirect: redirect);
   switch (user.authMethod) {
     case Authentication.autoLogin:
-      loginFunction();
+      await loginFunction(user);
       break;
     case Authentication.biometrics:
       final authenticated = await AuthService.authenticateUser(context, user);
-      if (authenticated) {
-        loginFunction();
+      if (authenticated && context.mounted) {
+        await loginFunction(user);
       }
       break;
     case Authentication.passcode:
     case Authentication.pattern:
-      if (await verifyLocalCode(context, user) && context.mounted) {
-        loginFunction();
+      var resolvedUser = user;
+      final verified = await verifyLocalCodeHashed(
+        context,
+        user,
+        onMigrated: (upgraded) async {
+          resolvedUser = upgraded;
+          await ref.read(sharedUtilityProvider).updateAccountInfo(upgraded);
+        },
+      );
+      if (verified && context.mounted) {
+        await loginFunction(resolvedUser);
       }
       break;
     case Authentication.none:
-      loginFunction();
+      await loginFunction(user);
       break;
   }
 }

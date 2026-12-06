@@ -50,7 +50,17 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.read(bookViewerSettingsProvider.notifier).setSavedBrightness());
+    Future.microtask(() {
+      if (!mounted) return;
+      ref.read(bookViewerSettingsProvider.notifier).setSavedBrightness();
+    });
+  }
+
+  @override
+  void dispose() {
+    extendedController.dispose();
+    viewController.dispose();
+    super.dispose();
   }
 
   late double lastScale = switch (ref.read(bookViewerSettingsProvider).initZoomState) {
@@ -93,9 +103,7 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
                   controller: extendedController,
                   canScrollPage: (gestureDetails) {
                     return bookViewSettings.disableScrollOnZoom
-                        ? gestureDetails != null
-                            ? !(gestureDetails.totalScale! > 1.0)
-                            : true
+                        ? (gestureDetails?.totalScale ?? 1.0) <= 1.0
                         : true;
                   },
                   onPageChanged: (value) {
@@ -108,8 +116,11 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
                   },
                   reverse: bookViewSettings.readDirection == ReadDirection.rightToLeft,
                   itemBuilder: (context, index) {
+                    if (pages.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
                     if (pages.length + 1 == index || index == 0) {
-                      final atEnd = index >= pages.length;
+                      final atEnd = index >= pages.length + 1;
                       final details = ref.read(widget.provider);
                       return Padding(
                         padding: const EdgeInsets.all(16.0),
@@ -257,15 +268,23 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
     );
   }
 
-  Future<void> nextPage() async =>
-      throttler.run(() async => await extendedController.nextPage(duration: pageAnimDuration, curve: pageAnimCurve));
+  Future<void> nextPage() async => throttler.run(() async {
+        if (!mounted || !extendedController.hasClients) return;
+        await extendedController.nextPage(duration: pageAnimDuration, curve: pageAnimCurve);
+      });
 
-  Future<void> previousPage() async => throttler
-      .run(() async => await extendedController.previousPage(duration: pageAnimDuration, curve: pageAnimCurve));
+  Future<void> previousPage() async => throttler.run(() async {
+        if (!mounted || !extendedController.hasClients) return;
+        await extendedController.previousPage(duration: pageAnimDuration, curve: pageAnimCurve);
+      });
 
   Future<void> loadNextBook(BookModel? book) async {
-    await ref.read(bookViewerProvider.notifier).fetchBook(book);
-    extendedController.jumpToPage(0);
-    return;
+    final pages = await ref.read(bookViewerProvider.notifier).fetchBook(book);
+    if (!mounted) return;
+    final targetPage = (pages != null && pages.isNotEmpty) ? 1 : 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !extendedController.hasClients) return;
+      extendedController.jumpToPage(targetPage);
+    });
   }
 }

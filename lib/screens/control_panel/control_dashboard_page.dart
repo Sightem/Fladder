@@ -15,6 +15,7 @@ import 'package:fladder/screens/control_panel/widgets/control_panel_card.dart';
 import 'package:fladder/screens/control_panel/widgets/control_panel_info_item.dart';
 import 'package:fladder/screens/settings/settings_scaffold.dart';
 import 'package:fladder/screens/shared/default_alert_dialog.dart';
+import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/focus_provider.dart';
 import 'package:fladder/util/localization_helper.dart';
@@ -59,7 +60,8 @@ class _ControlDashboardPageState extends ConsumerState<ControlDashboardPage> {
                 ControlPanelInfoItem(label: context.localized.serverName, info: controlDashboard.serverName ?? "--"),
                 ControlPanelInfoItem(
                     label: context.localized.serverVersion, info: controlDashboard.serverVersion ?? "--"),
-                ControlPanelInfoItem(label: context.localized.webVersion, info: controlDashboard.webVersion ?? "--"),
+                if (controlDashboard.webVersion != null && controlDashboard.webVersion!.isNotEmpty)
+                  ControlPanelInfoItem(label: context.localized.webVersion, info: controlDashboard.webVersion!),
               ],
             ),
           ),
@@ -94,8 +96,8 @@ class _ControlDashboardPageState extends ConsumerState<ControlDashboardPage> {
                                       : null,
                                   minHeight: 8,
                                   borderRadius: BorderRadius.circular(16),
-                                  backgroundColor: Theme.of(context).colorScheme.primary,
-                                  color: Theme.of(context).colorScheme.primaryContainer,
+                                  backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                                  color: Theme.of(context).colorScheme.primary,
                                 ),
                               ),
                               Text("${e.currentProgressPercentage?.toStringAsFixed(2) ?? "0"}%"),
@@ -181,8 +183,8 @@ class _StoragePaths extends StatelessWidget {
                     value: totalSpace == 0 ? 0 : usedSpace / totalSpace,
                     minHeight: 8,
                     borderRadius: BorderRadius.circular(16),
-                    backgroundColor: Theme.of(context).colorScheme.primary,
-                    color: Theme.of(context).colorScheme.primaryContainer,
+                    backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                    color: Theme.of(context).colorScheme.primary,
                   ),
                   Align(
                       alignment: Alignment.centerRight,
@@ -248,13 +250,13 @@ class _ItemCount extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 4,
         children: [
-          if (itemCounts.movieCount != 0)
+          if ((itemCounts.movieCount ?? 0) > 0)
             ControlPanelInfoItem(
               icon: Icon(FladderItemType.movie.icon),
               label: FladderItemType.movie.label(context.localized, count: itemCounts.movieCount ?? 1),
-              info: itemCounts.movieCount.toString(),
+              info: "${itemCounts.movieCount ?? 0}",
             ),
-          if (itemCounts.seriesCount != 0) ...[
+          if ((itemCounts.seriesCount ?? 0) > 0) ...[
             Row(
               spacing: 12,
               children: [
@@ -262,19 +264,19 @@ class _ItemCount extends StatelessWidget {
                 Expanded(
                   child: ControlPanelInfoItem(
                     label: FladderItemType.series.label(context.localized, count: itemCounts.seriesCount ?? 1),
-                    info: itemCounts.seriesCount.toString(),
+                    info: "${itemCounts.seriesCount ?? 0}",
                   ),
                 ),
                 Expanded(
                   child: ControlPanelInfoItem(
                     label: FladderItemType.episode.label(context.localized, count: itemCounts.episodeCount ?? 1),
-                    info: itemCounts.episodeCount.toString(),
+                    info: "${itemCounts.episodeCount ?? 0}",
                   ),
                 )
               ],
             ),
           ],
-          if (itemCounts.albumCount != 0)
+          if ((itemCounts.albumCount ?? 0) > 0)
             Row(
               spacing: 12,
               children: [
@@ -282,28 +284,28 @@ class _ItemCount extends StatelessWidget {
                 Expanded(
                   child: ControlPanelInfoItem(
                     label: FladderItemType.musicAlbum.label(context.localized, count: itemCounts.albumCount ?? 1),
-                    info: itemCounts.albumCount.toString(),
+                    info: "${itemCounts.albumCount ?? 0}",
                   ),
                 ),
                 Expanded(
                   child: ControlPanelInfoItem(
                     label: FladderItemType.audio.label(context.localized, count: itemCounts.songCount ?? 1),
-                    info: itemCounts.songCount.toString(),
+                    info: "${itemCounts.songCount ?? 0}",
                   ),
                 )
               ],
             ),
-          if (itemCounts.bookCount != 0)
+          if ((itemCounts.bookCount ?? 0) > 0)
             ControlPanelInfoItem(
               icon: Icon(FladderItemType.book.icon),
               label: FladderItemType.book.label(context.localized, count: itemCounts.bookCount ?? 1),
-              info: itemCounts.bookCount.toString(),
+              info: "${itemCounts.bookCount ?? 0}",
             ),
-          if (itemCounts.boxSetCount != 0)
+          if ((itemCounts.boxSetCount ?? 0) > 0)
             ControlPanelInfoItem(
               icon: Icon(FladderItemType.boxset.icon),
               label: FladderItemType.boxset.label(context.localized, count: itemCounts.boxSetCount ?? 1),
-              info: itemCounts.boxSetCount.toString(),
+              info: "${itemCounts.boxSetCount ?? 0}",
             ),
         ],
       ),
@@ -334,9 +336,16 @@ class _SystemButtons extends StatelessWidget {
                 context,
                 context.localized.scanAllLibraries,
                 null,
-                (context) {
-                  dashboardProvider.refreshLibrary();
-                  context.pop();
+                (dialogContext) async {
+                  final error = await dashboardProvider.refreshLibrary();
+                  if (dialogContext.mounted) {
+                    dialogContext.pop();
+                  }
+                  if (!context.mounted) return;
+                  FladderSnack.show(
+                    error ?? context.localized.scanAllLibraries,
+                    context: context,
+                  );
                 },
                 context.localized.accept,
                 (context) => context.pop(),
@@ -358,9 +367,16 @@ class _SystemButtons extends StatelessWidget {
                 context,
                 context.localized.restartServer,
                 null,
-                (context) {
-                  dashboardProvider.restartServer();
-                  context.pop();
+                (dialogContext) async {
+                  final error = await dashboardProvider.restartServer();
+                  if (dialogContext.mounted) {
+                    dialogContext.pop();
+                  }
+                  if (!context.mounted) return;
+                  FladderSnack.show(
+                    error ?? context.localized.restartServer,
+                    context: context,
+                  );
                 },
                 context.localized.accept,
                 (context) => context.pop(),
@@ -386,9 +402,16 @@ class _SystemButtons extends StatelessWidget {
                 context,
                 context.localized.shutDownServer,
                 null,
-                (context) {
-                  dashboardProvider.shutdownServer();
-                  context.pop();
+                (dialogContext) async {
+                  final error = await dashboardProvider.shutdownServer();
+                  if (dialogContext.mounted) {
+                    dialogContext.pop();
+                  }
+                  if (!context.mounted) return;
+                  FladderSnack.show(
+                    error ?? context.localized.shutDownServer,
+                    context: context,
+                  );
                 },
                 context.localized.accept,
                 (context) => context.pop(),

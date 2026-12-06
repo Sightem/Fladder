@@ -59,14 +59,22 @@ class _LoginCodeDialogState extends ConsumerState<LoginCodeDialog> {
   void createTimer() {
     timer?.cancel();
     timer = RestartableTimer(const Duration(seconds: 1), () async {
-      final result = await ref.read(jellyApiProvider).quickConnectConnectGet(
-            secret: quickConnectInfo.secret,
-          );
-      final newSecret = result.body?.secret;
-      if (result.isSuccessful && result.body?.authenticated == true && newSecret != null) {
-        widget.onAuthenticated.call(context, newSecret);
-      } else {
-        timer?.reset();
+      if (!mounted) return;
+      try {
+        final result = await ref.read(jellyApiProvider).quickConnectConnectGet(
+              secret: quickConnectInfo.secret,
+            );
+        if (!mounted) return;
+        final newSecret = result.body?.secret;
+        if (result.isSuccessful && result.body?.authenticated == true && newSecret != null) {
+          widget.onAuthenticated.call(context, newSecret);
+        } else {
+          timer?.reset();
+        }
+      } catch (_) {
+        if (mounted) {
+          timer?.reset();
+        }
       }
     });
   }
@@ -142,13 +150,16 @@ class _LoginCodeDialogState extends ConsumerState<LoginCodeDialog> {
                 ],
                 FilledButton(
                   onPressed: () async {
-                    final response = await ref.read(jellyApiProvider).quickConnectInitiate();
-                    if (response.isSuccessful && response.body != null) {
-                      setState(() {
-                        quickConnectInfo = response.body!;
-                      });
-                      createTimer();
-                    }
+                    try {
+                      final response = await ref.read(jellyApiProvider).quickConnectInitiate();
+                      if (!mounted) return;
+                      if (response.isSuccessful && response.body != null) {
+                        setState(() {
+                          quickConnectInfo = response.body!;
+                        });
+                        createTimer();
+                      }
+                    } catch (_) {}
                   },
                   child: Text(
                     context.localized.refresh,

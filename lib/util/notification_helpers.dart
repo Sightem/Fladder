@@ -118,16 +118,20 @@ class NotificationHelpers {
         return items.where((item) => !_isLiveTvItem(item)).toList();
       }
 
-      if (!includeHiddenViews) {
-        final items = await latestGet(
-          take: limit,
-        );
-
+      List<dto.BaseItemDto> filterSince(List<dto.BaseItemDto> items) {
         return items.reversed.where((element) {
           final itemDate = element.dateLastMediaAdded ?? element.dateCreated;
           if (itemDate == null) return false;
           return itemDate.isAfter(lastUpdateDate);
         }).toList();
+      }
+
+      if (!includeHiddenViews) {
+        final items = await latestGet(
+          take: limit,
+        );
+
+        return filterSince(items);
       }
 
       final viewsResp = await api.userViewsGet(userId: userId, includeHidden: true);
@@ -136,7 +140,7 @@ class NotificationHelpers {
         final items = await latestGet(
           take: limit,
         );
-        return items.reversed.toList();
+        return filterSince(items);
       }
 
       final parentIds = viewsResp.body!.items!
@@ -150,7 +154,7 @@ class NotificationHelpers {
         final items = await latestGet(
           take: limit,
         );
-        return items.reversed.toList();
+        return filterSince(items);
       }
 
       final effectiveLimit = limit < 10 ? 10 : limit;
@@ -183,11 +187,7 @@ class NotificationHelpers {
             }))
           .toList();
 
-      return newItems.reversed.where((element) {
-        final itemDate = element.dateLastMediaAdded ?? element.dateCreated;
-        if (itemDate == null) return false;
-        return itemDate.isAfter(lastUpdateDate);
-      }).toList();
+      return filterSince(newItems);
     } catch (e) {
       log('Error fetching latest items: $e');
       return [];

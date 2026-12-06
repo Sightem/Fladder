@@ -38,12 +38,16 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
   late final JellyService api = ref.read(jellyApiProvider);
 
   final _requests = LatestRequests();
+  static const _viewsRequestKey = 'views';
 
   Future<ViewsModel?> fetchViews() async {
     if (state.loading) return null;
+    final revision = _requests.start(_viewsRequestKey);
+    state = state.copyWith(loading: true);
     try {
       final showAllCollections = ref.read(clientSettingsProvider.select((value) => value.showAllCollectionTypes));
       final response = await api.usersUserIdViewsGet();
+      if (!mounted || !_requests.isLatest(_viewsRequestKey, revision)) return null;
       final previousViews = {for (final view in state.views) view.id: view};
       final newList = response.body?.items
               ?.map((e) => ViewModel.fromBodyDto(e, ref))
@@ -53,10 +57,17 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
           [];
 
       state = state.copyWith(
-          views: _applyLibraryOrdering(newList), dashboardViews: _dashboardViews(newList), loading: false);
+        views: _applyLibraryOrdering(newList),
+        dashboardViews: _dashboardViews(newList),
+        loading: false,
+      );
       return state;
     } catch (e) {
-      return state.copyWith(loading: false);
+      return state;
+    } finally {
+      if (mounted && _requests.isLatest(_viewsRequestKey, revision) && state.loading) {
+        state = state.copyWith(loading: false);
+      }
     }
   }
 
@@ -96,6 +107,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
       ViewModel withRecents(ViewModel view) =>
           recentlyAdded.containsKey(view.id) ? view.copyWith(recentlyAdded: recentlyAdded[view.id]) : view;
 
+      if (!mounted) return;
       state = state.copyWith(
         views: state.views.map(withRecents).toList(),
         dashboardViews: state.dashboardViews.map(withRecents).toList(),

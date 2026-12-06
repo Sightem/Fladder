@@ -49,7 +49,9 @@ class _InputHandlerState<T> extends ConsumerState<InputHandler<T>> {
   }
 
   void _registerHardwareKeyboard() {
-    _hardwareHandlers.add(this);
+    if (!_hardwareHandlers.contains(this)) {
+      _hardwareHandlers.add(this);
+    }
     if (!_hardwareListening) {
       HardwareKeyboard.instance.addHandler(_handleHardwareKey);
       _hardwareListening = true;
@@ -66,13 +68,23 @@ class _InputHandlerState<T> extends ConsumerState<InputHandler<T>> {
 
   final focusNode = FocusNode();
 
-  LogicalKeyboardKey? pressedModifier;
-
   @override
   void initState() {
     super.initState();
     if (widget.listenRawKeyboard) {
       _registerHardwareKeyboard();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant InputHandler<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.listenRawKeyboard != widget.listenRawKeyboard) {
+      if (widget.listenRawKeyboard) {
+        _registerHardwareKeyboard();
+      } else {
+        _unregisterHardwareKeyboard();
+      }
     }
   }
 
@@ -142,32 +154,33 @@ class _InputHandlerState<T> extends ConsumerState<InputHandler<T>> {
 
     final keyMap = widget.keyMap?.entries.nonNulls.toList() ?? [];
     if (isDown || isRepeat) {
-      if (KeyCombination.modifierKeys.contains(logicalKey)) {
-        pressedModifier = logicalKey;
+      final pressedModifiers = HardwareKeyboard.instance.logicalKeysPressed
+          .where((k) => KeyCombination.modifierKeys.contains(k) && k != logicalKey)
+          .toSet();
+
+      bool matchesModifier(LogicalKeyboardKey? configuredModifier) {
+        if (configuredModifier == null) {
+          return pressedModifiers.isEmpty;
+        }
+        return pressedModifiers.isNotEmpty &&
+            pressedModifiers.every((m) => KeyCombination.modifierMatches(m, configuredModifier));
       }
 
       for (var entry in keyMap) {
         final hotKey = entry.key;
         final keyCombination = entry.value;
 
-        bool isMainKeyPressed = logicalKey == keyCombination.key;
-        bool isModifierKeyPressed = KeyCombination.modifierMatches(pressedModifier, keyCombination.modifier);
+        final bool isMainKeyPressed = logicalKey == keyCombination.key;
+        final bool isModifierKeyPressed = matchesModifier(keyCombination.modifier);
 
-        bool isAltKeyPressed = logicalKey == keyCombination.altKey;
+        final bool isAltKeyPressed = logicalKey == keyCombination.altKey;
+        final bool isAltModifierKeyPressed = matchesModifier(keyCombination.altModifier);
 
-        bool isAltModifierKeyPressed = KeyCombination.modifierMatches(pressedModifier, keyCombination.altModifier);
-
-        if ((isMainKeyPressed && isModifierKeyPressed) || isAltKeyPressed && isAltModifierKeyPressed) {
+        if ((isMainKeyPressed && isModifierKeyPressed) || (isAltKeyPressed && isAltModifierKeyPressed)) {
           if (widget.keyMapResult?.call(hotKey) ?? false) {
             return KeyEventResult.handled;
-          } else {
-            return KeyEventResult.ignored;
           }
         }
-      }
-    } else if (isUp) {
-      if (KeyCombination.modifierKeys.contains(logicalKey)) {
-        pressedModifier = null;
       }
     }
     return KeyEventResult.ignored;

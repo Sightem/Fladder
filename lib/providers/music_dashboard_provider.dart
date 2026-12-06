@@ -103,6 +103,7 @@ class MusicDashboardNotifier extends StateNotifier<MusicDashboardModel>
   Timer? _userDataTimer;
   bool _playedChanged = false;
   bool _favouritesChanged = false;
+  int _fetchGeneration = 0;
 
   void _handleWebSocketEvent(JellyfinWebSocketEvent event) {
     switch (event) {
@@ -229,7 +230,7 @@ class MusicDashboardNotifier extends StateNotifier<MusicDashboardModel>
       sortBy: isRecentlyAdded ? [ItemSortBy.datecreated] : [ItemSortBy.dateplayed, ItemSortBy.datecreated],
       sortOrder: [SortOrder.descending],
       recursive: true,
-      isPlayed: isRecentlyAdded ? null : true,
+      isPlayed: (isRecentlyAdded || isFavorite) ? null : true,
       isFavorite: isFavorite ? true : null,
       enableUserData: true,
       enableImages: true,
@@ -349,6 +350,7 @@ class MusicDashboardNotifier extends StateNotifier<MusicDashboardModel>
     final revision = requests.startAll(rows);
     try {
       final updates = await Future.wait(rows.map(_load));
+      if (!mounted) return;
       var next = state;
       for (final (index, update) in updates.indexed) {
         if (requests.isLatest(rows[index], revision)) next = update(next);
@@ -359,16 +361,20 @@ class MusicDashboardNotifier extends StateNotifier<MusicDashboardModel>
 
   Future<void> fetchMusicHome({bool silent = false}) async {
     if (state.loading) return;
+    final generation = ++_fetchGeneration;
     if (!silent) state = state.copyWith(loading: true);
     try {
       await Future.wait([_fetchRows(_MusicRows.values), fetchDashboardFilters()]);
     } catch (_) {
     } finally {
-      state = state.copyWith(loading: false);
+      if (mounted && _fetchGeneration == generation) {
+        state = state.copyWith(loading: false);
+      }
     }
   }
 
   void clear() {
+    _fetchGeneration++;
     _userDataTimer?.cancel();
     _playedChanged = _favouritesChanged = false;
     requests.clear();

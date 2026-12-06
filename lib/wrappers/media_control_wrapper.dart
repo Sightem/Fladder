@@ -21,12 +21,14 @@ import 'package:fladder/models/media_playback_model.dart';
 import 'package:fladder/models/playback/audio_url_resolver.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/playback/playback_queue_state.dart';
+import 'package:fladder/models/playback/tv_playback_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/audio_enhancement_provider.dart';
 import 'package:fladder/providers/audio_lyrics_provider.dart';
 import 'package:fladder/providers/live_tv_provider.dart';
 import 'package:fladder/providers/low_resource_provider.dart';
+import 'package:fladder/providers/pip_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/subtitle_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
@@ -37,6 +39,7 @@ import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/providers/window_title_provider.dart';
 import 'package:fladder/src/video_player_helper.g.dart' hide PlaybackState;
 import 'package:fladder/util/localization_helper.dart';
+import 'package:fladder/wrappers/pip_manager.dart';
 import 'package:fladder/wrappers/players/base_player.dart';
 import 'package:fladder/wrappers/players/lib_mdk.dart'
     if (dart.library.js_interop) 'package:fladder/stubs/web/lib_mdk_web.dart';
@@ -48,12 +51,24 @@ import 'package:fladder/wrappers/players/player_states.dart';
 part 'audio_queue_handler.dart';
 
 class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerControlsCallback {
-  MediaControlsWrapper({required this.ref});
+  MediaControlsWrapper({
+    required this.ref,
+    @visibleForTesting BasePlayer Function()? playerFactory,
+    @visibleForTesting BasePlayer Function()? audioQueuePlayerFactory,
+    @visibleForTesting Future<void> Function()? audioServiceInit,
+  })  : _playerFactory = playerFactory,
+        _audioQueuePlayerFactory = audioQueuePlayerFactory,
+        _audioServiceInit = audioServiceInit;
+
+  final BasePlayer Function()? _playerFactory;
+  final BasePlayer Function()? _audioQueuePlayerFactory;
+  final Future<void> Function()? _audioServiceInit;
 
   BasePlayer? _player;
-  BasePlayer? _previousPlayer;
   final StreamController<PlayerState> _stateController = StreamController.broadcast();
   StreamSubscription<PlayerState>? _playerStateSubscription;
+  Future<void> _lifecycleOps = Future.value();
+  int _lifecycleGeneration = 0;
 
   bool get hasPlayer => _player != null;
 
@@ -80,6 +95,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   bool _isStopped = false;
   bool _isNewPlayback = false;
   bool _isAudioQueueMode = false;
+  bool _needsConfiguredPlayerRestore = false;
   bool _wakelockEnabled = false;
   bool _lastCompleted = false;
   int _skipSteps = 0;
@@ -101,42 +117,76 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   bool _audioQueueSourceDepleted = false;
   int _audioQueueNextStartIndex = 0;
 
-  Future<void> init() async {
-    if (!initializedWrapper) {
-      initializedWrapper = true;
-      if (!kIsWeb && Platform.isAndroid) {
-        VideoPlayerControlsCallback.setUp(this);
-      }
-      if (MultiWindowMediaSession.supported) {
-        MultiWindowMediaSession.instance.attach(this);
-      } else {
-        await AudioService.init(
-          builder: () => this,
-          config: const AudioServiceConfig(
-            androidNotificationChannelId: 'nl.jknaapen.fladder.channel.playback',
-            androidNotificationChannelName: 'Media playback',
-            androidNotificationIcon: 'drawable/ic_notification',
-            androidNotificationOngoing: true,
-            androidStopForegroundOnPause: true,
-            rewindInterval: Duration(seconds: 10),
-            fastForwardInterval: Duration(seconds: 15),
-            androidNotificationChannelDescription: "Playback",
-            androidShowNotificationBadge: true,
-          ),
-        );
-      }
-      if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
-        await _setupAudioSessionListeners();
-      }
-    }
+  Future<void> _runLifecycle(Future<void> Function() op) {
+    final next = _lifecycleOps.then((_) => op()).catchError((Object error, StackTrace stackTrace) {
+      log('Player lifecycle operation error: $error\n$stackTrace');
+    });
+    _lifecycleOps = next;
+    return next;
+  }
 
-    final player = switch (ref.read(videoPlayerSettingsProvider).wantedPlayer) {
+  BasePlayer _createConfiguredPlayer() {
+    final factory = _playerFactory;
+    if (factory != null) return factory();
+    return switch (ref.read(videoPlayerSettingsProvider).wantedPlayer) {
       PlayerOptions.libMDK => LibMDK(),
       PlayerOptions.libMPV => LibMPV(),
       PlayerOptions.nativePlayer => NativePlayer(),
     };
+  }
 
-    await setup(player);
+  BasePlayer _createAudioQueuePlayer() {
+    final factory = _audioQueuePlayerFactory;
+    if (factory != null) return factory();
+    return LibMPV();
+  }
+
+  Future<void> _initAudioService() async {
+    final customInit = _audioServiceInit;
+    if (customInit != null) {
+      await customInit();
+      return;
+    }
+    await AudioService.init(
+      builder: () => this,
+      config: const AudioServiceConfig(
+        androidNotificationChannelId: 'nl.jknaapen.fladder.channel.playback',
+        androidNotificationChannelName: 'Media playback',
+        androidNotificationIcon: 'drawable/ic_notification',
+        androidNotificationOngoing: true,
+        androidStopForegroundOnPause: true,
+        rewindInterval: Duration(seconds: 10),
+        fastForwardInterval: Duration(seconds: 15),
+        androidNotificationChannelDescription: "Playback",
+        androidShowNotificationBadge: true,
+      ),
+    );
+  }
+
+  Future<void> init() {
+    final generation = ++_lifecycleGeneration;
+    return _runLifecycle(() async {
+      if (generation != _lifecycleGeneration) return;
+      if (!initializedWrapper) {
+        initializedWrapper = true;
+        if (!kIsWeb && Platform.isAndroid) {
+          VideoPlayerControlsCallback.setUp(this);
+        }
+        if (_audioServiceInit != null) {
+          await _audioServiceInit();
+        } else if (MultiWindowMediaSession.supported) {
+          MultiWindowMediaSession.instance.attach(this);
+        } else {
+          await _initAudioService();
+        }
+      }
+      if (generation != _lifecycleGeneration) return;
+      if (!kIsWeb && (Platform.isIOS || Platform.isAndroid) && _becomingNoisySub == null) {
+        await _setupAudioSessionListeners();
+      }
+      if (generation != _lifecycleGeneration) return;
+      await _setupInternal(_createConfiguredPlayer());
+    });
   }
 
   Future<void> _setupAudioSessionListeners() async {
@@ -144,13 +194,13 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     await _audioInterruptionSub?.cancel();
     final session = await AudioSession.instance;
     _becomingNoisySub = session.becomingNoisyEventStream.listen((_) {
-      if (!_isStopped && _player?.lastState.playing == true) {
+      if (!_isStopped && (_player?.lastState.playing == true || _player?.lastState.buffering == true || _isNewPlayback)) {
         unawaited(pause());
       }
     });
     _audioInterruptionSub = session.interruptionEventStream.listen((event) {
       if (event.begin) {
-        if (!_isStopped && _player?.lastState.playing == true) {
+        if (!_isStopped && (_player?.lastState.playing == true || _player?.lastState.buffering == true || _isNewPlayback)) {
           _pausedByInterruption = true;
           _inInterruptionPause = true;
           unawaited(pause().whenComplete(() => _inInterruptionPause = false));
@@ -165,27 +215,50 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     });
   }
 
-  Future<void> dispose() async {
-    try {
-      _subtitleSettingsSubscription?.close();
-      _playerStateSubscription?.cancel();
-      _playlistIndexSub?.cancel();
-      _becomingNoisySub?.cancel();
-      _audioInterruptionSub?.cancel();
-      for (final sub in subscriptions) {
-        sub.cancel();
+  Future<void> dispose() {
+    _lifecycleGeneration++;
+    return _runLifecycle(() async {
+      _isAudioQueueMode = false;
+      _needsConfiguredPlayerRestore = false;
+      _mpvNext = null;
+      _mpvCurrentIndex = 0;
+      _mpvGeneration++;
+      try {
+        _subtitleSettingsSubscription?.close();
+        _subtitleSettingsSubscription = null;
+        await _playerStateSubscription?.cancel();
+        _playerStateSubscription = null;
+        await _playlistIndexSub?.cancel();
+        _playlistIndexSub = null;
+        await _becomingNoisySub?.cancel();
+        _becomingNoisySub = null;
+        await _audioInterruptionSub?.cancel();
+        _audioInterruptionSub = null;
+        for (final sub in subscriptions) {
+          await sub.cancel();
+        }
+        subscriptions.clear();
+        smtc?.dispose();
+        smtc = null;
+      } finally {
+        final oldPlayer = _player;
+        _player = null;
+        await oldPlayer?.dispose();
       }
-      subscriptions.clear();
-      smtc?.dispose();
-      smtc = null;
-    } finally {
-      _player?.dispose();
-    }
+    });
   }
 
-  Future<void> setup(BasePlayer newPlayer) async {
+  Future<void> setup(BasePlayer newPlayer) {
+    final generation = ++_lifecycleGeneration;
+    return _runLifecycle(() async {
+      if (generation != _lifecycleGeneration) return;
+      await _setupInternal(newPlayer);
+    });
+  }
+
+  Future<void> _setupInternal(BasePlayer newPlayer) async {
     final oldPlayer = _player;
-    if (oldPlayer != null && oldPlayer != newPlayer && _previousPlayer != oldPlayer) {
+    if (oldPlayer != null && oldPlayer != newPlayer) {
       await oldPlayer.dispose();
     }
 
@@ -226,8 +299,35 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     });
   }
 
-  Future<void> loadVideo(PlaybackModel model, Duration startPosition, bool play) async {
-    try {
+  Future<void> _exitAudioQueueModeIfNeeded() async {
+    if (!_isAudioQueueMode) return;
+    await _serial(() async {
+      if (!_isAudioQueueMode) return;
+      _isAudioQueueMode = false;
+      await _playlistIndexSub?.cancel();
+      _playlistIndexSub = null;
+      _mpvNext = null;
+      _mpvCurrentIndex = 0;
+      _mpvGeneration++;
+      final wanted = ref.read(videoPlayerSettingsProvider).wantedPlayer;
+      if (wanted != PlayerOptions.libMPV || _player == null) {
+        _needsConfiguredPlayerRestore = true;
+      }
+    });
+  }
+
+  Future<void> loadVideo(PlaybackModel model, Duration startPosition, bool play) {
+    final generation = ++_lifecycleGeneration;
+    return _runLifecycle(() async {
+      if (generation != _lifecycleGeneration) return;
+      _isStopped = false;
+      await _exitAudioQueueModeIfNeeded();
+      if (generation != _lifecycleGeneration || _isStopped) return;
+      if (_player == null || _needsConfiguredPlayerRestore) {
+        _needsConfiguredPlayerRestore = false;
+        await _setupInternal(_createConfiguredPlayer());
+      }
+      if (generation != _lifecycleGeneration || _isStopped) return;
       if (_player is LibMPV) {
         (_player as LibMPV).setMusicPlaybackMode(false);
       }
@@ -235,30 +335,24 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
         final context = ref.read(localizationContextProvider);
         await (_player as NativePlayer).sendPlaybackDataToNative(context, model, startPosition);
       }
+      if (generation != _lifecycleGeneration || _isStopped) return;
       _isNewPlayback = play;
       _lastCompleted = false;
       await _player?.loadVideo(model.media?.url ?? "", play, startPosition: startPosition);
+      if (generation != _lifecycleGeneration || _isStopped) return;
       _player?.applySubtitleSettings(ref.read(subtitleSettingsProvider));
 
       final context = ref.read(localizationContextProvider);
       if (context != null) {
         ref.read(windowTitleProvider.notifier).setPlayTitle(model.item.windowTitle(context.localized));
       }
-    } finally {
-      _isStopped = false;
-    }
+    });
   }
 
   Future<void> updateTVGuide(TVGuideModel guide) async {
     if (_player is NativePlayer) {
       (_player as NativePlayer).sendTVGuideModel(guide);
     }
-  }
-
-  Future<void> _restorePreviousPlayer() async {
-    if (_previousPlayer == null) return;
-    await setup(_previousPlayer!);
-    _previousPlayer = null;
   }
 
   Future<void> openPlayer(BuildContext context) async => _player?.open(context);
@@ -409,8 +503,12 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     }
     if (_isStopped) return;
     final model = ref.read(playBackModel);
-    if (model == null || !(_player?.lastState.playing == true)) return;
-    await _player?.pause();
+    final player = _player;
+    if (model == null || player == null) return;
+    final isActive = player.lastState.playing || player.lastState.buffering || _isNewPlayback;
+    if (!isActive) return;
+    _isNewPlayback = false;
+    await player.pause();
     if (_isStopped) return;
     final playerPosition = _player?.lastState.position ?? Duration.zero;
     final position = playerPosition > Duration.zero ? playerPosition : ref.read(mediaPlaybackProvider).position;
@@ -571,6 +669,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   @override
   Future<void> stop({bool keepMediaSession = false}) {
+    _lifecycleGeneration++;
     if (!keepMediaSession) {
       _clearMediaSession();
     }
@@ -588,8 +687,10 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   Future<void> _stopInternal({bool keepMediaSession = false}) async {
     _pausedByInterruption = false;
+    ref.read(tvSessionControllerProvider).stopTracking();
     if (_isStopped) return;
     _isStopped = true;
+    _isNewPlayback = false;
     _lastCompleted = false;
 
     ref.read(abLoopProvider.notifier).clear();
@@ -604,17 +705,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
     final playbackModel = ref.read(playBackModel);
     if (playbackModel == null) {
-      if (_isAudioQueueMode) {
-        await _serial(() async {
-          _isAudioQueueMode = false;
-          await _playlistIndexSub?.cancel();
-          _playlistIndexSub = null;
-          _mpvNext = null;
-          _mpvCurrentIndex = 0;
-          _mpvGeneration++;
-          await _restorePreviousPlayer();
-        });
-      }
+      await _exitAudioQueueModeIfNeeded();
       return;
     }
 
@@ -632,24 +723,16 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     }
     unawaited(_applyWakelock(false));
 
-    _player?.stop();
+    try {
+      await _player?.stop();
+    } catch (_) {}
     ref.read(windowTitleProvider.notifier).setPlayTitle(null);
 
     ref.read(playBackModel.notifier).update((_) => null);
 
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: Duration.zero));
 
-    if (_isAudioQueueMode) {
-      await _serial(() async {
-        _isAudioQueueMode = false;
-        await _playlistIndexSub?.cancel();
-        _playlistIndexSub = null;
-        _mpvNext = null;
-        _mpvCurrentIndex = 0;
-        _mpvGeneration++;
-        await _restorePreviousPlayer();
-      });
-    }
+    await _exitAudioQueueModeIfNeeded();
 
     await super.stop();
 
@@ -747,6 +830,20 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   Future<void> setAudioOnlyMode(bool enabled) async {
     await _player?.setAudioOnlyMode(enabled);
+    if (pipPlatformSupported) {
+      final pipManager = ref.read(pipManagerProvider);
+      if (enabled) {
+        unawaited(pipManager.disable());
+      } else {
+        final playback = ref.read(mediaPlaybackProvider);
+        final isAudio = ref.read(playBackModel)?.isAudioPlayback ?? false;
+        if (!isAudio &&
+            (playback.state == VideoPlayerState.fullScreen || playback.state == VideoPlayerState.minimized)) {
+          final autoEnter = ref.read(videoPlayerSettingsProvider).enablePictureInPicture;
+          unawaited(pipManager.enable(aspectWidth: 16.0, aspectHeight: 9.0, autoEnter: autoEnter));
+        }
+      }
+    }
     await reassertWakelock();
   }
 
@@ -807,8 +904,9 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   @override
   Future<void> swapAudioTrack(int value) async {
     final playbackModel = ref.read(playBackModel);
-    final newModel = await playbackModel?.setAudio(
-        playbackModel.audioStreams?.firstWhere((element) => element.index == value), this);
+    final track = playbackModel?.audioStreams?.firstWhereOrNull((element) => element.index == value);
+    if (playbackModel == null || track == null) return;
+    final newModel = await playbackModel.setAudio(track, this);
     ref.read(playBackModel.notifier).update((state) => newModel);
     if (newModel != null) {
       await ref.read(playbackModelHelper).shouldReload(newModel);
@@ -818,8 +916,9 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   @override
   Future<void> swapSubtitleTrack(int value) async {
     final playbackModel = ref.read(playBackModel);
-    final newModel = await playbackModel?.setSubtitle(
-        playbackModel.subStreams?.firstWhere((element) => element.index == value), this);
+    final track = playbackModel?.subStreams?.firstWhereOrNull((element) => element.index == value);
+    if (playbackModel == null || track == null) return;
+    final newModel = await playbackModel.setSubtitle(track, this);
     ref.read(playBackModel.notifier).update((state) => newModel);
     if (newModel != null) {
       await ref.read(playbackModelHelper).shouldReload(newModel);

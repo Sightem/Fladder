@@ -95,7 +95,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
       refreshAble: widget.contextRefresh,
       child: Focus(
         focusNode: focusNode,
-        autofocus: true,
+        autofocus: widget.autoFocus,
         skipTraversal: true,
         descendantsAreFocusable: true,
         descendantsAreTraversable: true,

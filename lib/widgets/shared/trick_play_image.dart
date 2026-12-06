@@ -50,7 +50,8 @@ class _TrickPlayImageState extends ConsumerState<TrickPlayImage> {
   @override
   void didUpdateWidget(covariant TrickPlayImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.position?.inMilliseconds != widget.position?.inMilliseconds) {
+    if (oldWidget.position?.inMilliseconds != widget.position?.inMilliseconds ||
+        oldWidget.trickPlay != widget.trickPlay) {
       time = widget.position ?? Duration.zero;
       model = widget.trickPlay;
       loadImage();
@@ -77,16 +78,27 @@ class _TrickPlayImageState extends ConsumerState<TrickPlayImage> {
       currentUrl = newUrl;
       final tempUrl = currentUrl;
       if (tempUrl == null) return;
-      if (tempUrl.startsWith('http')) {
-        await loadNetworkImage(tempUrl);
-      } else {
-        await loadFileImage(tempUrl);
+      try {
+        if (tempUrl.startsWith('http')) {
+          await loadNetworkImage(tempUrl);
+        } else {
+          await loadFileImage(tempUrl);
+        }
+      } catch (e) {
+        if (currentUrl == tempUrl) {
+          currentUrl = null;
+        }
+        debugPrint('TrickPlayImage failed to load $tempUrl: $e');
       }
     }
   }
 
   Future<void> loadNetworkImage(String url) async {
-    final http.Response response = await _trickPlayHttpClient.get(Uri.parse(url));
+    final uri = Uri.tryParse(url);
+    if (uri == null) {
+      throw FormatException('Invalid trickplay URL: $url');
+    }
+    final http.Response response = await _trickPlayHttpClient.get(uri);
     if (response.statusCode == 200) {
       await _decodeImage(url, response.bodyBytes);
     } else {
@@ -100,7 +112,7 @@ class _TrickPlayImageState extends ConsumerState<TrickPlayImage> {
     final ui.Codec codec = await ui.instantiateImageCodec(bytes);
     final ui.FrameInfo frameInfo = await codec.getNextFrame();
     codec.dispose();
-    if (!_isMounted || url != currentUrl) {
+    if (!_isMounted || !mounted || url != currentUrl) {
       frameInfo.image.dispose();
       return;
     }
@@ -108,7 +120,11 @@ class _TrickPlayImageState extends ConsumerState<TrickPlayImage> {
     setState(() {
       image = frameInfo.image;
     });
-    oldImage?.dispose();
+    if (oldImage != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        oldImage.dispose();
+      });
+    }
   }
 }
 
@@ -134,7 +150,7 @@ class _TrickPlayPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(CustomPainter oldDelegate) {
-    return false;
+  bool shouldRepaint(covariant _TrickPlayPainter oldDelegate) {
+    return oldDelegate.image != image || oldDelegate.offset != offset || oldDelegate.model != model;
   }
 }

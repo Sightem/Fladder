@@ -62,102 +62,109 @@ class _TranscodeSettingsPopupState extends State<TranscodeSettingsPopup> {
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const Divider(),
-          SingleChildScrollView(
-            child: Column(
-              children: [
-                SettingsListTile(
-                  label: Text(context.localized.enabled),
-                  trailing: Switch(
-                    value: currentModel.enabled,
-                    onChanged: (value) {
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  SettingsListTile(
+                    label: Text(context.localized.enabled),
+                    onTap: () {
                       setState(() {
-                        currentModel = currentModel.copyWith(enabled: value);
+                        currentModel = currentModel.copyWith(enabled: !currentModel.enabled);
                       });
                     },
+                    trailing: Switch(
+                      value: currentModel.enabled,
+                      onChanged: (value) {
+                        setState(() {
+                          currentModel = currentModel.copyWith(enabled: value);
+                        });
+                      },
+                    ),
                   ),
-                ),
-                SettingsListTileEnum(
-                  label: Text(context.localized.bitrateLabel),
-                  current: currentModel.maxBitrate.label(context),
-                  itemBuilder: (context) {
-                    return Bitrate.values
-                        .where((element) => element != Bitrate.auto)
-                        .map((e) => ItemActionButton(
-                              label: Text(e.label(context)),
-                              action: () {
-                                setState(() {
-                                  currentModel = currentModel.copyWith(maxBitrate: e);
-                                });
-                              },
-                            ))
-                        .toList();
-                  },
-                ),
-                SettingsListTileEnum(
-                  label: Text(context.localized.resolutionLabel),
-                  current: currentModel.maxHeight.label,
-                  itemBuilder: (context) {
-                    return MaxHeight.values
-                        .map((e) => ItemActionButton(
-                              label: Text(e.label),
-                              action: () {
-                                setState(() {
-                                  currentModel = currentModel.copyWith(maxHeight: e);
-                                });
-                              },
-                            ))
-                        .toList();
-                  },
-                ),
-                SettingsListTileEnum(
-                  label: Text(context.localized.videoCodecLabel),
-                  current: currentModel.videoCodec.name,
-                  itemBuilder: (context) {
-                    return VideoCodec.values
-                        .map((e) => ItemActionButton(
-                              label: Text(e.name),
-                              action: () {
-                                setState(() {
-                                  currentModel = currentModel.copyWith(videoCodec: e);
-                                });
-                              },
-                            ))
-                        .toList();
-                  },
-                ),
-                SettingsListTileEnum(
-                  label: Text(context.localized.audioCodecLabel),
-                  current: currentModel.audioCodec.name,
-                  itemBuilder: (context) {
-                    return AudioCodec.values
-                        .map((e) => ItemActionButton(
-                              label: Text(e.name),
-                              action: () {
-                                setState(() {
-                                  currentModel = currentModel.copyWith(audioCodec: e);
-                                });
-                              },
-                            ))
-                        .toList();
-                  },
-                ),
-                SettingsListTileEnum(
-                  label: Text(context.localized.containerLabel),
-                  current: currentModel.container.name,
-                  itemBuilder: (context) {
-                    return VideoContainer.values
-                        .map((e) => ItemActionButton(
-                              label: Text(e.name),
-                              action: () {
-                                setState(() {
-                                  currentModel = currentModel.copyWith(container: e);
-                                });
-                              },
-                            ))
-                        .toList();
-                  },
-                ),
-              ],
+                  SettingsListTileEnum(
+                    label: Text(context.localized.bitrateLabel),
+                    current: currentModel.maxBitrate.label(context),
+                    itemBuilder: (context) {
+                      return Bitrate.values
+                          .where((element) => element != Bitrate.auto)
+                          .map((e) => ItemActionButton(
+                                label: Text(e.label(context)),
+                                action: () {
+                                  setState(() {
+                                    currentModel = currentModel.copyWith(maxBitrate: e);
+                                  });
+                                },
+                              ))
+                          .toList();
+                    },
+                  ),
+                  SettingsListTileEnum(
+                    label: Text(context.localized.resolutionLabel),
+                    current: currentModel.maxHeight.label,
+                    itemBuilder: (context) {
+                      return MaxHeight.values
+                          .map((e) => ItemActionButton(
+                                label: Text(e.label),
+                                action: () {
+                                  setState(() {
+                                    currentModel = currentModel.copyWith(maxHeight: e);
+                                  });
+                                },
+                              ))
+                          .toList();
+                    },
+                  ),
+                  SettingsListTileEnum(
+                    label: Text(context.localized.videoCodecLabel),
+                    current: currentModel.videoCodec.name,
+                    itemBuilder: (context) {
+                      return VideoCodec.values
+                          .map((e) => ItemActionButton(
+                                label: Text(e.name),
+                                action: () {
+                                  setState(() {
+                                    currentModel = currentModel.copyWith(videoCodec: e);
+                                  });
+                                },
+                              ))
+                          .toList();
+                    },
+                  ),
+                  SettingsListTileEnum(
+                    label: Text(context.localized.audioCodecLabel),
+                    current: currentModel.audioCodec.name,
+                    itemBuilder: (context) {
+                      return AudioCodec.values
+                          .map((e) => ItemActionButton(
+                                label: Text(e.name),
+                                action: () {
+                                  setState(() {
+                                    currentModel = currentModel.copyWith(audioCodec: e);
+                                  });
+                                },
+                              ))
+                          .toList();
+                    },
+                  ),
+                  SettingsListTileEnum(
+                    label: Text(context.localized.containerLabel),
+                    current: currentModel.container.name,
+                    itemBuilder: (context) {
+                      return VideoContainer.values
+                          .map((e) => ItemActionButton(
+                                label: Text(e.name),
+                                action: () {
+                                  setState(() {
+                                    currentModel = currentModel.copyWith(container: e);
+                                  });
+                                },
+                              ))
+                          .toList();
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
           Row(

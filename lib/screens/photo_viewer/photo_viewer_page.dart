@@ -79,6 +79,7 @@ class _PhotoViewerPageState extends State<PhotoViewerPage> {
 
   Future<void> _retry() async {
     await _image.evict();
+    if (!mounted) return;
     _stream?.removeListener(_listener);
     _stream = null;
     setState(() {

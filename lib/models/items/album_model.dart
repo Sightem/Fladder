@@ -81,11 +81,10 @@ class AlbumModel extends ItemBaseModel with AlbumModelMappable {
 
   String get artistLabel {
     if (albumArtist.isNotEmpty) return albumArtist;
-    if (artistIds.isEmpty && albumArtistIds.isEmpty) {
-      return overview.people.map((person) => person.name).where((value) => value.isNotEmpty).join(', ');
-    }
+    final peopleNames = overview.people.map((person) => person.name).where((value) => value.isNotEmpty).join(', ');
+    if (peopleNames.isNotEmpty) return peopleNames;
     final labels = <String>[];
-    if (albumArtistIds.isNotEmpty) albumArtistIds;
+    if (albumArtistIds.isNotEmpty) labels.addAll(albumArtistIds);
     if (artistIds.isNotEmpty) labels.addAll(artistIds);
     return labels.join(', ');
   }
@@ -105,10 +104,21 @@ class AlbumModel extends ItemBaseModel with AlbumModelMappable {
   String? label(AppLocalizations l10n) => artistLabel;
 
   factory AlbumModel.fromBaseDto(dto.BaseItemDto item, Ref? ref) {
+    final albumArtistNames =
+        item.albumArtists?.map((e) => e.name).whereType<String>().where((e) => e.isNotEmpty).toList() ?? const [];
+    final artistNames = item.artists?.where((e) => e.isNotEmpty).toList() ??
+        item.artistItems?.map((e) => e.name).whereType<String>().where((e) => e.isNotEmpty).toList() ??
+        const [];
+    final resolvedAlbumArtist = (item.albumArtist != null && item.albumArtist!.isNotEmpty)
+        ? item.albumArtist!
+        : albumArtistNames.isNotEmpty
+            ? albumArtistNames.join(', ')
+            : artistNames.join(', ');
+
     return AlbumModel(
       name: item.name ?? '',
       id: item.id ?? '',
-      albumArtist: item.albumArtist ?? '',
+      albumArtist: resolvedAlbumArtist,
       childCount: item.childCount,
       overview: OverviewModel.fromBaseItemDto(item, ref),
       userData: UserData.fromDto(item.userData),
@@ -116,8 +126,9 @@ class AlbumModel extends ItemBaseModel with AlbumModelMappable {
       playlistId: item.playlistItemId,
       images: ref != null ? ImagesData.fromBaseItem(item, ref) : null,
       primaryRatio: item.primaryImageAspectRatio,
-      artistIds: item.artists?.whereType<String>().toList() ?? const [],
-      albumArtistIds: item.albumArtists?.whereType<String>().toList() ?? const [],
+      artistIds: item.artistItems?.map((e) => e.id).whereType<String>().where((e) => e.isNotEmpty).toList() ?? const [],
+      albumArtistIds:
+          item.albumArtists?.map((e) => e.id).whereType<String>().where((e) => e.isNotEmpty).toList() ?? const [],
       tracks: const [],
       relatedAlbums: const [],
       relatedTracks: const [],

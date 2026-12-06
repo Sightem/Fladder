@@ -86,13 +86,16 @@ extension SyncOverlayHelpers on SyncNotifier {
 
     final audioStreams = originalSource.mediaStreams?.where((s) => s.type == MediaStreamType.audio).map((stream) {
           final codecName = transcodeModel.audioCodec.name;
+          final existingCodec = stream.codec;
+          final updatedDisplayTitle = (existingCodec != null && existingCodec.isNotEmpty)
+              ? stream.displayTitle?.replaceAll(
+                  RegExp(RegExp.escape(existingCodec), caseSensitive: false),
+                  codecName,
+                )
+              : stream.displayTitle;
           return stream.copyWith(
             codec: codecName.toLowerCase(),
-            displayTitle: stream.displayTitle?.replaceAll(
-                  RegExp(stream.codec ?? '', caseSensitive: false),
-                  codecName,
-                ) ??
-                codecName,
+            displayTitle: updatedDisplayTitle ?? codecName,
           );
         }).toList() ??
         [];
@@ -146,14 +149,17 @@ extension SyncOverlayHelpers on SyncNotifier {
 
     final audioStreams = originalSource.mediaStreams?.where((s) => s.type == MediaStreamType.audio).map((stream) {
           final codecName = transcodeModel.audioCodec.name;
+          final existingCodec = stream.codec;
+          final updatedDisplayTitle = (existingCodec != null && existingCodec.isNotEmpty)
+              ? stream.displayTitle?.replaceAll(
+                  RegExp(RegExp.escape(existingCodec), caseSensitive: false),
+                  codecName.toUpperCase(),
+                )
+              : stream.displayTitle;
           return stream.copyWith(
             codec: codecName.toLowerCase(),
             bitRate: transcodeModel.maxBitrate.bitRate,
-            displayTitle: stream.displayTitle?.replaceAll(
-                  RegExp(stream.codec ?? '', caseSensitive: false),
-                  codecName.toUpperCase(),
-                ) ??
-                codecName.toUpperCase(),
+            displayTitle: updatedDisplayTitle ?? codecName.toUpperCase(),
           );
         }).toList() ??
         [];

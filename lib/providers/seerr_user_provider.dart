@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:fladder/providers/connectivity_provider.dart';
@@ -10,9 +13,13 @@ part 'seerr_user_provider.g.dart';
 
 @riverpod
 class SeerrUser extends _$SeerrUser {
+  int _requestToken = 0;
+
   @override
   SeerrUserModel? build() {
-    _fetchUser();
+    ref.watch(userProvider.select((u) => (u?.id, u?.seerrCredentials)));
+    final token = ++_requestToken;
+    Future<void>.microtask(() => _fetchUser(token));
     return null;
   }
 
@@ -22,14 +29,15 @@ class SeerrUser extends _$SeerrUser {
     return SeerrHelpers.isConfigured(creds) && !isOffline;
   }
 
-  Future<void> _fetchUser() async {
+  Future<void> _fetchUser(int token) async {
+    if (!ref.mounted || token != _requestToken) return;
     if (!_canQuerySeerr()) return;
     try {
       final api = ref.read(seerrApiProvider);
       final response = await api.me();
-      if (!ref.mounted) return;
+      if (!ref.mounted || token != _requestToken) return;
       if (response.isSuccessful && response.body is SeerrUserModel) {
-        state = response.body as SeerrUserModel;
+        state = response.body;
       }
     } catch (_) {
       // Ignore transient network/configuration failures when probing Seerr user.
@@ -37,13 +45,25 @@ class SeerrUser extends _$SeerrUser {
   }
 
   Future<SeerrUserModel?> refreshUser() async {
-    if (!_canQuerySeerr()) return null;
+    final token = ++_requestToken;
+    final creds = ref.read(userProvider)?.seerrCredentials;
+    if (!SeerrHelpers.isConfigured(creds)) {
+      if (ref.mounted) state = null;
+      return null;
+    }
+    if (ref.read(offlineStateProvider)) {
+      return state;
+    }
     try {
       final api = ref.read(seerrApiProvider);
       final response = await api.me();
+      if (!ref.mounted || token != _requestToken) return null;
       if (response.isSuccessful && response.body is SeerrUserModel) {
-        if (ref.mounted) state = response.body as SeerrUserModel;
-        return response.body as SeerrUserModel;
+        state = response.body;
+        return response.body;
+      }
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        state = null;
       }
     } catch (_) {
       // Ignore transient network/configuration failures.
@@ -52,6 +72,7 @@ class SeerrUser extends _$SeerrUser {
   }
 
   void clearUser() {
+    ++_requestToken;
     state = null;
   }
 }

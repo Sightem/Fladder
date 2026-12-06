@@ -78,6 +78,13 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   late final FocusNode _textFocus = widget.focusNode ?? FocusNode();
   late final FocusNode _wrapperFocus = FocusNode()
     ..addListener(() {
+      if (!mounted) return;
+      if (widget.enabled == false) {
+        if (hasFocus) {
+          setState(() => hasFocus = false);
+        }
+        return;
+      }
       setState(() {
         hasFocus = _wrapperFocus.hasFocus;
         if (hasFocus) {
@@ -119,8 +126,9 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   @override
   void initState() {
     super.initState();
+    _wrapperFocus.canRequestFocus = widget.enabled ?? true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || widget.enabled == false) return;
       final useCustomKeyboard = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
           ref.read(clientSettingsProvider.select((value) => !value.useSystemIME));
       if (widget.autoFocus && FocusProvider.canAutoFocus(context)) {
@@ -134,13 +142,28 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   }
 
   @override
+  void didUpdateWidget(covariant OutlinedTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.enabled != oldWidget.enabled) {
+      final isEnabled = widget.enabled ?? true;
+      _wrapperFocus.canRequestFocus = isEnabled;
+      if (!isEnabled) {
+        if (_textFocus.hasFocus) _textFocus.unfocus();
+        if (_wrapperFocus.hasFocus) _wrapperFocus.unfocus();
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isPasswordField = widget.keyboardType == TextInputType.visiblePassword;
     final useCustomKeyboard = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
         ref.watch(clientSettingsProvider.select((value) => !value.useSystemIME));
 
+    final isEnabled = widget.enabled ?? true;
     final textField = TextField(
       controller: controller,
+      enabled: widget.enabled,
       onChanged: widget.onChanged,
       focusNode: _textFocus,
       onTap: widget.onTap,
@@ -154,6 +177,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
               if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad) return;
               Future.microtask(() async {
                 await Future.delayed(const Duration(milliseconds: 125));
+                if (!mounted) return;
                 _wrapperFocus.requestFocus();
               });
             }
@@ -164,7 +188,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
       maxLines: widget.maxLines,
       inputFormatters: widget.inputFormatters,
       textAlign: widget.textAlign,
-      canRequestFocus: true,
+      canRequestFocus: isEnabled,
       decoration: widget.decoration ??
           InputDecoration(
             border: InputBorder.none,
@@ -211,7 +235,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
               child: KeyboardListener(
                 focusNode: _wrapperFocus,
                 onKeyEvent: (KeyEvent event) async {
-                  if (keyboardFocus || AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad) return;
+                  if (!isEnabled || keyboardFocus || AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad) return;
                   if (event is KeyDownEvent && acceptKeys.contains(event.logicalKey)) {
                     if (_textFocus.hasFocus) {
                       _wrapperFocus.requestFocus();
@@ -227,6 +251,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
                             widget.onChanged?.call(controller.text);
                           },
                         );
+                        if (!mounted) return;
                         widget.onSubmitted?.call(controller.text);
                         setState(() {
                           keyboardFocus = false;

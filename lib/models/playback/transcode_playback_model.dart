@@ -19,6 +19,8 @@ import 'package:fladder/util/duration_extensions.dart';
 import 'package:fladder/wrappers/media_control_wrapper.dart';
 
 class TranscodePlaybackModel extends PlaybackModel {
+  final bool forcedTranscode;
+
   TranscodePlaybackModel({
     required super.item,
     required super.media,
@@ -31,6 +33,7 @@ class TranscodePlaybackModel extends PlaybackModel {
     super.playbackQueue,
     super.queueSource,
     super.bitRateOptions,
+    this.forcedTranscode = false,
   });
 
   @override
@@ -84,7 +87,7 @@ class TranscodePlaybackModel extends PlaybackModel {
   Future<PlaybackModel?> playbackStopped(Duration position, Duration? totalDuration, Ref ref) async {
     final stopPosition = resolvedStopPosition(position, totalDuration);
 
-    await ref.read(jellyApiProvider).sessionsPlayingStoppedPost(
+    final response = await ref.read(jellyApiProvider).sessionsPlayingStoppedPost(
           body: PlaybackStopInfo(
             itemId: item.id,
             mediaSourceId: resolvedMediaSourceId,
@@ -97,7 +100,7 @@ class TranscodePlaybackModel extends PlaybackModel {
     if (effectiveDuration > Duration.zero && UserData.isPlayed(stopPosition, effectiveDuration) == true) {
       await ref.read(syncProvider.notifier).cleanupWatchedItemIfEnabled(
             item.id,
-            responseSuccessful: true,
+            responseSuccessful: response.isSuccessful,
           );
     }
 
@@ -158,6 +161,7 @@ class TranscodePlaybackModel extends PlaybackModel {
     PlaybackQueueState? playbackQueue,
     PlaybackQueueSource? queueSource,
     Map<Bitrate, bool>? bitRateOptions,
+    bool? forcedTranscode,
   }) {
     return TranscodePlaybackModel(
       item: item ?? this.item,
@@ -171,6 +175,7 @@ class TranscodePlaybackModel extends PlaybackModel {
       playbackQueue: playbackQueue ?? this.playbackQueue,
       queueSource: queueSource ?? this.queueSource,
       bitRateOptions: bitRateOptions ?? this.bitRateOptions,
+      forcedTranscode: forcedTranscode ?? this.forcedTranscode,
     );
   }
 }

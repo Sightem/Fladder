@@ -109,6 +109,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   int _vDragGeneration = 0;
 
   int? _lastSelectedSubtitleIndex;
+  String? _lastAutoSkippedSegmentId;
 
   @override
   void initState() {
@@ -122,7 +123,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   void dispose() {
     timer.cancel();
     _unlockHintTimer.cancel();
-    _deactivateSpeedBoost();
+    if (_speedBoostActive && _originalSpeed != null) {
+      _speedBoostActive = false;
+      final restoredSpeed = _originalSpeed!;
+      _originalSpeed = null;
+      try {
+        ref.read(videoPlayerProvider).setSpeed(restoredSpeed);
+      } catch (_) {}
+    }
     super.dispose();
   }
 
@@ -161,7 +169,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     ref.listen<Duration>(
       mediaPlaybackProvider.select((value) => value.position),
       (previous, next) {
-        ref.read(smartRewindProvider.notifier).onPositionChanged(next, ref.read(playBackModel)?.item.id);
+        final currentModel = ref.read(playBackModel);
+        ref.read(smartRewindProvider.notifier).onPositionChanged(next, currentModel?.item.id);
+        _checkAutoSkipSegment(next, currentModel?.mediaSegments);
       },
     );
 
@@ -341,26 +351,12 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                             Consumer(
                               builder: (context, ref, child) {
                                 final position = ref.watch(mediaPlaybackProvider.select((value) => value.position));
-                                final skippedSegments =
-                                    ref.watch(mediaPlaybackProvider.select((value) => value.skippedSegments));
                                 MediaSegment? segment = mediaSegments?.atPosition(position);
                                 SegmentVisibility forceShow =
                                     segment?.visibility(position, force: showOverlay) ?? SegmentVisibility.hidden;
                                 final segmentSkipType = ref.watch(videoPlayerSettingsProvider
                                     .select((value) => value.segmentSkipSettings[segment?.type]));
 
-                                final segmentId =
-                                    segment != null ? '${segment.type.name}_${segment.start.inMilliseconds}' : null;
-                                final wasSkipped = segmentId != null && skippedSegments.contains(segmentId);
-
-                                final autoSkip = forceShow != SegmentVisibility.hidden &&
-                                    (segmentSkipType == SegmentSkip.skip ||
-                                        (segmentSkipType == SegmentSkip.skipOnce && !wasSkipped)) &&
-                                    player.lastState?.buffering == false;
-
-                                if (autoSkip) {
-                                  skipToSegmentEnd(segment, segmentId);
-                                }
                                 return Stack(
                                   children: [
                                     Align(
@@ -1502,22 +1498,41 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     resetTimer();
   }
 
+  void _checkAutoSkipSegment(Duration position, MediaSegmentsModel? mediaSegments) {
+    final segment = mediaSegments?.atPosition(position);
+    if (segment == null) {
+      _lastAutoSkippedSegmentId = null;
+      return;
+    }
+    final visibility = segment.visibility(position, force: showOverlay);
+    if (visibility == SegmentVisibility.hidden) return;
+    final segmentSkipType = ref.read(videoPlayerSettingsProvider).segmentSkipSettings[segment.type];
+    final segmentId = '${segment.type.name}_${segment.start.inMilliseconds}';
+    final skippedSegments = ref.read(mediaPlaybackProvider).skippedSegments;
+    final wasSkipped = skippedSegments.contains(segmentId);
+    final player = ref.read(videoPlayerProvider);
+    final autoSkip = (segmentSkipType == SegmentSkip.skip ||
+            (segmentSkipType == SegmentSkip.skipOnce && !wasSkipped)) &&
+        player.lastState?.buffering == false;
+    if (autoSkip && _lastAutoSkippedSegmentId != segmentId) {
+      _lastAutoSkippedSegmentId = segmentId;
+      skipToSegmentEnd(segment, segmentId);
+    }
+  }
+
   void skipToSegmentEnd(MediaSegment? mediaSegment, String? segmentId) {
     final end = mediaSegment?.end;
     if (end != null) {
       resetTimer();
       ref.read(videoPlayerProvider).seek(end);
 
-      if (segmentId != null) {
-        Future(() {
-          if (!mounted) return;
-          final currentSkipped = ref.read(mediaPlaybackProvider).skippedSegments;
-          ref.read(mediaPlaybackProvider.notifier).update(
-                (state) => state.copyWith(
-                  skippedSegments: {...currentSkipped, segmentId},
-                ),
-              );
-        });
+      if (segmentId != null && mounted) {
+        final currentSkipped = ref.read(mediaPlaybackProvider).skippedSegments;
+        ref.read(mediaPlaybackProvider.notifier).update(
+              (state) => state.copyWith(
+                skippedSegments: {...currentSkipped, segmentId},
+              ),
+            );
       }
     }
   }
@@ -1836,6 +1851,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
       } else {
         // Multiple subtitles and no last selection -> Show selection dialog
         showSubSelection(context).then((_) {
+          if (!mounted) return;
           final newModel = ref.read(playBackModel);
           final selectedIndex = newModel?.mediaStreams?.defaultSubStreamIndex;
           if (selectedIndex != null && selectedIndex != -1) {

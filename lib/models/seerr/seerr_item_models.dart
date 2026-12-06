@@ -9,7 +9,9 @@ String? tmdbUrl(String base, String? path) {
   final trimmed = path.trim();
   if (trimmed.isEmpty) return null;
   if (hasHttpScheme(trimmed)) return trimmed;
-  return '$base$trimmed';
+  final cleanBase = base.replaceFirst(RegExp(r'/+$'), '');
+  final cleanPath = trimmed.replaceFirst(RegExp(r'^/+'), '');
+  return '$cleanBase/$cleanPath';
 }
 
 String? resolveImageUrl({
@@ -17,21 +19,22 @@ String? resolveImageUrl({
   String? serverUrl,
   String tmdbBase = _tmdbPosterBaseUrl,
 }) {
-  if (path == null || path.trim().isEmpty) return path;
+  if (path == null || path.trim().isEmpty) return null;
   final trimmed = path.trim();
 
   if (hasHttpScheme(trimmed)) {
     return trimmed;
   }
 
-  final tmdb = tmdbUrl(tmdbBase, trimmed);
-  if (tmdb != null) return tmdb;
+  if (serverUrl != null && serverUrl.trim().isNotEmpty) {
+    return resolveServerUrl(path: trimmed, serverUrl: serverUrl);
+  }
 
-  return resolveServerUrl(path: trimmed, serverUrl: serverUrl);
+  return tmdbUrl(tmdbBase, trimmed);
 }
 
 String? resolveServerUrl({required String? path, required String? serverUrl}) {
-  if (path == null || path.trim().isEmpty) return path;
+  if (path == null || path.trim().isEmpty) return null;
   final trimmed = path.trim();
 
   if (hasHttpScheme(trimmed)) {
@@ -39,10 +42,9 @@ String? resolveServerUrl({required String? path, required String? serverUrl}) {
   }
 
   if (serverUrl == null || serverUrl.trim().isEmpty) return trimmed;
-  final cleanServerUrl = serverUrl.trim();
-
-  final needsSlash = !cleanServerUrl.endsWith('/') && !trimmed.startsWith('/');
-  return '$cleanServerUrl${needsSlash ? '/' : ''}$trimmed';
+  final cleanServerUrl = serverUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+  final cleanPath = trimmed.replaceFirst(RegExp(r'^/+'), '');
+  return '$cleanServerUrl/$cleanPath';
 }
 
 ImageData? tmdbPrimaryImage({required String keyPrefix, required String? posterPath}) {

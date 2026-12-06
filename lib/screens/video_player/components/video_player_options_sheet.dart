@@ -13,6 +13,7 @@ import 'package:fladder/models/playback/direct_playback_model.dart';
 import 'package:fladder/models/playback/offline_playback_model.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/playback/transcode_playback_model.dart';
+import 'package:fladder/models/playback/tv_playback_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/audio_enhancement_provider.dart';
 import 'package:fladder/providers/pip_provider.dart';
@@ -465,7 +466,9 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
                           newIndex,
                         );
                   },
-                  playSelected: ref.read(videoPlayerProvider.notifier).playAudioQueueItem,
+                  playSelected: playbackState?.isAudioPlayback == true
+                      ? ref.read(videoPlayerProvider.notifier).playAudioQueueItem
+                      : (selected) => ref.read(playbackModelHelper).loadNewVideo(selected),
                 );
               },
             )
@@ -545,9 +548,12 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
                 DirectPlaybackModel value => value.copyWith(item: newItem),
                 TranscodePlaybackModel value => value.copyWith(item: newItem),
                 OfflinePlaybackModel value => value.copyWith(item: newItem),
+                TvPlaybackModel value => value.copyWith(item: newItem),
                 _ => null
               };
-              ref.read(playBackModel.notifier).update((state) => playbackModel);
+              if (playbackModel != null) {
+                ref.read(playBackModel.notifier).update((state) => playbackModel);
+              }
               if (context.mounted) {
                 Navigator.of(context).pop();
               }

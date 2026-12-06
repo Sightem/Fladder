@@ -36,8 +36,8 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
   }
 
   deinit {
-    disposePixelBuffer()
     disposeMPV()
+    disposePixelBuffer()
     OpenGLHelpers.deleteTextureCache(textureCache)
     OpenGLHelpers.deletePixelFormat(pixelFormat)
 
@@ -46,6 +46,11 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
     // Potential fix: use a counter, and delete it only when the counter reaches
     // zero
     OpenGLHelpers.deleteContext(context)
+  }
+
+  public func dispose() {
+    disposeMPV()
+    disposePixelBuffer()
   }
 
   public func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
@@ -96,24 +101,26 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
     mpv_render_context_set_update_callback(
       renderContext,
       { (ctx) in
-        let that = unsafeBitCast(ctx, to: TextureHW.self)
-        DispatchQueue.main.async {
-          that.updateCallback()
-        }
+        guard let ctx = ctx else { return }
+        let that = Unmanaged<TextureHW>.fromOpaque(ctx).takeUnretainedValue()
+        that.updateCallback()
       },
       UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
     )
   }
 
   private func disposeMPV() {
+    guard let ctx = renderContext else { return }
+    renderContext = nil
     CGLSetCurrentContext(context)
     defer {
       OpenGLHelpers.checkError("disposeMPV")
       CGLSetCurrentContext(nil)
     }
 
-    mpv_render_context_set_update_callback(renderContext, nil, nil)
-    mpv_render_context_free(renderContext)
+    mpv_render_context_set_update_callback(ctx, nil, nil)
+    glFinish()
+    mpv_render_context_free(ctx)
   }
 
   public func resize(_ size: CGSize) {
@@ -155,6 +162,9 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
   }
 
   public func render(_ size: CGSize) {
+    guard let renderContext = renderContext else {
+      return
+    }
     let textureContext = textureContexts.nextAvailable()
     if textureContext == nil {
       return

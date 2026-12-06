@@ -14,6 +14,38 @@ import 'package:fladder/widgets/shared/enum_selection.dart';
 import 'package:fladder/widgets/shared/filled_button_await.dart';
 import 'package:fladder/widgets/shared/item_actions.dart';
 
+List<DynamicDayOfWeek> validDynamicDaysOfWeek() => DynamicDayOfWeek.values
+    .where((day) => day != DynamicDayOfWeek.swaggerGeneratedUnknown)
+    .toList();
+
+double timeOfDayToAccessHour(TimeOfDay time) => time.hour + time.minute / 60.0;
+
+TimeOfDay accessHourToTimeOfDay(double? hourValue) {
+  if (hourValue == null || hourValue.isNaN || hourValue.isInfinite) {
+    return const TimeOfDay(hour: 0, minute: 0);
+  }
+  final clamped = hourValue.clamp(0.0, 23.99);
+  var hour = clamped.floor();
+  var minute = ((clamped - hour) * 60).round();
+  if (minute >= 60) {
+    hour = (hour + 1).clamp(0, 23);
+    minute = 0;
+  }
+  return TimeOfDay(hour: hour, minute: minute);
+}
+
+String dynamicDayOfWeekLabel(BuildContext context, DynamicDayOfWeek? day) {
+  if (day == null || day == DynamicDayOfWeek.swaggerGeneratedUnknown) {
+    return context.localized.unknown;
+  }
+  return switch (day) {
+    DynamicDayOfWeek.everyday => 'Everyday',
+    DynamicDayOfWeek.weekday => 'Weekday',
+    DynamicDayOfWeek.weekend => 'Weekend',
+    _ => day.label(context).capitalize(),
+  };
+}
+
 class AccessSchedulesEditor extends StatelessWidget {
   final String label;
   final List<AccessSchedule> schedules;
@@ -33,6 +65,7 @@ class AccessSchedulesEditor extends StatelessWidget {
       48,
       (index) => TimeOfDay(hour: index ~/ 2, minute: (index % 2) * 30),
     );
+    final validDays = validDynamicDaysOfWeek();
 
     return Container(
       constraints: const BoxConstraints(minHeight: 50, maxHeight: 250),
@@ -53,7 +86,7 @@ class AccessSchedulesEditor extends StatelessWidget {
               IconButton.filledTonal(
                 icon: const Icon(IconsaxPlusBold.add_circle),
                 onPressed: () {
-                  DynamicDayOfWeek selectedDay = DynamicDayOfWeek.values.first;
+                  DynamicDayOfWeek selectedDay = DynamicDayOfWeek.sunday;
                   TimeOfDay startTime = const TimeOfDay(hour: 8, minute: 0);
                   TimeOfDay endTime = const TimeOfDay(hour: 20, minute: 0);
                   showDialog(
@@ -72,11 +105,11 @@ class AccessSchedulesEditor extends StatelessWidget {
                               children: [
                                 EnumSelection(
                                   label: Text(context.localized.dayOfWeek),
-                                  current: selectedDay.label(context).capitalize(),
-                                  itemBuilder: (context) => DynamicDayOfWeek.values
+                                  current: dynamicDayOfWeekLabel(context, selectedDay),
+                                  itemBuilder: (context) => validDays
                                       .map(
                                         (e) => ItemActionButton(
-                                          label: Text(e.label(context).capitalize()),
+                                          label: Text(dynamicDayOfWeekLabel(context, e)),
                                           action: () {
                                             setState(() {
                                               selectedDay = e;
@@ -134,16 +167,17 @@ class AccessSchedulesEditor extends StatelessWidget {
                           ),
                           FilledButtonAwait(
                             onPressed: () {
-                              final schedule = AccessSchedule(
-                                dayOfWeek: selectedDay,
-                                startHour: startTime.hour.toDouble(),
-                                endHour: endTime.hour.toDouble(),
-                              );
-                              if (startTime.hour > endTime.hour ||
-                                  (startTime.hour == endTime.hour && startTime.minute >= endTime.minute)) {
+                              final startHour = timeOfDayToAccessHour(startTime);
+                              final endHour = timeOfDayToAccessHour(endTime);
+                              if (startHour >= endHour) {
                                 FladderSnack.show(context.localized.endTimeMustBeAfter, context: context);
                                 return;
                               }
+                              final schedule = AccessSchedule(
+                                dayOfWeek: selectedDay,
+                                startHour: startHour,
+                                endHour: endHour,
+                              );
                               onAddSchedule?.call(schedule);
                               Navigator.of(context).pop();
                             },
@@ -160,8 +194,8 @@ class AccessSchedulesEditor extends StatelessWidget {
           if (schedules.isNotEmpty)
             ...schedules.map(
               (schedule) {
-                final start = TimeOfDay(hour: schedule.startHour?.toInt() ?? 0, minute: 0);
-                final end = TimeOfDay(hour: schedule.endHour?.toInt() ?? 0, minute: 0);
+                final start = accessHourToTimeOfDay(schedule.startHour);
+                final end = accessHourToTimeOfDay(schedule.endHour);
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: SettingsListChild(
@@ -177,7 +211,7 @@ class AccessSchedulesEditor extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text((schedule.dayOfWeek?.label(context) ?? "").capitalize()),
+                                Text(dynamicDayOfWeekLabel(context, schedule.dayOfWeek)),
                                 Text(
                                   "${context.localized.formattedTime(DateTime(0, 0, 0, start.hour, start.minute))} - ${context.localized.formattedTime(DateTime(0, 0, 0, end.hour, end.minute))}",
                                 ),
@@ -249,36 +283,9 @@ class TagsEditor extends StatelessWidget {
                 onPressed: () {
                   showDialog(
                     context: context,
-                    builder: (context) {
-                      TextEditingController tagController = TextEditingController();
-                      return AlertDialog(
-                        title: Text(context.localized.addTag),
-                        content: SizedBox(
-                          height: 75,
-                          child: OutlinedTextField(
-                            controller: tagController,
-                            label: context.localized.tag(1),
-                            onSubmitted: (value) {
-                              onTagAdded(value);
-                              Navigator.of(context).pop();
-                            },
-                          ),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.of(context).pop(),
-                            child: Text(context.localized.cancel),
-                          ),
-                          FilledButtonAwait(
-                            onPressed: () {
-                              onTagAdded(tagController.text);
-                              Navigator.of(context).pop();
-                            },
-                            child: Text(context.localized.create),
-                          )
-                        ],
-                      );
-                    },
+                    builder: (context) => _AddTagDialog(
+                      onTagAdded: onTagAdded,
+                    ),
                   );
                 },
                 icon: const Icon(IconsaxPlusBold.add_circle),
@@ -310,6 +317,61 @@ class TagsEditor extends StatelessWidget {
             )
         ],
       ),
+    );
+  }
+}
+
+class _AddTagDialog extends StatefulWidget {
+  final Function(String newTag) onTagAdded;
+
+  const _AddTagDialog({
+    required this.onTagAdded,
+  });
+
+  @override
+  State<_AddTagDialog> createState() => _AddTagDialogState();
+}
+
+class _AddTagDialogState extends State<_AddTagDialog> {
+  final TextEditingController _tagController = TextEditingController();
+
+  @override
+  void dispose() {
+    _tagController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final trimmed = _tagController.text.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    widget.onTagAdded(trimmed);
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(context.localized.addTag),
+      content: SizedBox(
+        height: 75,
+        child: OutlinedTextField(
+          controller: _tagController,
+          label: context.localized.tag(1),
+          onSubmitted: (_) => _submit(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.localized.cancel),
+        ),
+        FilledButtonAwait(
+          onPressed: _submit,
+          child: Text(context.localized.create),
+        ),
+      ],
     );
   }
 }

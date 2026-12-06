@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:dynamic_color/dynamic_color.dart';
@@ -9,6 +12,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:fladder/models/items/photos_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
+import 'package:fladder/providers/arguments_provider.dart';
 import 'package:fladder/providers/settings/photo_view_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
@@ -56,8 +60,8 @@ class PhotoViewerControls extends ConsumerStatefulWidget {
 
 class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with WindowListener {
   final Throttler throttler = Throttler(duration: const Duration(milliseconds: 130));
+  late final bool _isHtpcMode = ref.read(argumentsStateProvider.select((value) => value.htpcMode));
 
-  final controller = TextEditingController();
   late final timerController = RestartableTimerController(
       ref.read(photoViewSettingsProvider).timer, const Duration(milliseconds: 32),
       onTimeout: () => widget.onAdvance());
@@ -83,8 +87,12 @@ class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with
   @override
   void dispose() {
     timerController.dispose();
-    if (context.mounted) {
-      fullScreenHelper.closeFullScreen(ref);
+    if (!_isHtpcMode && !kIsWeb) {
+      unawaited(
+        windowManager.isFullScreen().then((isFullScreen) {
+          if (isFullScreen) return windowManager.setFullScreen(false);
+        }).catchError((_) {}),
+      );
     }
     windowManager.removeListener(this);
     super.dispose();
@@ -159,7 +167,9 @@ class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with
                                           borderRadius: BorderRadius.circular(8),
                                           color: Theme.of(context).colorScheme.onPrimary),
                                       child: SquareProgressIndicator(
-                                        value: widget.currentIndex / (totalItemCount - 1),
+                                        value: totalItemCount > 1
+                                            ? (widget.currentIndex / (totalItemCount - 1)).clamp(0.0, 1.0)
+                                            : 1.0,
                                         borderRadius: 7,
                                         clockwise: false,
                                         color: Theme.of(context).colorScheme.primary,
@@ -313,12 +323,11 @@ class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with
   }
 
   Future<void> markAsFavourite() async {
-    final response =
-        await ref.read(userProvider.notifier).setAsFavorite(!widget.photo.userData.isFavourite, widget.photo.id);
+    final targetValue = !widget.photo.userData.isFavourite;
+    final response = await ref.read(userProvider.notifier).setAsFavorite(targetValue, widget.photo.id);
 
-    if (response?.isSuccessful == false) return;
+    if (!mounted || response?.isSuccessful == false) return;
 
-    widget.onPhotoChanged(widget.photo
-        .copyWith(userData: widget.photo.userData.copyWith(isFavourite: !widget.photo.userData.isFavourite)));
+    widget.onPhotoChanged(widget.photo.copyWith(userData: widget.photo.userData.copyWith(isFavourite: targetValue)));
   }
 }

@@ -35,7 +35,7 @@ class SpecialFeatureModel extends ItemStreamModel with SpecialFeatureModelMappab
   });
 
   @override
-  String? detailedName(AppLocalizations l10n) => "${subTextShort(l10n)} - $name";
+  String? detailedName(AppLocalizations l10n) => name;
 
   @override
   SeriesModel get parentBaseModel => SeriesModel(

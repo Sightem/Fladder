@@ -14,30 +14,59 @@ class SearchNotifier extends StateNotifier<SearchModel> {
   SearchNotifier(this.ref) : super(SearchModel());
 
   final Ref ref;
+  int _requestId = 0;
 
   late final JellyService api = ref.read(jellyApiProvider);
 
   Future<Response?> searchQuery() async {
-    if (state.searchQuery.isEmpty) return null;
-    state = state.copyWith(loading: true);
-    final response = await api.itemsGet(
-      recursive: true,
-      searchTerm: state.searchQuery,
-    );
+    final query = state.searchQuery.trim();
+    if (query.isEmpty) {
+      _requestId++;
+      state = state.copyWith(
+        loading: false,
+        resultCount: 0,
+        results: const {},
+      );
+      return null;
+    }
 
-    state = state.copyWith(
-      resultCount: response.body?.totalRecordCount ?? 0,
-      results: (response.body?.items)?.groupedItems,
-    );
-    state = state.copyWith(loading: false);
-    return response;
+    final requestId = ++_requestId;
+    state = state.copyWith(loading: true);
+    try {
+      final response = await api.itemsGet(
+        recursive: true,
+        searchTerm: query,
+      );
+      if (!mounted || _requestId != requestId) return null;
+
+      state = state.copyWith(
+        resultCount: response.body?.totalRecordCount ?? 0,
+        results: response.body?.items.groupedItems ?? const {},
+      );
+      return response;
+    } finally {
+      if (mounted && _requestId == requestId) {
+        state = state.copyWith(loading: false);
+      }
+    }
   }
 
   void setQuery(String searchQuery) {
+    if (searchQuery.trim().isEmpty) {
+      _requestId++;
+      state = state.copyWith(
+        searchQuery: searchQuery,
+        loading: false,
+        resultCount: 0,
+        results: const {},
+      );
+      return;
+    }
     state = state.copyWith(searchQuery: searchQuery);
   }
 
   void clear() {
+    _requestId++;
     state = SearchModel();
   }
 }

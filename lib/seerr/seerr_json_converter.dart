@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer';
 
 import 'package:chopper/chopper.dart';
+import 'package:http/http.dart' as http;
 
 import 'seerr_models.dart';
 
@@ -57,7 +59,9 @@ class SeerrJsonConverter extends JsonConverter {
   FutureOr<Response<ResultType>> convertResponse<ResultType, Item>(
     Response response,
   ) async {
-    if (response.bodyString.isEmpty) return response.copyWith();
+    if (response.bodyString.trim().isEmpty) {
+      return Response<ResultType>(response.base, null, error: response.error);
+    }
 
     try {
       final dynamic decodedBody = response.body is String ? jsonDecode(response.body as String) : response.body;
@@ -71,8 +75,15 @@ class SeerrJsonConverter extends JsonConverter {
 
       return response.copyWith<ResultType>(body: convertedData);
     } catch (e, stackTrace) {
-      print('Serialization Error: $e\n$stackTrace');
-      return response.copyWith<ResultType>(body: null, bodyError: e);
+      log('Seerr serialization error: $e', stackTrace: stackTrace);
+      final errorBase = http.Response(
+        response.bodyString,
+        502,
+        headers: response.base.headers,
+        reasonPhrase: 'Invalid JSON response from Seerr',
+        request: response.base.request,
+      );
+      return Response<ResultType>(errorBase, null, error: e);
     }
   }
 

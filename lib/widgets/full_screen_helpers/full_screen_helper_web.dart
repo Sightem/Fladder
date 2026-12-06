@@ -12,8 +12,10 @@ class FullScreenHelper implements FullScreenWrapper {
   @override
   Future<void> closeFullScreen(WidgetRef ref) async {
     if (html.document.fullscreenElement != null) {
-      html.document.exitFullscreen();
-      await Future.delayed(const Duration(milliseconds: 500));
+      try {
+        await html.document.exitFullscreen().toDart;
+      } catch (_) {}
+      if (!ref.context.mounted) return;
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(fullScreen: false));
     }
   }
@@ -22,13 +24,14 @@ class FullScreenHelper implements FullScreenWrapper {
   Future<void> toggleFullScreen(WidgetRef ref) async {
     final isFullScreen = html.document.fullscreenElement != null;
 
-    if (isFullScreen) {
-      html.document.exitFullscreen();
-      //Wait for 1 second
-      await Future.delayed(const Duration(seconds: 1));
-    } else {
-      await html.document.documentElement?.requestFullscreen().toDart;
-    }
+    try {
+      if (isFullScreen) {
+        await html.document.exitFullscreen().toDart;
+      } else {
+        await html.document.documentElement?.requestFullscreen().toDart;
+      }
+    } catch (_) {}
+    if (!ref.context.mounted) return;
     ref
         .read(mediaPlaybackProvider.notifier)
         .update((state) => state.copyWith(fullScreen: html.document.fullscreenElement != null));

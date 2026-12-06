@@ -40,7 +40,7 @@ class FocusProvider extends InheritedWidget {
 
   @override
   bool updateShouldNotify(FocusProvider oldWidget) {
-    return oldWidget.hasFocus != hasFocus;
+    return oldWidget.hasFocus != hasFocus || oldWidget.autoFocus != autoFocus;
   }
 }
 
@@ -101,21 +101,22 @@ class FocusButtonState extends State<FocusButton> {
       if (result == KeyEventResult.handled) return result;
     }
 
-    if (acceptKeys.contains(event.logicalKey)) {
+    if (acceptKeys.contains(event.logicalKey) && (widget.onTap != null || widget.onLongPress != null)) {
       if (event is KeyDownEvent) {
-        if (_keyDownActive) return KeyEventResult.ignored;
+        if (_keyDownActive) return KeyEventResult.handled;
         _keyDownActive = true;
         _startLongPressTimer();
+        return KeyEventResult.handled;
       } else if (event is KeyUpEvent) {
         if (!_keyDownActive) return KeyEventResult.ignored;
         if (_longPressTriggered) {
           _resetKeyState();
-
-          return KeyEventResult.ignored;
+          return KeyEventResult.handled;
         }
         _cancelLongPressTimer();
         _keyDownActive = false;
         widget.onTap?.call();
+        return KeyEventResult.handled;
       }
     }
     return KeyEventResult.ignored;
@@ -143,8 +144,23 @@ class FocusButtonState extends State<FocusButton> {
   }
 
   @override
+  void didUpdateWidget(covariant FocusButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      if (oldWidget.focusNode == null) {
+        if (lastMainFocus == focusNode) {
+          lastMainFocus = null;
+        }
+        focusNode.dispose();
+      }
+      focusNode = widget.focusNode ?? FocusNode();
+    }
+  }
+
+  @override
   void dispose() {
     _resetKeyState();
+    onHover.dispose();
     if (lastMainFocus == focusNode) {
       lastMainFocus = null;
     }
@@ -187,6 +203,9 @@ class FocusButtonState extends State<FocusButton> {
         canRequestFocus: widget.onTap != null || widget.onLongPress != null || widget.onSecondaryTapDown != null,
         skipTraversal: widget.onTap == null && widget.onLongPress == null && widget.onSecondaryTapDown != null,
         onFocusChange: (value) {
+          if (!value) {
+            _resetKeyState();
+          }
           widget.onFocusChanged?.call(value);
           if (value) {
             lastMainFocus = focusNode;

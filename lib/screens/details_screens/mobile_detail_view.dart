@@ -244,7 +244,6 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
         item: details,
         content: (sheetContext, scrollController) => ListView(
           controller: scrollController,
-          physics: const NeverScrollableScrollPhysics(),
           shrinkWrap: true,
           children: details
               .generateActions(
@@ -271,6 +270,7 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
         activeSeasonNumber: activeSeason,
         seerrPoster: seerrPoster,
         onSeerrMutated: () {
+          if (!mounted) return;
           if (seerrKey != null) ref.invalidate(itemSeerrPosterProvider(seerrKey));
           widget.onRefresh();
         },
@@ -559,8 +559,6 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
                 itemBuilder: (context, index) {
                   final ep = seasonEpisodes[index];
                   final progressFraction = (ep.progress / 100).clamp(0.0, 1.0);
-                  final epSynced = ref.watch(syncedItemProvider(ep)).value;
-                  final canDownloadEp = epSynced != null || (canDownload && ep.canDownload == true);
                   final runtimeStr = _formatRuntime(ep.overview.runTime);
                   final watchedMins = ep.overview.runTime != null && ep.progress > 0
                       ? ((ep.overview.runTime!.inMinutes * (ep.progress / 100)).round())
@@ -658,20 +656,27 @@ class _MobileSeriesDetailViewState extends ConsumerState<MobileSeriesDetailView>
                                   ],
                                 ),
                               ),
-                              if (canDownloadEp)
-                                FladderCircularIconButton(
-                                  icon: epSynced != null ? LucideIcons.check : LucideIcons.download,
-                                  tooltip: epSynced != null ? 'Downloaded' : 'Download episode',
-                                  iconSize: 18,
-                                  iconColor: epSynced != null ? FladderPalette.textPrimary : FladderPalette.textSecondary,
-                                  onTap: () async {
-                                    if (epSynced != null) {
-                                      FladderSnack.show('Already downloaded offline', context: context);
-                                    } else {
-                                      await ref.read(syncProvider.notifier).addSyncItem(context, ep);
-                                    }
-                                  },
-                                ),
+                              Consumer(
+                                builder: (context, itemRef, _) {
+                                  final epSynced = itemRef.watch(syncedItemProvider(ep)).value;
+                                  final canDownloadEp = epSynced != null || (canDownload && ep.canDownload == true);
+                                  if (!canDownloadEp) return const SizedBox.shrink();
+                                  return FladderCircularIconButton(
+                                    icon: epSynced != null ? LucideIcons.check : LucideIcons.download,
+                                    tooltip: epSynced != null ? 'Downloaded' : 'Download episode',
+                                    iconSize: 18,
+                                    iconColor:
+                                        epSynced != null ? FladderPalette.textPrimary : FladderPalette.textSecondary,
+                                    onTap: () async {
+                                      if (epSynced != null) {
+                                        FladderSnack.show('Already downloaded offline', context: context);
+                                      } else {
+                                        await itemRef.read(syncProvider.notifier).addSyncItem(context, ep);
+                                      }
+                                    },
+                                  );
+                                },
+                              ),
                             ],
                           ),
                           if (ep.overview.summary.isNotEmpty) ...[
@@ -781,6 +786,7 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
     final hLeft = 16 + mediaPadding.left;
     final hRight = 16 + mediaPadding.right;
     final hasChapters = details.chapters.isNotEmpty;
+    final effectiveTab = (!hasChapters && _activeTab == _MovieDetailTab.chapters) ? _MovieDetailTab.details : _activeTab;
 
     void openMoreSheet() {
       showBottomSheetPill(
@@ -788,7 +794,6 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
         item: details,
         content: (sheetContext, scrollController) => ListView(
           controller: scrollController,
-          physics: const NeverScrollableScrollPhysics(),
           shrinkWrap: true,
           children: details
               .generateActions(
@@ -997,7 +1002,7 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
             child: Padding(
               padding: EdgeInsets.fromLTRB(hLeft, 18, hRight, 14),
               child: _SegmentedUnderlineTabs<_MovieDetailTab>(
-                selected: _activeTab,
+                selected: effectiveTab,
                 onSelected: (tab) => setState(() => _activeTab = tab),
                 tabs: [
                   const (_MovieDetailTab.moreLikeThis, 'More Like This'),
@@ -1007,12 +1012,12 @@ class _MobileMovieDetailViewState extends ConsumerState<MobileMovieDetailView> {
               ),
             ),
           ),
-          if (_activeTab == _MovieDetailTab.moreLikeThis)
+          if (effectiveTab == _MovieDetailTab.moreLikeThis)
             _MoreLikeThisSliver(
               libraryRelated: details.related,
               seerrRelated: [...details.seerrRecommended, ...details.seerrRelated],
             )
-          else if (_activeTab == _MovieDetailTab.chapters && hasChapters)
+          else if (effectiveTab == _MovieDetailTab.chapters && hasChapters)
             SliverList.separated(
               itemCount: details.chapters.length,
               separatorBuilder: (_, _) => const SizedBox(height: 10),

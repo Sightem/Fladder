@@ -33,6 +33,7 @@ class CustomTooltipState extends State<CustomTooltip> {
     _tooltipTimer?.cancel();
 
     _tooltipTimer = Timer(widget.showDelay, () {
+      if (!mounted) return;
       if (_overlayEntry == null) {
         _overlayEntry = _createOverlayEntry();
         Overlay.of(context).insert(_overlayEntry!);
@@ -42,8 +43,14 @@ class CustomTooltipState extends State<CustomTooltip> {
 
   void _hideTooltip() {
     _tooltipTimer?.cancel();
-    _overlayEntry?.remove();
+    final entry = _overlayEntry;
     _overlayEntry = null;
+    if (entry != null) {
+      if (entry.mounted) {
+        entry.remove();
+      }
+      entry.dispose();
+    }
   }
 
   OverlayEntry _createOverlayEntry() {

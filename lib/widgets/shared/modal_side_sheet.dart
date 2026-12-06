@@ -77,13 +77,14 @@ class Sheet extends StatelessWidget {
     final size = mediaQuery.size;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final directionalPadding = EdgeInsetsDirectional.fromSTEB(
-      mediaQuery.padding.left,
-      mediaQuery.padding.top,
-      mediaQuery.padding.right,
-      mediaQuery.padding.bottom,
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final resolvedPadding = mediaQuery.padding.copyWith(
+      left: isRtl ? mediaQuery.padding.left : 0,
+      right: isRtl ? 0 : mediaQuery.padding.right,
+      top: 0,
     );
-    final resolvedPadding = directionalPadding.copyWith(start: 0, top: 0).resolve(Directionality.of(context));
+    final maxWidth = (size.width <= 600 ? size.width : 400.0).clamp(0.0, double.infinity).toDouble();
+    final minWidth = maxWidth < 256.0 ? maxWidth : 256.0;
 
     return MediaQuery(
       data: mediaQuery.copyWith(padding: resolvedPadding),
@@ -96,8 +97,8 @@ class Sheet extends StatelessWidget {
           padding: resolvedPadding,
           child: Container(
             constraints: BoxConstraints(
-              minWidth: 256,
-              maxWidth: size.width <= 600 ? size.width : 400,
+              minWidth: minWidth,
+              maxWidth: maxWidth,
               minHeight: size.height,
               maxHeight: size.height,
             ),

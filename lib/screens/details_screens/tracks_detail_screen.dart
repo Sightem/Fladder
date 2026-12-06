@@ -1,13 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:async/async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/items/audio_model.dart';
-import 'package:fladder/models/playback/playback_queue_source.dart';
+import 'package:fladder/models/playback/playback_model.dart';
+import 'package:fladder/providers/video_player_provider.dart';
+import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/screens/shared/media/track_list.dart';
-import 'package:fladder/util/item_base_model/play_item_helpers.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/widgets/shared/selectable_icon_button.dart';
 
@@ -52,14 +54,56 @@ class _TracksDetailsScreenState extends ConsumerState<TracksDetailsScreen> {
   Future<void> _loadTracks() async {
     try {
       final fetchedTracks = await widget.queueSource.fetchQueue(ref.read);
+      if (!mounted) return;
       setState(() {
         tracks = fetchedTracks.whereType<AudioModel>().toList();
       });
-    } finally {
+    } catch (_) {
+      if (!mounted) return;
       setState(() {
-        isLoading = false;
+        tracks = [];
       });
+    } finally {
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
     }
+  }
+
+  Future<void> _playFromIndex(BuildContext context, int startIndex) async {
+    if (tracks.isEmpty) return;
+    final clampedIndex = startIndex.clamp(0, tracks.length - 1);
+    final queue = tracks.cast<ItemBaseModel>().toList();
+    final selectedTrack = tracks[clampedIndex];
+
+    final op = CancelableOperation.fromFuture(
+      ref.read(playbackModelHelper).createPlaybackModel(
+            context.mounted ? context : null,
+            selectedTrack,
+            libraryQueue: queue,
+            queueSource: widget.queueSource,
+          ),
+    );
+
+    final model = await op.valueOrCancellation(null);
+    if (op.isCanceled || model == null) {
+      if (!op.isCanceled && context.mounted) {
+        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+      }
+      return;
+    }
+
+    final actualStartPosition = await model.startDuration() ?? Duration.zero;
+    if (!mounted) return;
+
+    await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
+          model,
+          queue,
+          clampedIndex,
+          actualStartPosition,
+        );
   }
 
   @override
@@ -92,8 +136,10 @@ class _TracksDetailsScreenState extends ConsumerState<TracksDetailsScreen> {
                   onPressed: isLoading || tracks.isEmpty
                       ? null
                       : () async {
-                          await widget.queueSource.play(context, ref);
-                          Navigator.of(context).pop();
+                          await _playFromIndex(context, 0);
+                          if (context.mounted) {
+                            Navigator.of(context).pop();
+                          }
                         },
                   selected: false,
                   icon: IconsaxPlusBold.play,
@@ -111,8 +157,11 @@ class _TracksDetailsScreenState extends ConsumerState<TracksDetailsScreen> {
                     tracks: tracks,
                     showHeader: false,
                     onTrackPlayTap: (track) async {
-                      await widget.queueSource.play(context, ref);
-                      Navigator.of(context).pop();
+                      final tappedIndex = tracks.indexWhere((element) => element.id == track.id);
+                      await _playFromIndex(context, tappedIndex >= 0 ? tappedIndex : 0);
+                      if (context.mounted) {
+                        Navigator.of(context).pop();
+                      }
                     },
                   ),
                 ),

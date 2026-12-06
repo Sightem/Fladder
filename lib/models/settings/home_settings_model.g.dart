@@ -8,23 +8,20 @@ part of 'home_settings_model.dart';
 
 _HomeSettingsModel _$HomeSettingsModelFromJson(Map<String, dynamic> json) =>
     _HomeSettingsModel(
-      screenLayouts:
-          (json['screenLayouts'] as List<dynamic>?)
-              ?.map((e) => $enumDecode(_$LayoutModeEnumMap, e))
-              .toSet() ??
-          const {...LayoutMode.values},
-      layoutStates:
-          (json['layoutStates'] as List<dynamic>?)
-              ?.map((e) => $enumDecode(_$ViewSizeEnumMap, e))
-              .toSet() ??
-          const {...ViewSize.values},
+      screenLayouts: _screenLayoutsFromJson(json['screenLayouts']),
+      layoutStates: _layoutStatesFromJson(json['layoutStates']),
       homeBanner:
-          $enumDecodeNullable(_$HomeBannerEnumMap, json['homeBanner']) ??
+          $enumDecodeNullable(
+            _$HomeBannerEnumMap,
+            json['homeBanner'],
+            unknownValue: HomeBanner.carousel,
+          ) ??
           HomeBanner.carousel,
       carouselSettings:
           $enumDecodeNullable(
             _$HomeCarouselSettingsEnumMap,
             json['carouselSettings'],
+            unknownValue: HomeCarouselSettings.combined,
           ) ??
           HomeCarouselSettings.combined,
       nextUp:

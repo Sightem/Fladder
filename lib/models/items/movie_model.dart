@@ -94,39 +94,6 @@ class MovieModel extends ItemStreamModel with MovieModelMappable {
   bool get syncAble => true;
 
   factory MovieModel.fromBaseDto(dto.BaseItemDto item, Ref? ref) {
-    if (ref == null) {
-      return MovieModel(
-        name: item.name ?? "",
-        id: item.id ?? "",
-        childCount: item.childCount,
-        overview: OverviewModel(
-          summary: item.overview ?? "",
-          yearAired: item.productionYear,
-          productionYear: item.productionYear,
-          dateAdded: item.dateCreated,
-          genres: item.genres ?? [],
-        ),
-        userData: UserData.fromDto(item.userData),
-        parentId: item.parentId,
-        playlistId: item.playlistItemId,
-        sortName: item.sortName ?? "",
-        status: item.status ?? "",
-        originalTitle: item.originalTitle ?? "",
-        images: null,
-        primaryRatio: item.primaryImageAspectRatio,
-        chapters: const [],
-        premiereDate: item.premiereDate ?? DateTime.now(),
-        parentImages: null,
-        canDelete: item.canDelete,
-        canDownload: item.canDownload,
-        mediaStreams: MediaStreamsModel(versionStreams: []),
-        seerrRelated: const [],
-        seerrRecommended: const [],
-        providerIds: item.providerIds,
-        jellyType: item.type,
-      );
-    }
-
     return MovieModel(
       name: item.name ?? "",
       id: item.id ?? "",
@@ -138,14 +105,16 @@ class MovieModel extends ItemStreamModel with MovieModelMappable {
       sortName: item.sortName ?? "",
       status: item.status ?? "",
       originalTitle: item.originalTitle ?? "",
-      images: ImagesData.fromBaseItem(item, ref),
+      images: ref != null ? ImagesData.fromBaseItem(item, ref) : null,
       primaryRatio: item.primaryImageAspectRatio,
-      chapters: Chapter.chaptersFromInfo(item.id ?? "", item.chapters ?? [], ref),
+      chapters: ref != null ? Chapter.chaptersFromInfo(item.id ?? "", item.chapters ?? [], ref) : const [],
       premiereDate: item.premiereDate ?? DateTime.now(),
-      parentImages: ImagesData.fromBaseItemParent(item, ref),
+      parentImages: ref != null ? ImagesData.fromBaseItemParent(item, ref) : null,
       canDelete: item.canDelete,
       canDownload: item.canDownload,
-      mediaStreams: MediaStreamsModel.fromMediaStreamsList(item.mediaSources, ref),
+      mediaStreams: ref != null
+          ? MediaStreamsModel.fromMediaStreamsList(item.mediaSources, ref)
+          : MediaStreamsModel(versionStreams: []),
       seerrRelated: const [],
       seerrRecommended: const [],
       providerIds: item.providerIds,

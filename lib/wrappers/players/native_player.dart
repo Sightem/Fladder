@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:collection/collection.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:fladder/models/items/media_streams_model.dart';
@@ -181,13 +182,18 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
           [],
       segments: model.mediaSegments?.segments
               .map(
-                (e) => MediaSegment(
-                  type: MediaSegmentType.values.firstWhere((element) => element.name == e.type.name),
-                  name: context != null ? e.type.label(context) : e.type.name,
-                  start: e.start.inMilliseconds,
-                  end: e.end.inMilliseconds,
-                ),
+                (e) {
+                  final type = MediaSegmentType.values.firstWhereOrNull((element) => element.name == e.type.name);
+                  if (type == null) return null;
+                  return MediaSegment(
+                    type: type,
+                    name: context != null ? e.type.label(context) : e.type.name,
+                    start: e.start.inMilliseconds,
+                    end: e.end.inMilliseconds,
+                  );
+                },
               )
+              .nonNulls
               .toList() ??
           [],
       trickPlayModel: model.trickPlay != null

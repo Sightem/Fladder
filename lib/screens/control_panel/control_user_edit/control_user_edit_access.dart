@@ -63,36 +63,47 @@ class UserAccessTab extends ConsumerWidget {
                 SettingsListTileCheckbox(
                   label: Text(context.localized.enableAllDevices),
                   onChanged: (value) {
+                    final validDeviceIds = devices
+                        .map((e) => e.id)
+                        .whereType<String>()
+                        .where((id) => id.isNotEmpty)
+                        .toList();
                     if (value == false) {
-                      provider.updateSelectedUserPolicy(
+                      return provider.updateSelectedUserPolicy(
                         currentPolicy?.copyWith(
                           enableAllDevices: value,
-                          enabledDevices: [],
+                          enabledDevices: validDeviceIds,
                         ),
                       );
                     }
                     return provider.updateSelectedUserPolicy(
                       currentPolicy?.copyWith(
                         enableAllDevices: value,
-                        enabledDevices: value == false ? devices.map((e) => e.id ?? "").toList() : [],
+                        enabledDevices: [],
                       ),
                     );
                   },
                   value: currentPolicy?.enableAllDevices ?? false,
                 ),
                 if (currentPolicy?.enableAllDevices == false)
-                  ...devices.map(
-                    (device) => SettingsListTileCheckbox(
-                      label: Text("${device.name ?? ""} - ${device.appName ?? ""}"),
-                      onChanged: (value) => provider.updateSelectedUserPolicy(
-                        currentPolicy?.copyWith(
-                          enabledDevices: currentPolicy?.enabledDevices?.contains(device.id) == true
-                              ? (currentPolicy?.enabledDevices ?? []).where((id) => id != device.id).toList()
-                              : [...(currentPolicy?.enabledDevices ?? []), device.id ?? ""],
+                  ...devices.where((d) => d.id != null && d.id!.isNotEmpty).map(
+                    (device) {
+                      final deviceId = device.id!;
+                      final existing = (currentPolicy?.enabledDevices ?? [])
+                          .where((id) => id.isNotEmpty)
+                          .toList();
+                      return SettingsListTileCheckbox(
+                        label: Text("${device.name ?? ""} - ${device.appName ?? ""}"),
+                        onChanged: (value) => provider.updateSelectedUserPolicy(
+                          currentPolicy?.copyWith(
+                            enabledDevices: existing.contains(deviceId)
+                                ? existing.where((id) => id != deviceId).toList()
+                                : [...existing, deviceId],
+                          ),
                         ),
-                      ),
-                      value: currentPolicy?.enabledDevices?.contains(device.id) ?? false,
-                    ),
+                        value: existing.contains(deviceId),
+                      );
+                    },
                   )
               ],
             )

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer';
 
 import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,11 +8,9 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:fladder/models/favourites_model.dart';
 import 'package:fladder/models/item_base_model.dart';
-import 'package:fladder/models/view_model.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/jellyfin_websocket_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
-import 'package:fladder/providers/views_provider.dart';
 import 'package:fladder/util/item_base_model/item_base_model_extensions.dart';
 
 final favouritesProvider = StateNotifierProvider<FavouritesNotifier, FavouritesModel>((ref) {
@@ -31,6 +30,20 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
 
   bool _fetched = false;
   Timer? _refreshTimer;
+  int _fetchGeneration = 0;
+
+  static const _favouriteKinds = [
+    BaseItemKind.movie,
+    BaseItemKind.episode,
+    BaseItemKind.series,
+    BaseItemKind.video,
+    BaseItemKind.photo,
+    BaseItemKind.book,
+    BaseItemKind.photoalbum,
+    BaseItemKind.musicalbum,
+    BaseItemKind.audio,
+  ];
+  static const _maxConcurrency = 4;
 
   @override
   void dispose() {
@@ -49,51 +62,54 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
     };
     if (!affected) return;
     _refreshTimer?.cancel();
-    _refreshTimer = Timer(const Duration(milliseconds: 750), () => unawaited(fetchFavourites()));
+    _refreshTimer = Timer(const Duration(milliseconds: 750), () {
+      if (!mounted) return;
+      unawaited(fetchFavourites());
+    });
   }
 
   Future<void> fetchFavourites() async {
-    try {
-      if (state.loading) return;
+    if (state.loading) return;
 
+    final generation = ++_fetchGeneration;
+    state = state.copyWith(loading: true);
+    try {
+      await _fetchMoviesAndSeries(generation);
+      if (!mounted || _fetchGeneration != generation) return;
+      await _fetchPeople(generation);
+      if (!mounted || _fetchGeneration != generation) return;
       _fetched = true;
-      state = state.copyWith(loading: true);
-      await _fetchMoviesAndSeries();
-      await _fetchPeople();
     } finally {
-      state = state.copyWith(loading: false);
+      if (mounted && _fetchGeneration == generation) {
+        state = state.copyWith(loading: false);
+      }
     }
   }
 
-  Future<void> _fetchMoviesAndSeries() async {
-    final views = ref.read(viewsProvider);
+  Future<void> _fetchMoviesAndSeries(int generation) async {
+    final results = List<List<ItemBaseModel>>.filled(_favouriteKinds.length, const []);
+    var nextIndex = 0;
 
-    final mappedList = await Future.wait(views.dashboardViews.map((viewModel) => _loadLibrary(viewModel: viewModel)));
+    Future<void> worker() async {
+      while (mounted && _fetchGeneration == generation) {
+        final index = nextIndex++;
+        if (index >= _favouriteKinds.length) return;
+        final kind = _favouriteKinds[index];
+        try {
+          final items = await fetchTypes(null, [kind]);
+          if (!mounted || _fetchGeneration != generation) return;
+          results[index] = items;
+        } catch (e) {
+          log('Failed to fetch favourites for $kind: $e');
+        }
+      }
+    }
 
-    state = state.copyWith(
-        favourites: (mappedList
-                .expand((innerList) => innerList ?? [])
-                .where((item) => item != null)
-                .cast<ItemBaseModel>()
-                .toList())
-            .groupedItems);
-  }
+    await Future.wait(List.generate(_maxConcurrency, (_) => worker()));
+    if (!mounted || _fetchGeneration != generation) return;
 
-  Future<List<ItemBaseModel>?> _loadLibrary({ViewModel? viewModel}) async {
-    final kinds = [
-      BaseItemKind.movie,
-      BaseItemKind.episode,
-      BaseItemKind.series,
-      BaseItemKind.video,
-      BaseItemKind.photo,
-      BaseItemKind.book,
-      BaseItemKind.photoalbum,
-      BaseItemKind.musicalbum,
-      BaseItemKind.audio,
-    ];
-    final futures = kinds.map((kind) => fetchTypes(viewModel?.id, [kind])).toList();
-    final results = await Future.wait(futures);
-    return results.expand((list) => list).toList();
+    final combined = results.expand((list) => list).toList();
+    state = state.copyWith(favourites: combined.groupedItems);
   }
 
   Future<List<ItemBaseModel>> fetchTypes(String? id, List<BaseItemKind>? includeItemTypes) async {
@@ -116,13 +132,19 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
         [];
   }
 
-  Future<Response<List<ItemBaseModel>>?> _fetchPeople() async {
-    final response = await api.personsGet(
-      limit: 20,
-      isFavorite: true,
-    );
-    state = state.copyWith(people: response.body ?? []);
-    return response;
+  Future<Response<List<ItemBaseModel>>?> _fetchPeople(int generation) async {
+    try {
+      final response = await api.personsGet(
+        limit: 20,
+        isFavorite: true,
+      );
+      if (!mounted || _fetchGeneration != generation) return null;
+      state = state.copyWith(people: response.body ?? []);
+      return response;
+    } catch (e) {
+      log('Failed to fetch favourite people: $e');
+      return null;
+    }
   }
 
   void setSearch(String value) {
@@ -130,6 +152,9 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
   }
 
   void clear() {
+    _fetchGeneration++;
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
     _fetched = false;
     state = FavouritesModel();
   }

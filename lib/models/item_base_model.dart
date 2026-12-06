@@ -28,6 +28,7 @@ import 'package:fladder/models/items/photos_model.dart';
 import 'package:fladder/models/items/playlist_model.dart';
 import 'package:fladder/models/items/season_model.dart';
 import 'package:fladder/models/items/series_model.dart';
+import 'package:fladder/models/items/special_feature_model.dart';
 import 'package:fladder/models/items/watched_state.dart';
 import 'package:fladder/models/library_filter_model.dart';
 import 'package:fladder/models/library_search/library_search_options.dart';
@@ -302,9 +303,13 @@ class ItemBaseModel with ItemBaseModelMappable {
         PhotoAlbumModel _ => FladderItemType.photoAlbum,
         PhotoModel model => model.internalType,
         EpisodeModel _ => FladderItemType.episode,
+        SpecialFeatureModel _ => FladderItemType.video,
         BookModel _ => FladderItemType.book,
+        BoxSetModel _ => FladderItemType.boxset,
         PlaylistModel _ => FladderItemType.playlist,
         FolderModel _ => FladderItemType.folder,
+        PersonModel _ => FladderItemType.person,
+        ChannelModel _ => FladderItemType.tvchannel,
         AlbumModel _ => FladderItemType.musicAlbum,
         ArtistModel _ => FladderItemType.musicArtist,
         AudioModel _ => FladderItemType.audio,

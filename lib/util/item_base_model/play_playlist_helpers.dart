@@ -14,8 +14,6 @@ extension PlaylistModelPlayback on PlaylistModel? {
     final playlist = this;
     if (playlist == null) return;
 
-    await ref.read(videoPlayerProvider.notifier).init();
-
     final op = CancelableOperation.fromFuture(Future(() async {
       final previewItems = await _fetchPlaylistItems(playlist.id, ref, maxItems: 50);
       final previewClassification = _classifyPlaylistItems(previewItems);
@@ -124,12 +122,15 @@ extension PlaylistModelPlayback on PlaylistModel? {
     final queue = result.queue;
 
     if (result.isAudio) {
+      await ref.read(videoPlayerProvider.notifier).ensureInitialized();
       final currentIndex = queue.indexWhere((e) => e.id == model.item.id).clamp(0, queue.length - 1);
       final actualStartPosition = startPosition ?? await model.startDuration() ?? Duration.zero;
       await ref
           .read(videoPlayerProvider.notifier)
           .loadAudioPlaybackItem(model, queue, currentIndex, actualStartPosition);
     } else {
+      await ref.read(videoPlayerProvider.notifier).ensureInitialized();
+      if (!context.mounted) return;
       final isDesktop = AdaptiveLayout.maybeOf(context)?.data.isDesktop ?? false;
       final videoPlayer = ref.read(videoPlayerProvider);
       final videoPlayerNotifier = ref.read(videoPlayerProvider.notifier);
@@ -154,8 +155,6 @@ extension PlaylistModelPlayback on PlaylistModel? {
 }
 
 Future<void> _playPlaylistMusic(BuildContext context, WidgetRef ref, String playlistId, {bool shuffle = false}) async {
-  await ref.read(videoPlayerProvider.notifier).init();
-
   final op = CancelableOperation.fromFuture(Future(() async {
     final queueSource = PlaylistAudioQueueSource(
       playlistId: playlistId,
@@ -199,13 +198,13 @@ Future<void> _playPlaylistMusic(BuildContext context, WidgetRef ref, String play
   }
 
   final (model, queue) = result;
+  await videoPlayerNotifier.ensureInitialized();
   final currentIndex = queue.indexWhere((e) => e.id == model.item.id).clamp(0, queue.length - 1);
   final actualStartPosition = await model.startDuration() ?? Duration.zero;
   await videoPlayerNotifier.loadAudioPlaybackItem(model, queue, currentIndex, actualStartPosition);
 }
 
 Future<void> _playPlaylistVideos(BuildContext context, WidgetRef ref, String playlistId) async {
-  await ref.read(videoPlayerProvider.notifier).init();
   final videoPlayer = ref.read(videoPlayerProvider);
   final videoPlayerNotifier = ref.read(videoPlayerProvider.notifier);
 
@@ -241,6 +240,8 @@ Future<void> _playPlaylistVideos(BuildContext context, WidgetRef ref, String pla
     return;
   }
 
+  await videoPlayerNotifier.ensureInitialized();
+  if (!context.mounted) return;
   final isDesktop = AdaptiveLayout.maybeOf(context)?.data.isDesktop ?? false;
   final (model, queue) = result;
   final actualStartPosition = await model.startDuration() ?? Duration.zero;

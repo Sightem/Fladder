@@ -1,131 +1,36 @@
-import 'dart:developer';
-import 'dart:io';
-
-import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:fladder/providers/seerr_service_provider.dart';
 import 'package:fladder/providers/settings/network_settings_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
-import 'package:fladder/seerr/seerr_chopper_service.dart';
-import 'package:fladder/seerr/seerr_json_converter.dart';
-import 'package:fladder/util/fladder_config.dart';
-import 'package:fladder/util/network_http_config.dart';
-import 'package:fladder/util/seerr_http_client.dart'
-    if (dart.library.js_interop) 'package:fladder/util/seerr_http_client_web.dart';
+import 'package:fladder/seerr/seerr_http_transport.dart';
 
 part 'seerr_api_provider.g.dart';
+
+/// Shared HTTP transport for all Seerr providers ([seerrApiProvider] and
+/// [seerrExtendedApiProvider]).
+///
+/// Keyed on `(user?.id, user?.seerrCredentials)` so switching Jellyfin accounts
+/// or editing Seerr credentials cleanly tears down the previous HTTP client and
+/// clears the poster cache even when two accounts share a preset base URL or
+/// browser-managed session cookie.
+final seerrTransportProvider = Provider<SeerrHttpTransport>((Ref ref) {
+  ref.watch(userProvider.select((u) => (u?.id, u?.seerrCredentials)));
+
+  final transport = SeerrHttpTransport(
+    readCredentials: () => ref.read(userProvider)?.seerrCredentials,
+    readGlobalHeaders: () => ref.read(networkSettingsProvider).customHeaders,
+  );
+  ref.onDispose(transport.dispose);
+  return transport;
+});
 
 @Riverpod(keepAlive: true)
 class SeerrApi extends _$SeerrApi {
   @override
   SeerrService build() {
-    ref.watch(userProvider.select((u) => u?.seerrCredentials));
-
-    final httpClient = createSeerrHttpClient();
-    final chopperClient = ChopperClient(
-      client: httpClient,
-      converter: const SeerrJsonConverter(),
-      interceptors: [
-        SeerrRequest(ref),
-        SeerrResponse(ref),
-        HttpLoggingInterceptor(level: Level.basic),
-      ],
-    );
-
-    ref.onDispose(() {
-      chopperClient.dispose();
-      httpClient.close();
-    });
-
-    return SeerrService(
-      ref,
-      SeerrChopperService.create(chopperClient),
-    );
-  }
-}
-
-class SeerrRequest implements Interceptor {
-  SeerrRequest(this.ref);
-
-  final Ref ref;
-
-  @override
-  FutureOr<Response<BodyType>> intercept<BodyType>(Chain<BodyType> chain) async {
-    final creds = ref.read(userProvider)?.seerrCredentials;
-    final serverUrl = (FladderConfig.seerrBaseUrl ?? creds?.serverUrl)?.trim();
-
-    if (serverUrl == null || serverUrl.isEmpty) {
-      throw const HttpException('Seerr server not configured');
-    }
-    NetworkHttpConfig.registerServerUrl(serverUrl);
-
-    final apiKey = creds?.apiKey.trim() ?? '';
-    final cookie = creds?.sessionCookie.trim() ?? '';
-
-    final authHeaders = _authHeaders(apiKey: apiKey, cookie: cookie);
-    final globalHeaders = ref.read(networkSettingsProvider).customHeaders;
-    final combinedCustom = NetworkHttpConfig.mergeHeaders(
-      globalHeaders,
-      creds?.customHeaders ?? const <String, String>{},
-    );
-    final headers = NetworkHttpConfig.mergeHeaders(authHeaders, combinedCustom);
-    final apiBaseUri = Uri.parse(serverUrl);
-
-    Uri resolvedRequestUri;
-    try {
-      resolvedRequestUri = apiBaseUri.resolveUri(chain.request.url);
-    } catch (_) {
-      resolvedRequestUri = chain.request.url;
-    }
-
-    final requestWithHeaders = applyHeaders(
-      chain.request.copyWith(baseUri: apiBaseUri),
-      headers,
-    );
-
-    try {
-      final response = await chain.proceed(requestWithHeaders);
-      return response;
-    } catch (e, st) {
-      throw HttpException(
-        'Seerr API request failed: ${chain.request.method} $resolvedRequestUri\nError: $e\n$st',
-      );
-    }
-  }
-}
-
-Map<String, String> _authHeaders({required String apiKey, required String cookie}) {
-  if (apiKey.isNotEmpty) return {'X-Api-Key': apiKey};
-  if (cookie.isNotEmpty && cookie != kBrowserManagedCookie) return {'Cookie': cookie};
-  if (cookie == kBrowserManagedCookie) return const {};
-  return const {};
-}
-
-class SeerrResponse implements Interceptor {
-  SeerrResponse(this.ref);
-
-  final Ref ref;
-
-  @override
-  FutureOr<Response<BodyType>> intercept<BodyType>(Chain<BodyType> chain) async {
-    final Response<BodyType> response = await chain.proceed(chain.request);
-
-    if (!response.isSuccessful) {
-      final method = response.base.request?.method;
-      final url = response.base.request?.url.toString();
-      final status = response.base.statusCode;
-      final reason = response.base.reasonPhrase;
-
-      final body = response.bodyString;
-      final bodyPreview = body.length <= 1500 ? body : '${body.substring(0, 1500)}…';
-
-      log(
-        'x- $status - $reason - ${response.error} - $method $url\n$bodyPreview',
-      );
-    }
-
-    return response;
+    final transport = ref.watch(seerrTransportProvider);
+    return SeerrService(ref, transport);
   }
 }

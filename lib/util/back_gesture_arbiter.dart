@@ -32,6 +32,11 @@ class BackGestureArbiter with WidgetsBindingObserver {
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
     if (backEvent.isButtonEvent) return false;
+    final previous = _active;
+    if (previous != null) {
+      _active = null;
+      previous.handleCancelBackGesture();
+    }
     _starting = true;
     scheduleMicrotask(() => _starting = false);
     _active = _handlers.reversed.where((handler) => handler.handleStartBackGesture(backEvent)).firstOrNull;

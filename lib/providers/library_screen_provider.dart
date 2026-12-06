@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:chopper/chopper.dart';
+import 'package:collection/collection.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -66,6 +67,9 @@ class LibraryScreen extends _$LibraryScreen {
   late final JellyService api = ref.read(jellyApiProvider);
 
   Timer? _refreshTimer;
+  int _fetchGeneration = 0;
+
+  static const _maxGenreConcurrency = 4;
 
   @override
   LibraryScreenModel build() {
@@ -86,19 +90,33 @@ class LibraryScreen extends _$LibraryScreen {
     };
     if (!affected) return;
     _refreshTimer?.cancel();
-    _refreshTimer = Timer(const Duration(milliseconds: 750), () => unawaited(loadLibrary(selectedView)));
+    _refreshTimer = Timer(const Duration(milliseconds: 750), () {
+      if (!ref.mounted) return;
+      final currentView = state.selectedViewModel;
+      if (currentView == null) return;
+      unawaited(loadLibrary(currentView).catchError((_) => null));
+    });
   }
 
   Future<void> fetchAllLibraries() async {
+    final generation = ++_fetchGeneration;
     final views = await ref.read(viewsProvider.notifier).fetchViews();
+    if (!ref.mounted || _fetchGeneration != generation) return;
+
+    final fetchedViews = views?.views.toList() ?? ref.read(viewsProvider).views.toList();
+    final currentSelectedId = state.selectedViewModel?.id;
+    final validatedSelected =
+        fetchedViews.firstWhereOrNull((v) => v.id == currentSelectedId) ?? fetchedViews.firstOrNull;
+
     state = state.copyWith(
-      views: views?.views.toList() ?? [],
+      views: fetchedViews,
+      selectedViewModel: validatedSelected,
+      recommendations: validatedSelected == null ? const [] : state.recommendations,
+      genres: validatedSelected == null ? const [] : state.genres,
+      favourites: validatedSelected == null ? const [] : state.favourites,
     );
-    if (state.views.isEmpty) return;
-    final viewModel = state.selectedViewModel ?? state.views.firstOrNull;
-    if (viewModel == null) return;
-    selectLibrary(viewModel);
-    await loadLibrary(viewModel);
+    if (validatedSelected == null) return;
+    await _loadLibraryForGeneration(validatedSelected, generation);
   }
 
   Future<void> selectLibrary(ViewModel viewModel) async {
@@ -110,21 +128,28 @@ class LibraryScreen extends _$LibraryScreen {
   }
 
   Future<Response?> loadLibrary(ViewModel viewModel) async {
+    final generation = ++_fetchGeneration;
+    return _loadLibraryForGeneration(viewModel, generation);
+  }
+
+  Future<Response?> _loadLibraryForGeneration(ViewModel viewModel, int generation) async {
     if (state.viewType.contains(LibraryViewType.recommended)) {
-      await loadRecommendations(viewModel);
+      await loadRecommendations(viewModel, generation: generation);
+      if (!ref.mounted || _fetchGeneration != generation) return null;
     }
     if (state.viewType.contains(LibraryViewType.favourites)) {
-      await loadFavourites(viewModel);
+      await loadFavourites(viewModel, generation: generation);
+      if (!ref.mounted || _fetchGeneration != generation) return null;
     }
     if (state.viewType.contains(LibraryViewType.genres)) {
-      await loadGenres(viewModel);
+      await loadGenres(viewModel, generation: generation);
     }
     return null;
   }
 
   Future<void> loadResume(ViewModel viewModel) async {}
 
-  Future<void> loadRecommendations(ViewModel viewModel) async {
+  Future<void> loadRecommendations(ViewModel viewModel, {int? generation}) async {
     RecommendedModel continueRecommendations = RecommendedModel(name: const Continue(), posters: []);
     RecommendedModel nextUpRecommendations = RecommendedModel(name: const NextUp(), posters: []);
     RecommendedModel latestRecommendations = RecommendedModel(name: const Latest(), posters: []);
@@ -146,6 +171,7 @@ class LibraryScreen extends _$LibraryScreen {
       mediaTypes: [MediaType.video],
       enableTotalRecordCount: false,
     );
+    if (!ref.mounted || (generation != null && _fetchGeneration != generation)) return;
     continueRecommendations = RecommendedModel(
       name: const Continue(),
       posters: resume.body?.items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList() ?? [],
@@ -162,6 +188,7 @@ class LibraryScreen extends _$LibraryScreen {
         ],
         itemLimit: 9,
       );
+      if (!ref.mounted || (generation != null && _fetchGeneration != generation)) return;
       otherRecommendations = (response.body?.map(
                 (e) => RecommendedModel.fromBaseDto(e, ref),
               ) ??
@@ -179,6 +206,7 @@ class LibraryScreen extends _$LibraryScreen {
         ItemFields.overview,
       ],
     );
+    if (!ref.mounted || (generation != null && _fetchGeneration != generation)) return;
     final latest = await api.usersUserIdItemsGet(
       parentId: viewModel.id,
       sortBy: [ItemSortBy.datelastcontentadded, ItemSortBy.datecreated, ItemSortBy.sortname],
@@ -186,6 +214,7 @@ class LibraryScreen extends _$LibraryScreen {
       limit: 9,
       includeItemTypes: viewModel.collectionType.itemKinds.expand((e) => e.dtoKind).toList(),
     );
+    if (!ref.mounted || (generation != null && _fetchGeneration != generation)) return;
     latestRecommendations = RecommendedModel(
       name: const Latest(),
       posters: latest.body?.items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList() ?? [],
@@ -208,7 +237,7 @@ class LibraryScreen extends _$LibraryScreen {
     );
   }
 
-  Future<Response?> loadFavourites(ViewModel viewModel) async {
+  Future<Response?> loadFavourites(ViewModel viewModel, {int? generation}) async {
     final response = await api.itemsGet(
       parentId: viewModel.id,
       isFavorite: true,
@@ -223,19 +252,21 @@ class LibraryScreen extends _$LibraryScreen {
       ],
       enableTotalRecordCount: false,
     );
+    if (!ref.mounted || (generation != null && _fetchGeneration != generation)) return null;
 
     state = state.copyWith(favourites: response.body?.items ?? []);
     return response;
   }
 
-  Future<Response?> loadGenres(ViewModel viewModel) async {
+  Future<Response?> loadGenres(ViewModel viewModel, {int? generation}) async {
+    final itemKinds = viewModel.collectionType.itemKinds.expand((e) => e.dtoKind).toList();
     final genres = await api.genresGet(
       sortBy: [ItemSortBy.sortname],
       sortOrder: [SortOrder.ascending],
-      includeItemTypes:
-          viewModel.collectionType == CollectionType.movies ? [BaseItemKind.movie] : [BaseItemKind.series],
+      includeItemTypes: itemKinds.isEmpty ? null : itemKinds,
       parentId: viewModel.id,
     );
+    if (!ref.mounted || (generation != null && _fetchGeneration != generation)) return null;
 
     final filteredGenres = (genres.body?.items?.map(
               (item) => GenreItems(id: item.id ?? "", name: item.name ?? ""),
@@ -243,37 +274,48 @@ class LibraryScreen extends _$LibraryScreen {
             [])
         .toList();
 
-    if (filteredGenres.isEmpty) return null;
+    if (filteredGenres.isEmpty) {
+      state = state.copyWith(genres: const []);
+      return null;
+    }
 
-    final futures = filteredGenres.map((genre) {
-      return api
-          .itemsGet(
-        parentId: viewModel.id,
-        genreIds: [genre.id],
-        limit: 9,
-        recursive: true,
-        includeItemTypes: viewModel.collectionType.itemKinds.expand((e) => e.dtoKind).toList(),
-        enableImageTypes: [ImageType.primary],
-        fields: [
-          ItemFields.mediasourcecount,
-          ItemFields.primaryimageaspectratio,
-          ItemFields.overview,
-        ],
-        sortBy: [ItemSortBy.random],
-        enableTotalRecordCount: false,
-        imageTypeLimit: 1,
-        sortOrder: [SortOrder.ascending],
-      )
-          .then((response) {
-        final items = response.body?.items;
-        if (items != null && items.isNotEmpty) {
-          return RecommendedModel(name: Other(genre.name), posters: items);
-        }
-        return null;
-      });
-    }).toList();
+    final results = List<RecommendedModel?>.filled(filteredGenres.length, null);
+    var nextIndex = 0;
 
-    final results = await Future.wait(futures);
+    Future<void> worker() async {
+      while (ref.mounted && (generation == null || _fetchGeneration == generation)) {
+        final index = nextIndex++;
+        if (index >= filteredGenres.length) return;
+        final genre = filteredGenres[index];
+        try {
+          final response = await api.itemsGet(
+            parentId: viewModel.id,
+            genreIds: [genre.id],
+            limit: 9,
+            recursive: true,
+            includeItemTypes: itemKinds,
+            enableImageTypes: [ImageType.primary],
+            fields: [
+              ItemFields.mediasourcecount,
+              ItemFields.primaryimageaspectratio,
+              ItemFields.overview,
+            ],
+            sortBy: [ItemSortBy.random],
+            enableTotalRecordCount: false,
+            imageTypeLimit: 1,
+            sortOrder: [SortOrder.ascending],
+          );
+          if (!ref.mounted || (generation != null && _fetchGeneration != generation)) return;
+          final items = response.body?.items;
+          if (items != null && items.isNotEmpty) {
+            results[index] = RecommendedModel(name: Other(genre.name), posters: items);
+          }
+        } catch (_) {}
+      }
+    }
+
+    await Future.wait(List.generate(_maxGenreConcurrency, (_) => worker()));
+    if (!ref.mounted || (generation != null && _fetchGeneration != generation)) return null;
 
     state = state.copyWith(
       genres: results.whereType<RecommendedModel>().toList(),
@@ -283,6 +325,9 @@ class LibraryScreen extends _$LibraryScreen {
   }
 
   void clear() {
+    _fetchGeneration++;
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
     state = LibraryScreenModel();
   }
 }

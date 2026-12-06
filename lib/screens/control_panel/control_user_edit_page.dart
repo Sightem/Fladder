@@ -38,11 +38,44 @@ class ControlUserEditPage extends ConsumerStatefulWidget {
 }
 
 class _ControlUserEditPageState extends ConsumerState<ControlUserEditPage> {
-  TextEditingController nameController = TextEditingController();
+  final TextEditingController nameController = TextEditingController();
   EditOptions selectedOption = EditOptions.general;
 
   @override
+  void initState() {
+    super.initState();
+    final initialName = ref.read(controlUsersProvider).selectedUser?.name ?? '';
+    nameController.text = initialName;
+  }
+
+  @override
+  void didUpdateWidget(covariant ControlUserEditPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.userId != oldWidget.userId) {
+      Future.microtask(() {
+        if (!mounted) return;
+        ref.read(controlUsersProvider.notifier).fetchSpecificUser(widget.userId);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    ref.listen(
+      controlUsersProvider.select((value) => value.selectedUser?.name),
+      (previous, next) {
+        final nextName = next ?? '';
+        if (nameController.text != nextName) {
+          nameController.text = nextName;
+        }
+      },
+    );
     final userEditor = ref.watch(controlUsersProvider);
     final provider = ref.read(controlUsersProvider.notifier);
     final currentUser = userEditor.selectedUser;
@@ -65,6 +98,7 @@ class _ControlUserEditPageState extends ConsumerState<ControlUserEditPage> {
                 FilledButtonAwait(
                   onPressed: () async {
                     final response = await provider.saveUserPolicy();
+                    if (!context.mounted) return;
                     if (response == null) {
                       FladderSnack.show(context.localized.saved, context: context);
                     } else {

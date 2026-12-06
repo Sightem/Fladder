@@ -32,48 +32,60 @@ extension AudioQueueHandler on MediaControlsWrapper {
     int initialIndex,
     Duration startPosition,
     bool startPlayback,
-  ) =>
-      _serial(() async {
-        if (queue.isEmpty) return;
-        if (!_isAudioQueueMode) {
-          _previousPlayer = _player;
-          await _player?.stop();
-          await setup(LibMPV());
-          _isAudioQueueMode = true;
-        }
+  ) {
+    final generation = ++_lifecycleGeneration;
+    return _runLifecycle(() => _serial(() async {
+          if (queue.isEmpty || generation != _lifecycleGeneration) return;
+          _isStopped = false;
+          _needsConfiguredPlayerRestore = false;
+          ref.read(tvSessionControllerProvider).stopTracking();
+          if (!_isAudioQueueMode) {
+            if (_player is! LibMPV) {
+              await _player?.stop();
+              await _setupInternal(_createAudioQueuePlayer());
+            } else {
+              await _player?.stop();
+            }
+            _isAudioQueueMode = true;
+          }
+          if (generation != _lifecycleGeneration || _isStopped) return;
 
-        final player = _player;
-        if (player is LibMPV) {
-          player.setMusicPlaybackMode(true);
-          await _playlistIndexSub?.cancel();
-          _playlistIndexSub = player.playlistIndexStream.listen(_onMpvPlaylistIndexChanged);
-        }
+          final player = _player;
+          if (player is LibMPV) {
+            player.setMusicPlaybackMode(true);
+            await _playlistIndexSub?.cancel();
+            _playlistIndexSub = player.playlistIndexStream.listen(_onMpvPlaylistIndexChanged);
+          }
 
-        _audioQueueSourceDepleted = false;
-        _audioQueueNextStartIndex = queue.length;
-        ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(queueRefilling: false));
+          _audioQueueSourceDepleted = false;
+          _audioQueueNextStartIndex = queue.length;
+          ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(queueRefilling: false));
 
-        final currentItem = queue[initialIndex.clamp(0, queue.length - 1)];
-        final url = await AudioUrlResolver(ref).resolve(currentItem);
-        await _loadTrack(currentItem, url, play: false, startPosition: startPosition);
-        await _syncNext();
+          final currentItem = queue[initialIndex.clamp(0, queue.length - 1)];
+          final url = await AudioUrlResolver(ref).resolve(currentItem);
+          if (generation != _lifecycleGeneration || _isStopped) return;
+          await _loadTrack(currentItem, url, play: false, startPosition: startPosition);
+          if (generation != _lifecycleGeneration || _isStopped) return;
+          await _syncNext();
+          if (generation != _lifecycleGeneration || _isStopped) return;
 
-        final context = ref.read(localizationContextProvider);
-        if (context != null) {
-          ref.read(windowTitleProvider.notifier).setPlayTitle(currentItem.windowTitle(context.localized));
-        }
+          final context = ref.read(localizationContextProvider);
+          if (context != null) {
+            ref.read(windowTitleProvider.notifier).setPlayTitle(currentItem.windowTitle(context.localized));
+          }
 
-        unawaited(ref.read(audioLyricsProvider.notifier).loadForTrack(currentItem.id));
+          unawaited(ref.read(audioLyricsProvider.notifier).loadForTrack(currentItem.id));
 
-        final playbackModel = ref.read(playBackModel);
-        if (playbackModel != null) {
-          await _refreshMediaControls(model: playbackModel, playing: false);
-        }
+          final playbackModel = ref.read(playBackModel);
+          if (playbackModel != null) {
+            await _refreshMediaControls(model: playbackModel, playing: false);
+          }
 
-        if (startPlayback) {
-          await play();
-        }
-      });
+          if (startPlayback && generation == _lifecycleGeneration && !_isStopped) {
+            await play();
+          }
+        }));
+  }
 
   Future<void> setShuffleEnabled(bool enabled) async {
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(shuffleEnabled: enabled));
@@ -87,8 +99,16 @@ extension AudioQueueHandler on MediaControlsWrapper {
 
   Future<void> removeAudioQueueItem(String itemId) => _updateQueueState((qs) => qs.removeItemById(itemId));
 
-  Future<void> removeAudioQueueSectionItem(AudioQueueSection section, int sectionIndex) =>
-      _updateQueueState((qs) => qs.removeSectionItem(section, sectionIndex));
+  Future<void> removeAudioQueueSectionItem(AudioQueueSection section, int sectionIndex) => _updateQueueState((qs) {
+        final currentId = ref.read(playBackModel)?.item.id;
+        final wrapAround = ref.read(mediaPlaybackProvider).repeatMode == AudioRepeatMode.all;
+        return qs.removeSectionItem(
+          section,
+          sectionIndex,
+          currentPlayingId: currentId,
+          wrapAround: wrapAround,
+        );
+      });
 
   Future<void> reorderAudioQueueSection(AudioQueueSection section, int oldIndex, int newIndex) =>
       _updateQueueState((qs) => qs.reorderSection(section, oldIndex, newIndex));
@@ -108,7 +128,7 @@ extension AudioQueueHandler on MediaControlsWrapper {
     final generation = _mpvGeneration;
     unawaited(_serial(() async {
       if (generation != _mpvGeneration) return;
-      await _playNextQueueItem();
+      await _playNextQueueItem(naturalCompletion: true);
     }));
   }
 
@@ -117,12 +137,12 @@ extension AudioQueueHandler on MediaControlsWrapper {
     final generation = _mpvGeneration;
     unawaited(_serial(() async {
       if (generation != _mpvGeneration) return;
-      if (index == _mpvCurrentIndex + 1) await _advanceToMpvNext();
+      if (index == _mpvCurrentIndex + 1) await _advanceToMpvNext(naturalCompletion: true);
       await _syncNext();
     }));
   }
 
-  Future<void> _advanceToMpvNext() async {
+  Future<void> _advanceToMpvNext({bool naturalCompletion = false}) async {
     final next = _mpvNext;
     final playbackModel = ref.read(playBackModel);
     if (next == null || playbackModel == null) return;
@@ -130,7 +150,7 @@ extension AudioQueueHandler on MediaControlsWrapper {
     _mpvNext = null;
     await applyReplayGain(next);
     final newQueueState = playbackModel.playbackQueue.advanceFromCurrentTo(playbackModel.item.id, next.id);
-    await _applyQueueItem(next, newQueueState, playbackModel, load: false);
+    await _applyQueueItem(next, newQueueState, playbackModel, load: false, naturalCompletion: naturalCompletion);
   }
 
   int get _pauseMark => _player is LibMPV ? (_player as LibMPV).pauseCount : 0;
@@ -205,12 +225,18 @@ extension AudioQueueHandler on MediaControlsWrapper {
     });
   }
 
-  Future<void> _playNextQueueItem({bool manual = false}) async {
+  Future<void> _playNextQueueItem({bool manual = false, bool naturalCompletion = false}) async {
     final playbackModel = ref.read(playBackModel);
     if (playbackModel == null) return;
     final transition = playbackModel.playbackQueue.nextTransition(playbackModel.item.id);
     if (transition == null) return;
-    await _applyQueueItem(transition.item, transition.state, playbackModel, manual: manual);
+    await _applyQueueItem(
+      transition.item,
+      transition.state,
+      playbackModel,
+      manual: manual,
+      naturalCompletion: naturalCompletion,
+    );
     await _syncNext();
   }
 
@@ -257,11 +283,18 @@ extension AudioQueueHandler on MediaControlsWrapper {
     bool manual = false,
     bool crossfade = true,
     bool resume = true,
+    bool naturalCompletion = false,
   }) async {
     if (currentModel.item.id != item.id) {
-      final stopPosition = _player?.lastState.position ?? Duration.zero;
       final stopDuration = currentModel.item.overview.runTime ?? _player?.lastState.duration;
-      await currentModel.playbackStopped(stopPosition, stopDuration, ref);
+      final stopPosition = naturalCompletion
+          ? (stopDuration ?? _player?.lastState.position ?? Duration.zero)
+          : (_player?.lastState.position ?? Duration.zero);
+      try {
+        await currentModel.playbackStopped(stopPosition, stopDuration, ref);
+      } catch (e, stackTrace) {
+        log('Failed to report playbackStopped for queue item: $e\n$stackTrace');
+      }
     }
 
     final nextModel = await ref.read(playbackModelHelper).createPlaybackModel(

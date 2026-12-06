@@ -45,6 +45,8 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
 
   bool playing = false;
   bool wasPlaying = false;
+  bool _pausedByLifecycle = false;
+  bool _wakelockEnabled = false;
   Duration position = Duration.zero;
   Duration lastPosition = Duration.zero;
   Duration duration = Duration.zero;
@@ -53,15 +55,21 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (AdaptiveLayout.isDesktop(context)) return;
+    if (!mounted || AdaptiveLayout.isDesktop(context)) return;
     switch (state) {
       case AppLifecycleState.resumed:
-        if (playing) player.play();
+        if (_pausedByLifecycle) {
+          _pausedByLifecycle = false;
+          player.play();
+        }
         break;
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
-        if (playing) player.pause();
+        if (playing) {
+          _pausedByLifecycle = true;
+          player.pause();
+        }
         break;
       default:
         break;
@@ -112,6 +120,7 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
             '';
 
     subscriptions.add(player.stateStream.listen((event) {
+      if (!mounted) return;
       setState(() {
         playing = event.playing;
         position = event.position;
@@ -122,15 +131,21 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
     await player.loadVideo(videoUrl, !settings.autoPlay);
     if (!mounted) return;
     await player.setVolume(settings.mute ? 0 : 100);
+    if (!mounted) return;
     await player.loop(settings.repeat);
   }
 
   @override
   void dispose() {
-    unawaited(player.dispose());
     for (final s in subscriptions) {
       s.cancel();
     }
+    subscriptions.clear();
+    if (_wakelockEnabled) {
+      _wakelockEnabled = false;
+      unawaited(WakelockPlus.disable());
+    }
+    unawaited(player.dispose());
     WidgetsBinding.instance.removeObserver(this);
     windowManager.removeListener(this);
     super.dispose();
@@ -200,6 +215,7 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
                                           ),
                                       onChangeEnd: (e) async {
                                         await player.seek(Duration(milliseconds: e ~/ 1));
+                                        if (!mounted) return;
                                         if (wasPlaying) {
                                           player.play();
                                         }
@@ -231,10 +247,12 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
                               color: Theme.of(context).colorScheme.onSurface,
                               onPressed: () async {
                                 await player.playOrPause();
-                                if (AdaptiveLayout.isDesktop(context)) return;
+                                if (!mounted || AdaptiveLayout.isDesktop(context)) return;
                                 if (player.lastState.playing) {
+                                  _wakelockEnabled = true;
                                   WakelockPlus.enable();
                                 } else {
+                                  _wakelockEnabled = false;
                                   WakelockPlus.disable();
                                 }
                               },

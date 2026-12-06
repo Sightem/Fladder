@@ -1,3 +1,5 @@
+// ignore_for_file: invalid_annotation_target
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -72,7 +74,7 @@ enum VideoHotKeys {
   }
 }
 
-@Freezed(copyWith: true)
+@Freezed(copyWith: true, equal: true)
 abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
   const VideoPlayerSettingsModel._();
 
@@ -86,22 +88,24 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
 
   factory VideoPlayerSettingsModel({
     double? screenBrightness,
-    @Default(BoxFit.contain) BoxFit videoFit,
+    @JsonKey(unknownEnumValue: BoxFit.contain) @Default(BoxFit.contain) BoxFit videoFit,
     @Default(false) bool fillScreen,
     @Default(true) bool hardwareAccel,
     @Default(true) bool useLibass,
     @Default(false) bool enableTunneling,
     @Default(32) int bufferSize,
-    PlayerOptions? playerOptions,
+    @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue) PlayerOptions? playerOptions,
     @Default(100) double internalVolume,
-    Set<DeviceOrientation>? allowedOrientations,
-    @Default(AutoNextType.smart) AutoNextType nextVideoType,
-    @Default(Bitrate.original) Bitrate maxHomeBitrate,
-    @Default(Bitrate.original) Bitrate maxInternetBitrate,
+    @JsonKey(fromJson: _allowedOrientationsFromJson) Set<DeviceOrientation>? allowedOrientations,
+    @JsonKey(unknownEnumValue: AutoNextType.smart) @Default(AutoNextType.smart) AutoNextType nextVideoType,
+    @JsonKey(unknownEnumValue: Bitrate.original) @Default(Bitrate.original) Bitrate maxHomeBitrate,
+    @JsonKey(unknownEnumValue: Bitrate.original) @Default(Bitrate.original) Bitrate maxInternetBitrate,
     String? audioDevice,
-    @Default(defaultSegmentSkipValues) Map<MediaSegmentType, SegmentSkip> segmentSkipSettings,
-    @Default({}) Map<VideoHotKeys, KeyCombination> hotKeys,
-    @Default(Screensaver.logo) Screensaver screensaver,
+    @JsonKey(fromJson: _segmentSkipSettingsFromJson)
+    @Default(defaultSegmentSkipValues)
+    Map<MediaSegmentType, SegmentSkip> segmentSkipSettings,
+    @JsonKey(fromJson: _videoHotKeysFromJson) @Default({}) Map<VideoHotKeys, KeyCombination> hotKeys,
+    @JsonKey(unknownEnumValue: Screensaver.logo) @Default(Screensaver.logo) Screensaver screensaver,
     @Default(false) bool enableSpeedBoost,
     @Default(2.0) double speedBoostRate,
     @Default(true) bool enableDoubleTapSeek,
@@ -110,7 +114,9 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     @Default(false) bool reverseEdgeGestures,
     @Default(true) bool enablePictureInPicture,
     @Default(true) bool enableReplayGain,
-    @Default(ReplayGainVolumeLevel.quiet) ReplayGainVolumeLevel replayGainVolumeLevel,
+    @JsonKey(unknownEnumValue: ReplayGainVolumeLevel.quiet)
+    @Default(ReplayGainVolumeLevel.quiet)
+    ReplayGainVolumeLevel replayGainVolumeLevel,
     @Default(true) bool enablePlayPauseFade,
     @Default(true) bool enableCrossfade,
     @Default(400) int crossfadeDurationMs,
@@ -144,36 +150,43 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
         other.bufferSize == bufferSize &&
         other.wantedPlayer == wantedPlayer;
   }
+}
 
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-
-    return other is VideoPlayerSettingsModel &&
-        other.screenBrightness == screenBrightness &&
-        other.videoFit == videoFit &&
-        other.fillScreen == fillScreen &&
-        other.hardwareAccel == hardwareAccel &&
-        other.useLibass == useLibass &&
-        other.enableTunneling == enableTunneling &&
-        other.bufferSize == bufferSize &&
-        other.internalVolume == internalVolume &&
-        other.playerOptions == playerOptions &&
-        other.audioDevice == audioDevice;
+Map<MediaSegmentType, SegmentSkip> _segmentSkipSettingsFromJson(Object? json) {
+  if (json is! Map) return defaultSegmentSkipValues;
+  final result = <MediaSegmentType, SegmentSkip>{};
+  for (final entry in json.entries) {
+    final key = $enumDecodeNullable(
+      _$MediaSegmentTypeEnumMap,
+      entry.key,
+      unknownValue: JsonKey.nullForUndefinedEnumValue,
+    );
+    final value = $enumDecodeNullable(
+      _$SegmentSkipEnumMap,
+      entry.value,
+      unknownValue: JsonKey.nullForUndefinedEnumValue,
+    );
+    if (key != null && value != null) {
+      result[key] = value;
+    }
   }
+  return result;
+}
 
-  @override
-  int get hashCode {
-    return screenBrightness.hashCode ^
-        videoFit.hashCode ^
-        fillScreen.hashCode ^
-        hardwareAccel.hashCode ^
-        useLibass.hashCode ^
-        enableTunneling.hashCode ^
-        bufferSize.hashCode ^
-        internalVolume.hashCode ^
-        audioDevice.hashCode;
+Map<VideoHotKeys, KeyCombination> _videoHotKeysFromJson(Object? json) {
+  if (json is! Map) return const {};
+  final result = <VideoHotKeys, KeyCombination>{};
+  for (final entry in json.entries) {
+    final key = $enumDecodeNullable(
+      _$VideoHotKeysEnumMap,
+      entry.key,
+      unknownValue: JsonKey.nullForUndefinedEnumValue,
+    );
+    if (key != null && entry.value is Map) {
+      result[key] = KeyCombination.fromJson(Map<String, dynamic>.from(entry.value as Map));
+    }
   }
+  return result;
 }
 
 enum PlayerOptions {
@@ -329,3 +342,18 @@ Map<VideoHotKeys, KeyCombination> get _defaultVideoHotKeys => {
           VideoHotKeys.exit => KeyCombination(key: LogicalKeyboardKey.escape),
         },
     };
+
+Set<DeviceOrientation>? _allowedOrientationsFromJson(Object? json) {
+  if (json == null) return null;
+  if (json is! List) return null;
+  return json
+      .map(
+        (e) => $enumDecodeNullable(
+          _$DeviceOrientationEnumMap,
+          e,
+          unknownValue: JsonKey.nullForUndefinedEnumValue,
+        ),
+      )
+      .nonNulls
+      .toSet();
+}

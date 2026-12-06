@@ -31,6 +31,10 @@ class BookViewController {
     controlsVisible = value ?? !controlsVisible;
     visibilityChanged.value = controlsVisible;
   }
+
+  void dispose() {
+    visibilityChanged.dispose();
+  }
 }
 
 class BookViewerControls extends ConsumerStatefulWidget {
@@ -55,11 +59,9 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
   final Curve pageAnimCurve = Curves.easeInCubic;
   late final BookViewController viewController = widget.viewController;
 
-  late final double topPadding = MediaQuery.of(context).viewPadding.top;
-  late final double bottomPadding = MediaQuery.of(context).viewPadding.bottom;
-
   bool showControls = true;
   void toggleControls({bool? value}) {
+    if (!mounted) return;
     setState(() {
       showControls = value ?? !showControls;
     });
@@ -71,17 +73,20 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
     ));
   }
 
+  void _onVisibilityChanged() {
+    toggleControls(value: viewController.controlsVisible);
+  }
+
   @override
   void initState() {
     super.initState();
     WakelockPlus.enable();
-    viewController.visibilityChanged.addListener(() {
-      toggleControls(value: viewController.controlsVisible);
-    });
+    viewController.visibilityChanged.addListener(_onVisibilityChanged);
   }
 
   @override
   void dispose() {
+    viewController.visibilityChanged.removeListener(_onVisibilityChanged);
     WakelockPlus.disable();
     resetAppScreenBrightness();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge, overlays: []);
@@ -133,8 +138,11 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
     final previousChapter = details.previousChapter(bookViewerDetails.book);
     final nextChapter = details.nextChapter(bookViewerDetails.book);
 
-    final double leftPadding = MediaQuery.of(context).viewPadding.left;
-    final double rightPadding = MediaQuery.of(context).viewPadding.right;
+    final viewPadding = MediaQuery.viewPaddingOf(context);
+    final double topPadding = viewPadding.top;
+    final double bottomPadding = viewPadding.bottom;
+    final double leftPadding = viewPadding.left;
+    final double rightPadding = viewPadding.right;
 
     return InputHandler(
       onKeyEvent: (node, event) => _onKey(event) ? KeyEventResult.handled : KeyEventResult.ignored,
@@ -210,12 +218,10 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
                           ),
                           child: Padding(
                             padding: EdgeInsets.only(
-                              bottom: bottomPadding,
+                              top: 16,
+                              bottom: bottomPadding + 16,
                               left: leftPadding,
                               right: rightPadding,
-                            ).copyWith(
-                              top: 16,
-                              bottom: 16,
                             ),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
@@ -295,8 +301,11 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
                                     Transform.flip(
                                       flipX: bookViewerSettings.readDirection == ReadDirection.rightToLeft,
                                       child: IconButton(
-                                          onPressed: () => widget.controller
-                                              .animateToPage(1, duration: pageAnimDuration, curve: pageAnimCurve),
+                                          onPressed: () {
+                                            if (!widget.controller.hasClients) return;
+                                            widget.controller
+                                                .animateToPage(1, duration: pageAnimDuration, curve: pageAnimCurve);
+                                          },
                                           icon: const Icon(IconsaxPlusLinear.backward)),
                                     ),
                                     IconButton(
@@ -389,14 +398,19 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
             flipX: bookViewerSettings.readDirection == ReadDirection.rightToLeft,
             child: SizedBox(
               height: 40,
-              child: FladderSlider(
-                value: clampedCurrentPage.toDouble(),
-                divisions: details.pages.length - 1,
-                min: 1,
-                max: details.pages.length.toDouble(),
-                onChangeEnd: (value) => widget.controller.jumpToPage(value.toInt()),
-                onChanged: (value) => ref.read(bookViewerProvider.notifier).setPage(value),
-              ),
+              child: details.pages.length > 1
+                  ? FladderSlider(
+                      value: clampedCurrentPage.toDouble(),
+                      divisions: details.pages.length - 1,
+                      min: 1,
+                      max: details.pages.length.toDouble(),
+                      onChangeEnd: (value) {
+                        if (!widget.controller.hasClients) return;
+                        widget.controller.jumpToPage(value.toInt());
+                      },
+                      onChanged: (value) => ref.read(bookViewerProvider.notifier).setPage(value),
+                    )
+                  : const SizedBox.shrink(),
             ),
           ),
         ),
@@ -409,14 +423,22 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
   }
 
   Future<void> loadNextBook(BookModel? book) async {
-    await ref.read(bookViewerProvider.notifier).fetchBook(book);
-    widget.controller.jumpToPage(0);
-    return;
+    final pages = await ref.read(bookViewerProvider.notifier).fetchBook(book);
+    if (!mounted) return;
+    final targetPage = (pages != null && pages.isNotEmpty) ? 1 : 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.controller.hasClients) return;
+      widget.controller.jumpToPage(targetPage);
+    });
   }
 
-  Future<void> nextPage() async =>
-      throttler.run(() async => await widget.controller.nextPage(duration: pageAnimDuration, curve: pageAnimCurve));
+  Future<void> nextPage() async => throttler.run(() async {
+        if (!mounted || !widget.controller.hasClients) return;
+        await widget.controller.nextPage(duration: pageAnimDuration, curve: pageAnimCurve);
+      });
 
-  Future<void> previousPage() async =>
-      throttler.run(() async => await widget.controller.previousPage(duration: pageAnimDuration, curve: pageAnimCurve));
+  Future<void> previousPage() async => throttler.run(() async {
+        if (!mounted || !widget.controller.hasClients) return;
+        await widget.controller.previousPage(duration: pageAnimDuration, curve: pageAnimCurve);
+      });
 }

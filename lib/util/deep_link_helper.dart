@@ -152,11 +152,26 @@ PageRouteInfo? payloadToRoute(Uri? payload) => DeepLinkTarget.parse(payload)?.ro
 
 String pageRouteInfoToPath(PageRouteInfo route) {
   try {
+    String buildPath(String path, [Map<String, Object?> queryParameters = const {}]) {
+      final filtered = <String, String>{
+        for (final entry in queryParameters.entries)
+          if (entry.value != null && entry.value.toString().isNotEmpty) entry.key: entry.value.toString(),
+      };
+      return Uri(
+        path: path,
+        queryParameters: filtered.isEmpty ? null : filtered,
+      ).toString();
+    }
+
     return switch (route) {
-      DetailsRoute() => '/details?id=${route.queryParams.get('id')}',
-      SeerrDetailsRoute(:final args) => '/seerr/${args?.mediaType}/${args?.tmdbId}',
+      DetailsRoute() => buildPath('/details', {'id': route.queryParams.get('id')}),
+      SeerrDetailsRoute(:final args) => args != null
+          ? Uri(
+              path: '/seerr/${Uri.encodeComponent(args.mediaType)}/${Uri.encodeComponent(args.tmdbId.toString())}',
+            ).toString()
+          : '/seerr',
       SeerrRoute() => '/seerr',
-      LoginRoute() => '/login?authLink=${route.queryParams.get('authLink')}',
+      LoginRoute() => buildPath('/login', {'authLink': route.queryParams.get('authLink')}),
       _ => '/',
     };
   } catch (e) {

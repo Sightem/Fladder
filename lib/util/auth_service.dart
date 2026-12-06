@@ -18,29 +18,40 @@ class AuthService {
     bool stickyAuth = true,
     bool sensitiveTransaction = false,
   }) async {
+    final localizedReason =
+        context.localized.authenticateWithBiometrics("(${user.name} - ${user.credentials.serverName})");
+    final signInHint = context.localized.scanBiometricHint;
+    final cancelButton = context.localized.cancel;
+
     final LocalAuthentication localAuthentication = LocalAuthentication();
     bool isAuthenticated = false;
-    bool isBiometricSupported = await localAuthentication.isDeviceSupported();
+    bool isBiometricSupported = false;
+    try {
+      isBiometricSupported = await localAuthentication.isDeviceSupported();
+    } catch (e) {
+      debugPrint('Error checking biometric support: $e');
+      return false;
+    }
 
     if (isBiometricSupported) {
       try {
         isAuthenticated = await localAuthentication.authenticate(
-          localizedReason:
-              context.localized.authenticateWithBiometrics("(${user.name} - ${user.credentials.serverName})"),
+          localizedReason: localizedReason,
           authMessages: <AuthMessages>[
             AndroidAuthMessages(
               signInTitle: 'Fladder',
-              signInHint: context.localized.scanBiometricHint,
+              signInHint: signInHint,
             ),
             IOSAuthMessages(
-              cancelButton: context.localized.cancel,
+              cancelButton: cancelButton,
             )
           ],
           persistAcrossBackgrounding: stickyAuth,
           sensitiveTransaction: sensitiveTransaction,
         );
-      } on LocalAuthException catch (e) {
+      } catch (e) {
         debugPrint('Error during authentication: $e');
+        return false;
       }
     } else {
       log('Biometric authentication is not supported on this device.');

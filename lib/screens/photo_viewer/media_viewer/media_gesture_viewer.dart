@@ -292,7 +292,7 @@ class _MediaGestureViewerState<T> extends State<MediaGestureViewer<T>>
     final delta = details.primaryDelta ?? 0;
     if (_dismiss.value > 0 || (_sheet.value == 0 && delta > 0)) {
       _dismiss.value = math.max(0, _dismiss.value + delta);
-    } else if (!widget.sideInfo) {
+    } else if (!widget.sideInfo && _sheetHeight > 0) {
       _sheet.value -= delta / _sheetHeight;
     }
   }
@@ -369,8 +369,9 @@ class _MediaGestureViewerState<T> extends State<MediaGestureViewer<T>>
                 builder: (context, _) {
                   final sheet = _sheet.value;
                   final dismiss = _dismiss.value;
-                  final dismissProgress = (dismiss / constraints.maxHeight).clamp(0.0, 1.0);
-                  final fitScale = 1 - sheet * _sheetHeight / constraints.maxHeight;
+                  final maxHeight = constraints.maxHeight;
+                  final dismissProgress = maxHeight > 0 ? (dismiss / maxHeight).clamp(0.0, 1.0) : 0.0;
+                  final fitScale = maxHeight > 0 ? (1 - sheet * _sheetHeight / maxHeight).clamp(0.1, 1.0) : 1.0;
                   final overlayVisible = _overlayVisible && sheet == 0 && dismiss == 0;
                   return Stack(
                     children: [

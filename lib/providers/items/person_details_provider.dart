@@ -1,3 +1,5 @@
+import 'dart:developer';
+
 import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -17,6 +19,7 @@ import 'package:fladder/seerr/seerr_models.dart';
 
 final personDetailsProvider =
     StateNotifierProvider.autoDispose.family<PersonDetailsNotifier, PersonModel?, String>((ref, id) {
+  ref.watch(userProvider.select((u) => (u?.id, u?.credentials.url)));
   return PersonDetailsNotifier(ref);
 });
 
@@ -25,23 +28,30 @@ class PersonDetailsNotifier extends StateNotifier<PersonModel?> {
 
   final Ref ref;
 
-  late final JellyService api = ref.read(jellyApiProvider);
-  late final SeerrService seerrApi = ref.read(seerrApiProvider);
+  JellyService get api => ref.read(jellyApiProvider);
+  SeerrService get seerrApi => ref.read(seerrApiProvider);
+  int _fetchId = 0;
 
   Future<Response?> fetchPerson(Person person) async {
+    final fetchId = ++_fetchId;
     final response = await api.usersUserIdItemsItemIdGet(itemId: person.id);
+    if (!mounted || fetchId != _fetchId) return null;
 
-    if (response.isSuccessful && response.body != null) {
-      state = response.bodyOrThrow as PersonModel;
-      await fetchMovies();
+    final fetched = response.body;
+    if (response.isSuccessful && fetched is PersonModel) {
+      state = fetched;
+      await fetchMovies(fetchId: fetchId);
     }
 
     return response;
   }
 
-  Future<Response?> fetchMovies() async {
+  Future<Response?> fetchMovies({int? fetchId}) async {
+    final personId = state?.id;
+    if (!mounted || personId == null || personId.isEmpty) return null;
+
     final movies = await api.itemsGet(
-      personIds: [state?.id ?? ""],
+      personIds: [personId],
       limit: 25,
       sortBy: [ItemSortBy.premieredate, ItemSortBy.communityrating, ItemSortBy.sortname, ItemSortBy.productionyear],
       sortOrder: [SortOrder.descending],
@@ -53,9 +63,10 @@ class PersonDetailsNotifier extends StateNotifier<PersonModel?> {
         BaseItemKind.movie,
       ],
     );
+    if (!mounted || (fetchId != null && fetchId != _fetchId)) return movies;
 
     final series = await api.itemsGet(
-      personIds: [state?.id ?? ""],
+      personIds: [personId],
       limit: 25,
       sortBy: [ItemSortBy.premieredate, ItemSortBy.communityrating, ItemSortBy.sortname, ItemSortBy.productionyear],
       sortOrder: [SortOrder.descending],
@@ -67,13 +78,14 @@ class PersonDetailsNotifier extends StateNotifier<PersonModel?> {
         BaseItemKind.series,
       ],
     );
+    if (!mounted || (fetchId != null && fetchId != _fetchId)) return movies;
 
     state = state?.copyWith(
       movies: movies.body?.items.whereType<MovieModel>().toList(),
       series: series.body?.items.whereType<SeriesModel>().toList(),
     );
 
-    await fetchSeerrCredits();
+    await fetchSeerrCredits(fetchId: fetchId);
     return movies;
   }
 
@@ -89,8 +101,8 @@ class PersonDetailsNotifier extends StateNotifier<PersonModel?> {
     return null;
   }
 
-  Future<void> fetchSeerrCredits() async {
-    if (state == null) return;
+  Future<void> fetchSeerrCredits({int? fetchId}) async {
+    if (!mounted || state == null) return;
 
     final seerrCredentials = ref.read(userProvider)?.seerrCredentials;
     if (seerrCredentials?.isConfigured != true) {
@@ -104,33 +116,37 @@ class PersonDetailsNotifier extends StateNotifier<PersonModel?> {
       return;
     }
 
-    final response = await seerrApi.personCombinedCredits(personId: tmdbPersonId);
-    if (!response.isSuccessful || response.body == null) {
-      state = state?.copyWith(seerrMovies: const [], seerrSeries: const []);
-      return;
+    try {
+      final response = await seerrApi.personCombinedCredits(personId: tmdbPersonId);
+      if (!mounted || (fetchId != null && fetchId != _fetchId)) return;
+      if (!response.isSuccessful || response.body == null) {
+        return;
+      }
+
+      final credits = response.body!;
+      final creditItems = <SeerrPersonCredit>[
+        ...credits.cast ?? <SeerrPersonCredit>[],
+        ...credits.crew ?? <SeerrPersonCredit>[],
+      ];
+
+      final posters = creditItems
+          .where((credit) => credit.mediaInfo?.primaryJellyfinMediaId == null)
+          .map((credit) => seerrApi.posterFromPersonCredit(credit))
+          .whereType<SeerrDashboardPosterModel>()
+          .toList();
+
+      posters.sort(_sortPostersByNewestFirst);
+
+      final seenIds = <String>{};
+      final uniquePosters = posters.where((poster) => seenIds.add(poster.id)).toList();
+
+      state = state?.copyWith(
+        seerrMovies: uniquePosters.where((poster) => poster.type == SeerrMediaType.movie).toList(),
+        seerrSeries: uniquePosters.where((poster) => poster.type == SeerrMediaType.tvshow).toList(),
+      );
+    } catch (e) {
+      log('Failed to fetch Seerr credits for person ${state?.id}: $e');
     }
-
-    final credits = response.body!;
-    final creditItems = <SeerrPersonCredit>[
-      ...credits.cast ?? <SeerrPersonCredit>[],
-      ...credits.crew ?? <SeerrPersonCredit>[],
-    ];
-
-    final posters = creditItems
-        .where((credit) => credit.mediaInfo?.primaryJellyfinMediaId == null)
-        .map((credit) => seerrApi.posterFromPersonCredit(credit))
-        .whereType<SeerrDashboardPosterModel>()
-        .toList();
-
-    posters.sort(_sortPostersByNewestFirst);
-
-    final seenIds = <String>{};
-    final uniquePosters = posters.where((poster) => seenIds.add(poster.id)).toList();
-
-    state = state?.copyWith(
-      seerrMovies: uniquePosters.where((poster) => poster.type == SeerrMediaType.movie).toList(),
-      seerrSeries: uniquePosters.where((poster) => poster.type == SeerrMediaType.tvshow).toList(),
-    );
   }
 
   int _posterReleaseYear(SeerrDashboardPosterModel poster) {

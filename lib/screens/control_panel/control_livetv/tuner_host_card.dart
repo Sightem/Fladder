@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:iconsax_plus/iconsax_plus.dart';
+
 import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:fladder/util/focus_provider.dart';
 import 'package:fladder/util/localization_helper.dart';
@@ -36,6 +38,14 @@ class TunerHostCard extends StatelessWidget {
               if (tunerHost.tunerCount != null)
                 Text('${context.localized.maxConcurrentStreamsLabel}: ${tunerHost.tunerCount}'),
             ],
+          ),
+          trailing: IconButton(
+            tooltip: context.localized.delete,
+            icon: Icon(
+              IconsaxPlusLinear.trash,
+              color: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: onDelete,
           ),
         ),
       ),

@@ -36,7 +36,21 @@ public class VideoOutput: NSObject {
   private var texture: SafeResizableTexture?
   private var textureId: Int64 = -1
   private var currentSize: CGSize = CGSize.zero
-  private var disposed: Bool = false
+  private let disposedLock = NSLock()
+  private var _disposed: Bool = false
+
+  private var isDisposed: Bool {
+    get {
+      disposedLock.lock()
+      defer { disposedLock.unlock() }
+      return _disposed
+    }
+    set {
+      disposedLock.lock()
+      _disposed = newValue
+      disposedLock.unlock()
+    }
+  }
 
   #if os(iOS)
     private weak var pipManager: IosPipManager?
@@ -117,7 +131,7 @@ public class VideoOutput: NSObject {
     #if os(iOS)
       NotificationCenter.default.removeObserver(self)
     #endif
-    disposed = true
+    isDisposed = true
     let tex = texture
     texture = nil
     worker.enqueueSync {
@@ -164,7 +178,7 @@ public class VideoOutput: NSObject {
     }
 
     DispatchQueue.main.async { [weak self]() in
-      guard let that = self, !that.disposed else {
+      guard let that = self, !that.isDisposed else {
         return
       }
       that.registerTextureId()
@@ -264,7 +278,7 @@ public class VideoOutput: NSObject {
   #endif
 
   private func _updateCallback() {
-    if disposed {
+    if isDisposed {
       return
     }
 
@@ -301,14 +315,14 @@ public class VideoOutput: NSObject {
       #endif
       if notifyFlutter {
         DispatchQueue.main.async { [weak self] in
-          guard let that = self, !that.disposed, that.textureId >= 0 else { return }
+          guard let that = self, !that.isDisposed, that.textureId >= 0 else { return }
           // textureUpdateCallback must run on the main thread
           that.textureUpdateCallback(that.textureId, sourceSize)
         }
       }
     }
 
-    if disposed {
+    if isDisposed {
       return
     }
 
@@ -334,14 +348,14 @@ public class VideoOutput: NSObject {
 
       if !isAppBackgrounded {
         DispatchQueue.main.async { [weak self] in
-          guard let that = self, !that.disposed, that.textureId >= 0 else { return }
+          guard let that = self, !that.isDisposed, that.textureId >= 0 else { return }
           // Textures must be marked as available from the main thread
           that.registry.textureFrameAvailable(that.textureId)
         }
       }
     #else
       DispatchQueue.main.async { [weak self] in
-        guard let that = self, !that.disposed, that.textureId >= 0 else { return }
+        guard let that = self, !that.isDisposed, that.textureId >= 0 else { return }
         // Textures must be marked as available from the main thread
         that.registry.textureFrameAvailable(that.textureId)
       }

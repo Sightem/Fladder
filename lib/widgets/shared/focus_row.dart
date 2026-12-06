@@ -50,6 +50,18 @@ class _FocusRowState extends State<FocusRow> {
   }
 
   @override
+  void didUpdateWidget(covariant FocusRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      if (oldWidget.focusNode == null) {
+        _groupNode.dispose();
+      }
+      _groupNode = widget.focusNode ?? FocusNode();
+      _lastChild = null;
+    }
+  }
+
+  @override
   void dispose() {
     FocusManager.instance.removeListener(_focusManagerListener);
     if (_ownsNode) _groupNode.dispose();
@@ -137,7 +149,9 @@ class _RowFocusPolicy extends WidgetOrderTraversalPolicy {
 
   @override
   bool inDirection(FocusNode currentNode, TraversalDirection direction) {
-    final isRtl = Directionality.of(currentNode.context!) == TextDirection.rtl;
+    final nodeContext = currentNode.context;
+    if (nodeContext == null) return super.inDirection(currentNode, direction);
+    final isRtl = Directionality.of(nodeContext) == TextDirection.rtl;
     final towardsSidebar = isRtl ? TraversalDirection.right : TraversalDirection.left;
     final parent = currentNode.parent;
     final nodes = parent == null

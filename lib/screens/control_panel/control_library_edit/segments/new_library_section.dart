@@ -14,7 +14,7 @@ import 'package:fladder/util/string_extensions.dart';
 import 'package:fladder/widgets/shared/enum_selection.dart';
 import 'package:fladder/widgets/shared/item_actions.dart';
 
-class NewLibrarySection extends ConsumerWidget {
+class NewLibrarySection extends ConsumerStatefulWidget {
   final VirtualFolderInfo selectedFolder;
   const NewLibrarySection({
     required this.selectedFolder,
@@ -22,7 +22,46 @@ class NewLibrarySection extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NewLibrarySection> createState() => _NewLibrarySectionState();
+}
+
+class _NewLibrarySectionState extends ConsumerState<NewLibrarySection> {
+  late final TextEditingController _nameController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.selectedFolder.name ?? '');
+  }
+
+  @override
+  void didUpdateWidget(covariant NewLibrarySection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextName = widget.selectedFolder.name ?? '';
+    if (nextName != _nameController.text) {
+      _nameController.value = TextEditingValue(
+        text: nextName,
+        selection: TextSelection.collapsed(offset: nextName.length),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  void _updateName(String value) {
+    ref.read(controlLibrariesProvider.notifier).updateNewFolder(
+          widget.selectedFolder.copyWith(
+            name: value,
+          ),
+        );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final provider = ref.read(controlLibrariesProvider.notifier);
 
     return Column(
@@ -36,22 +75,15 @@ class NewLibrarySection extends ConsumerWidget {
               label: Text(context.localized.name),
               trailing: OutlinedTextField(
                 placeHolder: context.localized.name,
-                controller: TextEditingController(
-                  text: selectedFolder.name,
-                ),
-                onSubmitted: (value) {
-                  provider.updateNewFolder(
-                    selectedFolder.copyWith(
-                      name: value,
-                    ),
-                  );
-                },
+                controller: _nameController,
+                onChanged: _updateName,
+                onSubmitted: _updateName,
               ),
             ),
             SettingsListTile(
               label: Text(context.localized.contentType),
               trailing: EnumBox(
-                current: selectedFolder.collectionType?.name.toUpperCaseSplit() ?? context.localized.none,
+                current: widget.selectedFolder.collectionType?.name.toUpperCaseSplit() ?? context.localized.none,
                 itemBuilder: (context) => CollectionTypeOptions.values
                     .whereNot((value) => value == CollectionTypeOptions.swaggerGeneratedUnknown)
                     .map(

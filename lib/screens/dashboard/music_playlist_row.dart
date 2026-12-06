@@ -113,7 +113,7 @@ class MusicPlaylistRow extends ConsumerWidget {
                     }
                   },
                   onLongPress: () => showBottomSheet(context, ref, playlist),
-                  onSecondaryTapDown: (globalPos) => showContextMenu(context, ref, globalPos.localPosition, playlist),
+                  onSecondaryTapDown: (globalPos) => showContextMenu(context, ref, globalPos.globalPosition, playlist),
                   borderRadius: FladderTheme.smallShape.borderRadius,
                   overlays: [
                     Row(

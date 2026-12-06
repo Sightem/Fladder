@@ -99,7 +99,7 @@ abstract class LibraryFiltersModel with _$LibraryFiltersModel {
   Future<void> navigateTo(BuildContext context) async {
     context.pushRoute(
       LibrarySearchRoute(
-        parentId: [...ids, navKey.toString()],
+        parentId: ids,
         key: navKey,
       ).withFilter(
         filter,

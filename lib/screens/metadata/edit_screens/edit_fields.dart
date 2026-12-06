@@ -34,13 +34,37 @@ class EditFields extends ConsumerStatefulWidget {
 }
 
 class _EditGeneralState extends ConsumerState<EditFields> {
-  TextEditingController? currentController = TextEditingController();
+  final Map<String, TextEditingController> _controllers = {};
   String? currentEditingKey;
   List<String> expandedKeys = [];
 
   final personName = TextEditingController();
   PersonKind personType = PersonKind.actor;
   final personRole = TextEditingController();
+
+  TextEditingController _controllerFor(String key, String text, {bool syncIfNotEditing = true}) {
+    final existing = _controllers[key];
+    if (existing == null) {
+      final created = TextEditingController(text: text);
+      _controllers[key] = created;
+      return created;
+    }
+    if (syncIfNotEditing && currentEditingKey != key && existing.text != text) {
+      existing.text = text;
+    }
+    return existing;
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
+    _controllers.clear();
+    personName.dispose();
+    personRole.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -120,21 +144,28 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                                                 const Spacer(),
                                                 IconButton(
                                                     onPressed: () => ref.read(editItemProvider.notifier).updateField(
-                                                          MapEntry(e.key, list..remove(genre)),
+                                                          MapEntry(e.key, [...list]..remove(genre)),
                                                         ),
                                                     icon: const Icon(Icons.remove_rounded))
                                               ],
                                             ),
                                           ),
-                                          OutlinedTextField(
-                                            label: "Add",
-                                            controller: TextEditingController(),
-                                            onSubmitted: (value) {
-                                              ref.read(editItemProvider.notifier).updateField(
-                                                    MapEntry(e.key, list..add(value)),
-                                                  );
-                                            },
-                                          )
+                                          Builder(builder: (context) {
+                                            final addController =
+                                                _controllerFor('__add_${e.key}', '', syncIfNotEditing: false);
+                                            return OutlinedTextField(
+                                              label: "Add",
+                                              controller: addController,
+                                              onSubmitted: (value) {
+                                                final trimmed = value.trim();
+                                                if (trimmed.isEmpty) return;
+                                                ref.read(editItemProvider.notifier).updateField(
+                                                      MapEntry(e.key, [...list, trimmed]),
+                                                    );
+                                                addController.clear();
+                                              },
+                                            );
+                                          })
                                         },
                                       ],
                                     ),
@@ -218,7 +249,7 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                                                   IconButton(
                                                       onPressed: () {
                                                         ref.read(editItemProvider.notifier).updateField(
-                                                            MapEntry(e.key, listToMap(list..remove(person))));
+                                                            MapEntry(e.key, listToMap([...list]..remove(person))));
                                                       },
                                                       icon: const Icon(Icons.remove_rounded))
                                                 ],
@@ -258,17 +289,18 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                                               const SizedBox(width: 16),
                                               IconButton(
                                                 onPressed: () {
+                                                  if (personName.text.trim().isEmpty) return;
                                                   ref.read(editItemProvider.notifier).updateField(MapEntry(
                                                       e.key,
-                                                      listToMap(list
-                                                        ..add(
-                                                          Person(
-                                                            id: jellyId,
-                                                            name: personName.text,
-                                                            type: personType,
-                                                            role: personRole.text,
-                                                          ),
-                                                        ))));
+                                                      listToMap([
+                                                        ...list,
+                                                        Person(
+                                                          id: jellyId,
+                                                          name: personName.text.trim(),
+                                                          type: personType,
+                                                          role: personRole.text.trim(),
+                                                        ),
+                                                      ])));
                                                   setState(() {
                                                     personName.text = "";
                                                     personType = PersonKind.actor;
@@ -292,8 +324,8 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                             child: Builder(builder: (context) {
                               final expanded = expandedKeys.contains(e.key);
                               final list = e.value as List<ExternalUrls>;
-                              final name = TextEditingController();
-                              final url = TextEditingController();
+                              final name = _controllerFor('__add_${e.key}_name', '', syncIfNotEditing: false);
+                              final url = _controllerFor('__add_${e.key}_url', '', syncIfNotEditing: false);
                               return Card(
                                 child: InkWell(
                                   onTap: () => setState(() => expandedKeys = expandedKeys.toggle(e.key)),
@@ -336,7 +368,7 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                                                       ref.read(editItemProvider.notifier).updateField(
                                                             MapEntry(
                                                                 e.key,
-                                                                (list..remove(externalUrl))
+                                                                ([...list]..remove(externalUrl))
                                                                     .map((e) => e.toMap())
                                                                     .toList()),
                                                           );
@@ -363,16 +395,20 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                                               const SizedBox(width: 16),
                                               IconButton(
                                                 onPressed: () {
+                                                  if (name.text.trim().isEmpty || url.text.trim().isEmpty) return;
                                                   ref.read(editItemProvider.notifier).updateField(
                                                         MapEntry(
                                                             e.key,
-                                                            (list
-                                                                  ..add(
-                                                                    ExternalUrls(name: name.text, url: url.text),
-                                                                  ))
-                                                                .map((e) => e.toMap())
-                                                                .toList()),
+                                                            [
+                                                              ...list,
+                                                              ExternalUrls(
+                                                                name: name.text.trim(),
+                                                                url: url.text.trim(),
+                                                              ),
+                                                            ].map((e) => e.toMap()).toList()),
                                                       );
+                                                  name.clear();
+                                                  url.clear();
                                                 },
                                                 icon: const Icon(Icons.add_rounded),
                                               )
@@ -431,18 +467,26 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                                                 Text(studio.name),
                                                 const Spacer(),
                                                 IconButton(
-                                                    onPressed: () => setMapping(list..remove(studio)),
+                                                    onPressed: () => setMapping([...list]..remove(studio)),
                                                     icon: const Icon(Icons.remove_rounded))
                                               ],
                                             ),
                                           ),
                                           const SizedBox(height: 6),
-                                          OutlinedTextField(
-                                            label: "Add",
-                                            controller: TextEditingController(),
-                                            onSubmitted: (value) =>
-                                                setMapping(list..add(Studio(id: jellyId, name: value))),
-                                          )
+                                          Builder(builder: (context) {
+                                            final addStudioController =
+                                                _controllerFor('__add_${e.key}', '', syncIfNotEditing: false);
+                                            return OutlinedTextField(
+                                              label: "Add",
+                                              controller: addStudioController,
+                                              onSubmitted: (value) {
+                                                final trimmed = value.trim();
+                                                if (trimmed.isEmpty) return;
+                                                setMapping([...list, Studio(id: jellyId, name: trimmed)]);
+                                                addStudioController.clear();
+                                              },
+                                            );
+                                          })
                                         ]
                                       ],
                                     ),
@@ -452,9 +496,7 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                             }),
                           ),
                         int value => Builder(builder: (context) {
-                            final controller = currentEditingKey == e.key
-                                ? currentController
-                                : TextEditingController(text: value.toString());
+                            final controller = _controllerFor(e.key, value.toString());
                             return FocusedOutlinedTextField(
                               label: switch (e.key) {
                                 "IndexNumber" => "Episode Number",
@@ -465,10 +507,8 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                               onFocus: (focused) {
                                 if (focused) {
-                                  currentController = controller;
                                   currentEditingKey = e.key;
-                                } else {
-                                  currentController = null;
+                                } else if (currentEditingKey == e.key) {
                                   currentEditingKey = null;
                                 }
                               },
@@ -482,10 +522,7 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                               },
                               keyboardType: TextInputType.number,
                               onChanged: (value) {
-                                if (currentEditingKey != e.key) {
-                                  currentEditingKey = e.key;
-                                  currentController = controller;
-                                }
+                                currentEditingKey = e.key;
                                 final newYear = int.tryParse(value);
                                 if (newYear != null) {
                                   ref.read(editItemProvider.notifier).updateField(
@@ -496,19 +533,24 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                             );
                           }),
                         double value => Builder(builder: (context) {
-                            final controller = currentEditingKey == e.key
-                                ? currentController
-                                : TextEditingController(text: value.toString());
+                            final controller = _controllerFor(e.key, value.toString());
                             return FocusedOutlinedTextField(
                               label: keyLabel,
                               controller: controller,
                               onFocus: (focused) {
                                 if (focused) {
-                                  currentController = controller;
                                   currentEditingKey = e.key;
-                                } else {
-                                  currentController = null;
+                                } else if (currentEditingKey == e.key) {
                                   currentEditingKey = null;
+                                }
+                              },
+                              onChanged: (newValue) {
+                                currentEditingKey = e.key;
+                                final newRating = double.tryParse(newValue);
+                                if (newRating != null) {
+                                  ref.read(editItemProvider.notifier).updateField(
+                                        MapEntry(e.key, newRating),
+                                      );
                                 }
                               },
                               onSubmitted: (newValue) {
@@ -518,44 +560,50 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                                         MapEntry(e.key, newRating),
                                       );
                                 } else {
-                                  controller?.text = value.toString();
+                                  controller.text = value.toString();
                                 }
-                                currentController = null;
+                                if (currentEditingKey == e.key) {
+                                  currentEditingKey = null;
+                                }
                               },
-                              keyboardType: TextInputType.number,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
                             );
                           }),
-                        DateTime _ => Row(
+                        DateTime dateValue => Row(
                             children: [
                               Flexible(
                                 child: FocusedOutlinedTextField(
                                   label: keyLabel,
                                   onTap: () async {
-                                    FocusScope.of(context).requestFocus(FocusNode());
+                                    FocusScope.of(context).unfocus();
                                     final newDate = await showAdaptiveDatePicker(
                                       context,
-                                      initialDateTime: e.value,
+                                      initialDateTime: dateValue,
                                     );
-                                    if (newDate == null) return;
+                                    if (!mounted || newDate == null) return;
                                     ref
                                         .read(editItemProvider.notifier)
                                         .updateField(MapEntry(e.key, newDate.toIso8601String()));
                                   },
-                                  controller:
-                                      TextEditingController(text: DateFormat.yMMMEd().format((e.value as DateTime))),
+                                  controller: _controllerFor(e.key, DateFormat.yMMMEd().format(dateValue)),
                                 ),
                               ),
                               const SizedBox(width: 12),
                               IconButton(
                                   onPressed: () async {
+                                    final firstDate = DateTime(1850);
+                                    final lastDate = DateTime(2100);
+                                    final clampedInitialDate = dateValue.isBefore(firstDate)
+                                        ? firstDate
+                                        : (dateValue.isAfter(lastDate) ? lastDate : dateValue);
                                     final newDate = await showDatePicker(
                                       context: context,
                                       currentDate: DateTime.now(),
-                                      initialDate: e.value,
-                                      firstDate: DateTime(1950),
-                                      lastDate: DateTime(2100),
+                                      initialDate: clampedInitialDate,
+                                      firstDate: firstDate,
+                                      lastDate: lastDate,
                                     );
-                                    if (newDate == null) return;
+                                    if (!mounted || newDate == null) return;
                                     ref
                                         .read(editItemProvider.notifier)
                                         .updateField(MapEntry(e.key, newDate.toIso8601String()));
@@ -618,30 +666,38 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                           ),
                         Duration _ => Builder(builder: (context) {
                             final valueInMinutes = (e.value as Duration).inMinutes.toString();
-                            final controller = currentEditingKey == e.key
-                                ? currentController
-                                : TextEditingController(text: valueInMinutes);
+                            final controller = _controllerFor(e.key, valueInMinutes);
                             return FocusedOutlinedTextField(
                               label: keyLabel,
                               controller: controller,
                               onFocus: (focused) {
                                 if (focused) {
-                                  currentController = controller;
                                   currentEditingKey = e.key;
-                                } else {
-                                  currentController = null;
+                                } else if (currentEditingKey == e.key) {
                                   currentEditingKey = null;
                                 }
                               },
                               keyboardType: TextInputType.number,
+                              onChanged: (value) {
+                                currentEditingKey = e.key;
+                                final newMinutes = int.tryParse(value);
+                                if (newMinutes != null && newMinutes >= 0) {
+                                  ref.read(editItemProvider.notifier).updateField(
+                                        MapEntry(e.key, Duration(minutes: newMinutes).inMilliseconds * 10000),
+                                      );
+                                }
+                              },
                               onSubmitted: (value) {
                                 final newMinutes = int.tryParse(value);
-                                if (newMinutes != null) {
+                                if (newMinutes != null && newMinutes >= 0) {
                                   ref.read(editItemProvider.notifier).updateField(
                                         MapEntry(e.key, Duration(minutes: newMinutes).inMilliseconds * 10000),
                                       );
                                 } else {
-                                  controller?.text = valueInMinutes;
+                                  controller.text = valueInMinutes;
+                                }
+                                if (currentEditingKey == e.key) {
+                                  currentEditingKey = null;
                                 }
                               },
                             );
@@ -672,8 +728,8 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                                                     Switch(
                                                       value: !values.value,
                                                       onChanged: (value) {
-                                                        final newEntries = map;
-                                                        newEntries.update(values.key, (value) => !value);
+                                                        final newEntries = Map<EditorLockedFields, bool>.of(map);
+                                                        newEntries.update(values.key, (existing) => !existing);
                                                         final newValues = newEntries.entries
                                                             .where((element) => element.value == true)
                                                             .map((e) => e.key.value);
@@ -693,8 +749,7 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                             );
                           }),
                         String value => Builder(builder: (context) {
-                            final controller =
-                                currentEditingKey == e.key ? currentController : TextEditingController(text: value);
+                            final controller = _controllerFor(e.key, value);
                             return FocusedOutlinedTextField(
                               label: keyLabel,
                               maxLines: e.key == "Overview" ? 5 : 1,
@@ -702,19 +757,14 @@ class _EditGeneralState extends ConsumerState<EditFields> {
                               onFocus: (focused) {
                                 if (focused) {
                                   currentEditingKey = e.key;
-                                  currentController = controller;
-                                } else {
-                                  currentController = null;
+                                } else if (currentEditingKey == e.key) {
                                   currentEditingKey = null;
                                 }
                               },
                               onSubmitted: (value) =>
                                   ref.read(editItemProvider.notifier).updateField(MapEntry(e.key, value)),
                               onChanged: (value) {
-                                if (currentEditingKey != e.key) {
-                                  currentEditingKey = e.key;
-                                  currentController = controller;
-                                }
+                                currentEditingKey = e.key;
                                 return ref.read(editItemProvider.notifier).updateField(MapEntry(e.key, value));
                               },
                             );

@@ -1,9 +1,5 @@
-import 'dart:developer';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:fladder/screens/shared/outlined_text_field.dart';
 import 'package:fladder/util/localization_helper.dart';
@@ -57,16 +53,36 @@ Future<Duration?> showSimpleDurationPicker({
   return duration;
 }
 
-class SimpleDurationPicker extends ConsumerWidget {
+class SimpleDurationPicker extends StatefulWidget {
   final Duration initialValue;
   final ValueChanged<Duration?> onChanged;
   final bool showNever;
   const SimpleDurationPicker({required this.initialValue, required this.onChanged, required this.showNever, super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final minuteTextController = TextEditingController(text: initialValue.inMinutes.toString().padLeft(2, '0'));
-    final secondsTextController = TextEditingController(text: (initialValue.inSeconds % 60).toString().padLeft(2, '0'));
+  State<SimpleDurationPicker> createState() => _SimpleDurationPickerState();
+}
+
+class _SimpleDurationPickerState extends State<SimpleDurationPicker> {
+  late final TextEditingController minuteTextController;
+  late final TextEditingController secondsTextController;
+
+  @override
+  void initState() {
+    super.initState();
+    minuteTextController = TextEditingController(text: widget.initialValue.inMinutes.toString().padLeft(2, '0'));
+    secondsTextController = TextEditingController(text: (widget.initialValue.inSeconds % 60).toString().padLeft(2, '0'));
+  }
+
+  @override
+  void dispose() {
+    minuteTextController.dispose();
+    secondsTextController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -119,17 +135,12 @@ class SimpleDurationPicker extends ConsumerWidget {
                       borderWidth: 0,
                       textInputAction: TextInputAction.done,
                       onSubmitted: (value) {
-                        try {
-                          final parsedValue = int.parse(value);
-                          if (parsedValue >= 60) {
-                            secondsTextController.text = (parsedValue % 60).toString().padLeft(2, '0');
-                            minuteTextController.text = (int.parse(minuteTextController.text) + parsedValue / 60)
-                                .floor()
-                                .toString()
-                                .padLeft(2, '0');
-                          }
-                        } catch (e) {
-                          log(e.toString());
+                        final parsedValue = int.tryParse(value) ?? 0;
+                        if (parsedValue >= 60) {
+                          final currentMinutes = int.tryParse(minuteTextController.text) ?? 0;
+                          secondsTextController.text = (parsedValue % 60).toString().padLeft(2, '0');
+                          minuteTextController.text =
+                              (currentMinutes + (parsedValue ~/ 60)).toString().padLeft(2, '0');
                         }
                       },
                       textAlign: TextAlign.center,
@@ -149,20 +160,20 @@ class SimpleDurationPicker extends ConsumerWidget {
           mainAxisSize: MainAxisSize.max,
           mainAxisAlignment: MainAxisAlignment.start,
           children: [
-            if (showNever) ...{
+            if (widget.showNever) ...{
               TextButton(
-                onPressed: () => onChanged(Duration.zero),
+                onPressed: () => widget.onChanged(Duration.zero),
                 child: Text(context.localized.never),
               ),
               const Spacer(),
             },
             TextButton(
-              onPressed: () => onChanged(initialValue),
+              onPressed: () => widget.onChanged(widget.initialValue),
               child: Text(context.localized.cancel),
             ),
-            if (!showNever) const Spacer() else const SizedBox(width: 6),
+            if (!widget.showNever) const Spacer() else const SizedBox(width: 6),
             FilledButton(
-              onPressed: () => onChanged(
+              onPressed: () => widget.onChanged(
                 Duration(
                   minutes: int.tryParse(minuteTextController.text) ?? 0,
                   seconds: int.tryParse(secondsTextController.text) ?? 0,

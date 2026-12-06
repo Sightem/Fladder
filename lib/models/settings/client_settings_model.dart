@@ -1,3 +1,5 @@
+// ignore_for_file: invalid_annotation_target
+
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
@@ -84,15 +86,17 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
 
   factory ClientSettingsModel({
     String? syncPath,
-    required TranscodeDownloadModel transcodeDownloadModel,
-    @Default(TranscodeMusicDownloadModel()) TranscodeMusicDownloadModel transcodeMusicDownloadModel,
+    @JsonKey(fromJson: _transcodeDownloadModelFromJson) required TranscodeDownloadModel transcodeDownloadModel,
+    @JsonKey(fromJson: _transcodeMusicDownloadModelFromJson)
+    @Default(TranscodeMusicDownloadModel())
+    TranscodeMusicDownloadModel transcodeMusicDownloadModel,
     @Default(Vector2(x: 0, y: 0)) Vector2 position,
     @Default(Vector2(x: 1280, y: 720)) Vector2 size,
     @Default(Duration(seconds: 30)) Duration? timeOut,
     Duration? nextUpDateCutoff,
     @Default(Duration(hours: 1)) Duration updateNotificationsInterval,
-    @Default(ThemeMode.system) ThemeMode themeMode,
-    ColorThemes? themeColor,
+    @JsonKey(unknownEnumValue: ThemeMode.system) @Default(ThemeMode.system) ThemeMode themeMode,
+    @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue) ColorThemes? themeColor,
     @Default(true) bool deriveColorsFromItem,
     @Default(true) bool dynamicPosterColors,
     @Default(false) bool amoledBlack,
@@ -107,18 +111,22 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     @Default(false) bool expandSideBar,
     @Default(false) bool showAllCollectionTypes,
     @Default(2) int maxConcurrentDownloads,
-    @Default(DynamicSchemeVariant.rainbow) DynamicSchemeVariant schemeVariant,
-    @Default(BackgroundType.blurred) BackgroundType backgroundImage,
+    @JsonKey(unknownEnumValue: DynamicSchemeVariant.rainbow)
+    @Default(DynamicSchemeVariant.rainbow)
+    DynamicSchemeVariant schemeVariant,
+    @JsonKey(unknownEnumValue: BackgroundType.blurred)
+    @Default(BackgroundType.blurred)
+    BackgroundType backgroundImage,
     @Default(false) bool enableBlurEffects,
     @Default(true) bool checkForUpdates,
     @Default(false) bool usePosterForLibrary,
     @Default(false) bool useSystemIME,
     @Default(false) bool useTVExpandedLayout,
     @Default(false) bool forceLeanBackMode,
-    @Default(LowResourceMode.auto) LowResourceMode lowResourceMode,
+    @JsonKey(unknownEnumValue: LowResourceMode.auto) @Default(LowResourceMode.auto) LowResourceMode lowResourceMode,
     String? lastViewedUpdate,
     int? libraryPageSize,
-    @Default({}) Map<GlobalHotKeys, KeyCombination> shortcuts,
+    @JsonKey(fromJson: _globalHotKeysFromJson) @Default({}) Map<GlobalHotKeys, KeyCombination> shortcuts,
   }) = _ClientSettingsModel;
 
   static ClientSettingsModel defaultModel() {
@@ -135,7 +143,7 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
   }
 
   Future<String?> getSavePath() async {
-    if (kIsWeb && syncPath == null) return null;
+    if (kIsWeb) return null;
     if (Platform.isMacOS) {
       return await DirectoryBookmark().resolveDirectory(syncPathKey);
     }
@@ -167,29 +175,35 @@ class LocaleConvert implements JsonConverter<Locale?, String?> {
 
     final parts = json.split('_');
 
-    if (parts.isEmpty) return null;
+    if (parts.isEmpty || parts.length > 3) {
+      log('Invalid Locale format: $json');
+      return null;
+    }
 
-    final languageCode = parts[0].toLowerCase();
+    final languageCode = parts[0].trim().toLowerCase();
+    if (languageCode.isEmpty) {
+      log('Invalid Locale format: $json');
+      return null;
+    }
     String? scriptCode;
     String? countryCode;
 
     if (parts.length >= 2) {
-      final second = parts[1];
-
-      if (second.length == 4) {
-        scriptCode = second[0].toUpperCase() + second.substring(1).toLowerCase();
-      } else {
-        countryCode = second.toUpperCase();
+      final second = parts[1].trim();
+      if (second.isNotEmpty) {
+        if (second.length == 4) {
+          scriptCode = second[0].toUpperCase() + second.substring(1).toLowerCase();
+        } else {
+          countryCode = second.toUpperCase();
+        }
       }
     }
 
-    if (parts.length >= 3) {
-      countryCode = parts[2].toUpperCase();
-    }
-
-    if (parts.length > 3) {
-      log('Invalid Locale format: $json');
-      return null;
+    if (parts.length == 3) {
+      final third = parts[2].trim();
+      if (third.isNotEmpty) {
+        countryCode = third.toUpperCase();
+      }
     }
 
     return Locale.fromSubtags(
@@ -232,8 +246,8 @@ class Vector2 {
 
   factory Vector2.fromMap(Map<String, dynamic> map) {
     return Vector2(
-      x: map['x'] as double,
-      y: map['y'] as double,
+      x: (map['x'] as num?)?.toDouble() ?? 0.0,
+      y: (map['y'] as num?)?.toDouble() ?? 0.0,
     );
   }
 
@@ -257,6 +271,44 @@ class Vector2 {
   int get hashCode => x.hashCode ^ y.hashCode;
 
   static Vector2 fromPosition(Offset windowPosition) => Vector2(x: windowPosition.dx, y: windowPosition.dy);
+}
+
+TranscodeDownloadModel _transcodeDownloadModelFromJson(Object? json) {
+  if (json is Map) {
+    try {
+      return TranscodeDownloadModel.fromJson(Map<String, dynamic>.from(json));
+    } catch (_) {
+      return TranscodeDownloadModel.fromDefaults();
+    }
+  }
+  return TranscodeDownloadModel.fromDefaults();
+}
+
+TranscodeMusicDownloadModel _transcodeMusicDownloadModelFromJson(Object? json) {
+  if (json is Map) {
+    try {
+      return TranscodeMusicDownloadModel.fromJson(Map<String, dynamic>.from(json));
+    } catch (_) {
+      return const TranscodeMusicDownloadModel();
+    }
+  }
+  return const TranscodeMusicDownloadModel();
+}
+
+Map<GlobalHotKeys, KeyCombination> _globalHotKeysFromJson(Object? json) {
+  if (json is! Map) return const {};
+  final result = <GlobalHotKeys, KeyCombination>{};
+  for (final entry in json.entries) {
+    final key = $enumDecodeNullable(
+      _$GlobalHotKeysEnumMap,
+      entry.key,
+      unknownValue: JsonKey.nullForUndefinedEnumValue,
+    );
+    if (key != null && entry.value is Map) {
+      result[key] = KeyCombination.fromJson(Map<String, dynamic>.from(entry.value as Map));
+    }
+  }
+  return result;
 }
 
 Map<GlobalHotKeys, KeyCombination> get _defaultGlobalHotKeys => switch (defaultTargetPlatform) {

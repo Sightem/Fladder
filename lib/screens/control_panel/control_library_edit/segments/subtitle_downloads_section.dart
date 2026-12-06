@@ -92,9 +92,16 @@ class SubtitleDownloadsSection extends ConsumerWidget {
                         onIncludeChange: (items) {
                           provider.updateSelectedLibraryOptions(
                             currentOptions?.copyWith(
-                              disabledSubtitleFetchers: currentOptions?.subtitleFetcherOrder
-                                  ?.where((element) => !items.contains(element))
+                              disabledSubtitleFetchers: availableSubtitleFetchers
+                                  .where((element) => !items.contains(element))
                                   .toList(),
+                            ),
+                          );
+                        },
+                        onReorder: (items) {
+                          provider.updateSelectedLibraryOptions(
+                            currentOptions?.copyWith(
+                              subtitleFetcherOrder: items,
                             ),
                           );
                         },

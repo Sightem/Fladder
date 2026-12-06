@@ -47,14 +47,14 @@ class PhotoViewerScreen extends ConsumerStatefulWidget {
 }
 
 class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with WidgetsBindingObserver {
-  late List<PhotoModel> photos = widget.items ?? [];
-  late int currentPage = photos.indexWhere((value) => value.id == widget.selected).clamp(0, photos.length - 1);
-  late final PhotoModel initialPhoto = photos[currentPage];
+  late List<PhotoModel> photos = List<PhotoModel>.of(widget.items ?? const []);
+  late int currentPage = photos.isEmpty
+      ? 0
+      : photos.indexWhere((value) => value.id == widget.selected).clamp(0, photos.length - 1);
+  late final PhotoModel? initialPhoto = photos.elementAtOrNull(currentPage);
   final viewer = MediaViewerController();
   bool toolbarHover = false;
 
-  late final double topPadding = MediaQuery.of(context).viewPadding.top;
-  late final double bottomPadding = MediaQuery.of(context).viewPadding.bottom;
   int _totalPhotoCount = 0;
   int _nextFetchStartIndex = 0;
   bool _isFetchingMore = false;
@@ -87,6 +87,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
     _nextFetchStartIndex = photos.length;
     _loadedPhotoIds.addAll(photos.map((p) => p.id));
     WidgetsBinding.instance.addPostFrameCallback((timeStamp) async {
+      if (!mounted) return;
       _windowTitleNotifier = ref.read(windowTitleProvider.notifier);
       await _fetchMorePhotos();
     });
@@ -100,11 +101,16 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
   }
 
   Future<void> removePhoto(ItemBaseModel photo) async {
-    if (photos.length == 1) {
-      Navigator.of(context).pop();
+    if (photos.length <= 1) {
+      if (mounted) Navigator.of(context).pop();
     } else {
       setState(() {
-        photos.remove(photo);
+        photos.removeWhere((p) => p.id == photo.id);
+        if (photos.isEmpty) {
+          currentPage = 0;
+        } else if (currentPage >= photos.length) {
+          currentPage = photos.length - 1;
+        }
       });
     }
   }
@@ -162,7 +168,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
                     MediaGestureViewer<PhotoModel>(
                       items: photos,
                       itemKey: (photo) => photo.id,
-                      initialItem: initialPhoto,
+                      initialItem: initialPhoto ?? photos.first,
                       controller: viewer,
                       usesPointer: usesPointer,
                       sideInfo: AdaptiveLayout.viewSizeOf(context) != ViewSize.phone,
@@ -223,6 +229,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
   }
 
   Widget _overlay(BuildContext context, PhotoModel currentPhoto, MediaOverlay overlay) {
+    final viewPadding = MediaQuery.viewPaddingOf(context);
     return Stack(
       children: [
         IgnorePointer(
@@ -231,7 +238,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
             duration: const Duration(milliseconds: 500),
             opacity: overlay.visible ? 1 : 0,
             child: PhotoViewerControls(
-              padding: EdgeInsets.only(top: topPadding, bottom: bottomPadding),
+              padding: EdgeInsets.only(top: viewPadding.top, bottom: viewPadding.bottom),
               currentIndex: overlay.index,
               itemCount: overlay.count,
               loadingMoreItems: _isFetchingMore,
@@ -243,10 +250,10 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
               toggleOverlay: (value) => viewer.showOverlay(visible: value ?? !overlay.visible),
               openOptions: viewer.toggleInfo,
               onPhotoChanged: (photo) {
+                final index = photos.indexWhere((p) => p.id == currentPhoto.id);
+                if (index < 0) return;
                 setState(() {
-                  int index = photos.indexOf(currentPhoto);
-                  photos.remove(currentPhoto);
-                  photos.insert(index, photo);
+                  photos[index] = photo;
                 });
               },
             ),
@@ -352,13 +359,15 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
   }
 
   Future<void> markAsFavourite(PhotoModel photo, {bool? value}) async {
-    await ref.read(userProvider.notifier).setAsFavorite(value ?? !photo.userData.isFavourite, photo.id);
+    final targetValue = value ?? !photo.userData.isFavourite;
+    final response = await ref.read(userProvider.notifier).setAsFavorite(targetValue, photo.id);
+    if (!mounted || response?.isSuccessful == false) return;
 
+    final index = photos.indexWhere((p) => p.id == photo.id);
+    if (index < 0) return;
     setState(() {
-      int index = photos.indexOf(photo);
-      photos.remove(photo);
-      photos.insert(
-          index, photo.copyWith(userData: photo.userData.copyWith(isFavourite: value ?? !photo.userData.isFavourite)));
+      final current = photos[index];
+      photos[index] = current.copyWith(userData: current.userData.copyWith(isFavourite: targetValue));
     });
   }
 

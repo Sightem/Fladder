@@ -90,14 +90,36 @@ class BookViewerSettingsModel {
 
   factory BookViewerSettingsModel.fromMap(Map<String, dynamic> map) {
     return BookViewerSettingsModel(
-      screenBrightness: map['screenBrightness']?.toDouble(),
-      readDirection: ReadDirection.fromMap(map['readDirection']),
-      initZoomState: InitZoomState.fromMap(map['initZoomState']),
-      cachePageZoom: map['cachePageZoom'] ?? false,
-      keepPageZoom: map['keepPageZoom'] ?? true,
-      disableScrollOnZoom: map['disableScrollOnZoom'] ?? false,
+      screenBrightness: (map['screenBrightness'] as num?)?.toDouble(),
+      readDirection: ReadDirection.fromMap(map['readDirection'] as String?),
+      initZoomState: InitZoomState.fromMap(map['initZoomState'] as String?),
+      cachePageZoom: map['cachePageZoom'] as bool? ?? false,
+      keepPageZoom: map['keepPageZoom'] as bool? ?? true,
+      disableScrollOnZoom: map['disableScrollOnZoom'] as bool? ?? false,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is BookViewerSettingsModel &&
+        other.screenBrightness == screenBrightness &&
+        other.readDirection == readDirection &&
+        other.initZoomState == initZoomState &&
+        other.cachePageZoom == cachePageZoom &&
+        other.keepPageZoom == keepPageZoom &&
+        other.disableScrollOnZoom == disableScrollOnZoom;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        screenBrightness,
+        readDirection,
+        initZoomState,
+        cachePageZoom,
+        keepPageZoom,
+        disableScrollOnZoom,
+      );
 
   String toJson() => json.encode(toMap());
 
@@ -117,8 +139,17 @@ class BookViewerSettingsNotifier extends StateNotifier<BookViewerSettingsModel> 
 
   @override
   set state(BookViewerSettingsModel value) {
-    _debouncer.run(() => ref.read(sharedUtilityProvider).bookViewSettings = value);
     super.state = value;
+    _debouncer.run(() {
+      if (!mounted) return;
+      ref.read(sharedUtilityProvider).bookViewSettings = state;
+    });
+  }
+
+  @override
+  void dispose() {
+    _debouncer.dispose();
+    super.dispose();
   }
 
   void setScreenBrightness(double? value) async {

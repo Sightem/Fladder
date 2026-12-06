@@ -36,6 +36,14 @@ class SyncedEpisodeItem extends ConsumerStatefulWidget {
 
 class _SyncedEpisodeItemState extends ConsumerState<SyncedEpisodeItem> {
   late SyncedItem syncedItem = widget.syncedItem;
+
+  @override
+  void didUpdateWidget(covariant SyncedEpisodeItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.syncedItem != widget.syncedItem) {
+      syncedItem = widget.syncedItem;
+    }
+  }
   @override
   Widget build(BuildContext context) {
     final downloadTask = ref.watch(downloadTasksProvider(syncedItem.id));

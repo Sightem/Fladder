@@ -21,16 +21,69 @@ class DefaultTitleBar extends ConsumerStatefulWidget {
 
 class _DefaultTitleBarState extends ConsumerState<DefaultTitleBar> with WindowListener {
   bool hovering = false;
+  bool _isMinimized = false;
+  bool _isMaximized = false;
+
+  bool get _isDesktopPlatform =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux ||
+          defaultTargetPlatform == TargetPlatform.macOS);
 
   @override
   void initState() {
-    windowManager.addListener(this);
     super.initState();
+    if (_isDesktopPlatform) {
+      windowManager.addListener(this);
+      _syncWindowState();
+    }
+  }
+
+  Future<void> _syncWindowState() async {
+    try {
+      final isMinimized = await windowManager.isMinimized();
+      final isMaximized = await windowManager.isMaximized();
+      if (!mounted) return;
+      setState(() {
+        _isMinimized = isMinimized;
+        _isMaximized = isMaximized;
+      });
+    } catch (_) {}
+  }
+
+  @override
+  void onWindowMaximize() {
+    if (mounted) {
+      setState(() => _isMaximized = true);
+    }
+  }
+
+  @override
+  void onWindowUnmaximize() {
+    if (mounted) {
+      setState(() => _isMaximized = false);
+    }
+  }
+
+  @override
+  void onWindowMinimize() {
+    if (mounted) {
+      setState(() => _isMinimized = true);
+    }
+  }
+
+  @override
+  void onWindowRestore() {
+    if (mounted) {
+      setState(() => _isMinimized = false);
+    }
   }
 
   @override
   void dispose() {
-    windowManager.removeListener(this);
+    if (_isDesktopPlatform) {
+      windowManager.removeListener(this);
+    }
     super.dispose();
   }
 
@@ -106,71 +159,52 @@ class _DefaultTitleBarState extends ConsumerState<DefaultTitleBar> with WindowLi
                             ]),
                             child: Row(
                               children: [
-                                FutureBuilder<List<bool>>(future: Future.microtask(() async {
-                                  final isMinimized = await windowManager.isMinimized();
-                                  return [isMinimized];
-                                }), builder: (context, snapshot) {
-                                  final isMinimized = snapshot.data?.firstOrNull ?? false;
-                                  return IconButton(
-                                    style: IconButton.styleFrom(
-                                        hoverColor: brightness == Brightness.light
-                                            ? Colors.black.withValues(alpha: 0.1)
-                                            : Colors.white.withValues(alpha: 0.2),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2))),
-                                    onPressed: () async {
-                                      fullScreenHelper.closeFullScreen(ref);
-                                      if (isMinimized) {
-                                        windowManager.restore();
-                                      } else {
-                                        windowManager.minimize();
-                                      }
-                                    },
-                                    icon: Transform.translate(
-                                      offset: const Offset(0, -2),
-                                      child: Icon(
-                                        Icons.minimize_rounded,
-                                        color: iconColor,
-                                        size: 20,
-                                      ),
-                                    ),
-                                  );
-                                }),
-                                FutureBuilder<List<bool>>(
-                                  future: Future.microtask(() async {
-                                    final isMaximized = await windowManager.isMaximized();
-                                    return [isMaximized];
-                                  }),
-                                  builder: (BuildContext context, AsyncSnapshot<List<bool>> snapshot) {
-                                    final maximized = snapshot.data?.firstOrNull ?? false;
-                                    return IconButton(
-                                      style: IconButton.styleFrom(
-                                        hoverColor: brightness == Brightness.light
-                                            ? Colors.black.withValues(alpha: 0.1)
-                                            : Colors.white.withValues(alpha: 0.2),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
-                                      ),
-                                      onPressed: () async {
-                                        fullScreenHelper.closeFullScreen(ref);
-                                        if (maximized) {
-                                          await windowManager.unmaximize();
-                                          return;
-                                        }
-                                        if (!maximized) {
-                                          await windowManager.maximize();
-                                        } else {
-                                          await windowManager.unmaximize();
-                                        }
-                                      },
-                                      icon: Transform.translate(
-                                        offset: const Offset(0, 0),
-                                        child: Icon(
-                                          maximized ? Icons.maximize_rounded : Icons.crop_square_rounded,
-                                          color: iconColor,
-                                          size: 19,
-                                        ),
-                                      ),
-                                    );
+                                IconButton(
+                                  style: IconButton.styleFrom(
+                                      hoverColor: brightness == Brightness.light
+                                          ? Colors.black.withValues(alpha: 0.1)
+                                          : Colors.white.withValues(alpha: 0.2),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2))),
+                                  onPressed: () async {
+                                    fullScreenHelper.closeFullScreen(ref);
+                                    if (_isMinimized) {
+                                      await windowManager.restore();
+                                    } else {
+                                      await windowManager.minimize();
+                                    }
                                   },
+                                  icon: Transform.translate(
+                                    offset: const Offset(0, -2),
+                                    child: Icon(
+                                      Icons.minimize_rounded,
+                                      color: iconColor,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  style: IconButton.styleFrom(
+                                    hoverColor: brightness == Brightness.light
+                                        ? Colors.black.withValues(alpha: 0.1)
+                                        : Colors.white.withValues(alpha: 0.2),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
+                                  ),
+                                  onPressed: () async {
+                                    fullScreenHelper.closeFullScreen(ref);
+                                    if (_isMaximized) {
+                                      await windowManager.unmaximize();
+                                    } else {
+                                      await windowManager.maximize();
+                                    }
+                                  },
+                                  icon: Transform.translate(
+                                    offset: const Offset(0, 0),
+                                    child: Icon(
+                                      _isMaximized ? Icons.maximize_rounded : Icons.crop_square_rounded,
+                                      color: iconColor,
+                                      size: 19,
+                                    ),
+                                  ),
                                 ),
                                 IconButton(
                                   style: IconButton.styleFrom(

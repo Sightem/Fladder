@@ -190,13 +190,16 @@ class _FloatingPlayerBarProgressState extends ConsumerState<FloatingPlayerBarPro
         )));
     final position = _dragPosition ?? playback.position;
 
+    final maxMillis = playback.duration.inMilliseconds > 0 ? playback.duration.inMilliseconds.toDouble() : 0.0;
+    final currentMillis = position.inMilliseconds.toDouble().clamp(0.0, maxMillis);
+
     return AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer
         ? SizedBox(
             height: 8,
             child: FladderSlider(
-              value: position.inMilliseconds.toDouble(),
+              value: currentMillis,
               min: 0.0,
-              max: playback.duration.inMilliseconds.toDouble(),
+              max: maxMillis,
               thumbWidth: 8,
               onChangeStart: (value) => setState(() => _dragPosition = Duration(milliseconds: value.toInt())),
               onChanged: (value) => setState(() => _dragPosition = Duration(milliseconds: value.toInt())),

@@ -24,11 +24,13 @@ Future<void> showSeerrIssuesSheet({
   required BuildContext context,
   int? filterMediaId,
   int? filterTmdbId,
+  SeerrMediaType? filterMediaType,
   String? filterTitle,
 }) async {
   final scope = SeerrIssuesScope(
     mediaId: filterMediaId,
     tmdbId: filterTmdbId,
+    mediaType: filterMediaType,
   );
   final headerTitle = filterTitle != null && filterTitle.isNotEmpty ? 'Issues • $filterTitle' : 'Seerr Issues';
 
@@ -156,6 +158,16 @@ class _SeerrIssuesSheetBody extends ConsumerWidget {
               state.filter == SeerrIssueFilter.open ? 'No open issues' : 'No issues found',
               style: Theme.of(context).textTheme.titleMedium,
             ),
+            if (state.hasMore)
+              state.isLoadingMore
+                  ? const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: CircularProgressIndicator(),
+                    )
+                  : FilledButton.tonal(
+                      onPressed: notifier.loadMore,
+                      child: const Text('Load more'),
+                    ),
             OutlinedButton.icon(
               onPressed: notifier.load,
               icon: const Icon(IconsaxPlusLinear.refresh),
@@ -357,8 +369,9 @@ class _SeerrIssueCardState extends State<_SeerrIssueCard> {
     if (tmdbId == null) return;
     final rawType = widget.issue.media?.mediaType?.toLowerCase();
     final isTv = rawType == 'tv' || rawType == 'tvshow' || (rawType == null && widget.issue.media?.tvdbId != null);
+    final router = context.router;
     Navigator.of(context).pop();
-    context.router.push(
+    router.push(
       SeerrDetailsRoute(
         mediaType: isTv ? 'tvshow' : 'movie',
         tmdbId: tmdbId,

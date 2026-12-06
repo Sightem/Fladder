@@ -168,7 +168,11 @@ class _ZoomableMediaState extends State<ZoomableMedia> with SingleTickerProvider
           if (viewport != _viewport) {
             _viewport = viewport;
             _view = _ZoomView.identity;
-            if (_zoomed) WidgetsBinding.instance.addPostFrameCallback((_) => _reportZoom());
+            if (_zoomed) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _reportZoom();
+              });
+            }
           }
           return Listener(
             onPointerSignal: _onPointerSignal,

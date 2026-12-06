@@ -21,8 +21,8 @@ extension ListExtensions<T> on List<T> {
   List<T> replace(T entry) {
     var tempList = toList();
     final index = indexOf(entry);
-    tempList.removeAt(index);
-    tempList.insert(index, entry);
+    if (index == -1) return tempList;
+    tempList[index] = entry;
     return tempList;
   }
 
@@ -47,7 +47,7 @@ extension ListExtensions<T> on List<T> {
   List<T> toggleUnique(T entry) => toggle(entry).toSet().toList();
 
   List<T> random() {
-    List<T> tempList = this;
+    final tempList = toList();
     tempList.shuffle();
     return tempList;
   }
@@ -76,11 +76,8 @@ extension ListExtensions<T> on List<T> {
 
     final iterator = this.iterator;
     while (iterator.moveNext()) {
-      final chunk = <T>[];
-      for (var i = 0; i < size; i++) {
-        if (!iterator.moveNext()) {
-          break;
-        }
+      final chunk = <T>[iterator.current];
+      for (var i = 1; i < size && iterator.moveNext(); i++) {
         chunk.add(iterator.current);
       }
       yield chunk;

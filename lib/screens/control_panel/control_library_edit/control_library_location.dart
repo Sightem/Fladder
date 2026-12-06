@@ -152,7 +152,7 @@ class DirectorySelectionDialog extends ConsumerWidget {
                       ),
                     ),
                   const Divider(),
-                  if (hasParentDirectory) ...[
+                  if (hasParentDirectory || currentPath != null) ...[
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Row(
@@ -164,19 +164,20 @@ class DirectorySelectionDialog extends ConsumerWidget {
                       ),
                       onTap: isLoading ? null : () => ref.read(directoryBrowserProvider.notifier).moveToRoot(),
                     ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Row(
-                        spacing: 8,
-                        children: [
-                          const Icon(IconsaxPlusLinear.arrow_left_1),
-                          Text(parentFolder),
-                        ],
+                    if (hasParentDirectory)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Row(
+                          spacing: 8,
+                          children: [
+                            const Icon(IconsaxPlusLinear.arrow_left_1),
+                            Text(parentFolder),
+                          ],
+                        ),
+                        onTap: isLoading
+                            ? null
+                            : () => ref.read(directoryBrowserProvider.notifier).fetchFolders(parentFolder),
                       ),
-                      onTap: isLoading
-                          ? null
-                          : () => ref.read(directoryBrowserProvider.notifier).fetchFolders(parentFolder),
-                    ),
                     const Divider(),
                   ],
                   Flexible(

@@ -197,10 +197,10 @@ class TopNavigationBar extends ConsumerWidget {
                                                     ?icon,
                                                     Text(
                                                       destination.label,
-                                                      style: Theme.of(context).textTheme.titleMedium!.copyWith(
+                                                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
                                                             color: isActive
                                                                 ? Theme.of(context).colorScheme.primary
-                                                                : Theme.of(context).textTheme.titleMedium!.color,
+                                                                : Theme.of(context).textTheme.titleMedium?.color,
                                                           ),
                                                     ),
                                                   ],

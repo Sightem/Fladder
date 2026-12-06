@@ -2,9 +2,6 @@ import 'dart:io';
 
 import 'package:chopper/chopper.dart';
 import 'package:collection/collection.dart';
-import 'package:fladder/models/items/images_models.dart';
-import 'package:fladder/models/library_search/library_search_options.dart';
-import 'package:fladder/providers/service_provider.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -12,7 +9,11 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:fladder/models/book_model.dart';
 import 'package:fladder/models/item_base_model.dart';
+import 'package:fladder/models/items/images_models.dart';
+import 'package:fladder/models/library_search/library_search_options.dart';
 import 'package:fladder/providers/api_provider.dart';
+import 'package:fladder/providers/service_provider.dart';
+import 'package:fladder/providers/user_provider.dart';
 
 class BookProviderModel {
   final List<BookModel> chapters;
@@ -49,26 +50,20 @@ class BookProviderModel {
   }
 
   BookModel? nextChapter(BookModel? currentBook) {
-    if (currentBook != null && chapters.isEmpty) return null;
+    if (currentBook == null || chapters.isEmpty) return null;
 
-    final currentChapter = chapters.indexOf(currentBook!);
+    final currentChapter = chapters.indexOf(currentBook);
+    if (currentChapter < 0 || currentChapter >= chapters.length - 1) return null;
 
-    // Check if the current chapter is the last one
-    if (currentChapter == chapters.length - 1) return null;
-
-    // Return the next chapter
     return chapters[currentChapter + 1];
   }
 
   BookModel? previousChapter(BookModel? currentBook) {
-    if (currentBook != null && chapters.isEmpty) return null;
+    if (currentBook == null || chapters.isEmpty) return null;
 
-    final currentChapter = chapters.indexOf(currentBook!);
+    final currentChapter = chapters.indexOf(currentBook);
+    if (currentChapter <= 0) return null;
 
-    // Check if the current chapter is the first one
-    if (currentChapter == 0) return null;
-
-    // Return the previous chapter
     return chapters[currentChapter - 1];
   }
 
@@ -85,6 +80,7 @@ class BookProviderModel {
 
 final bookDetailsProvider =
     StateNotifierProvider.autoDispose.family<BookDetailsProviderNotifier, BookProviderModel, String>((ref, id) {
+  ref.watch(userProvider.select((u) => (u?.id, u?.credentials.url)));
   return BookDetailsProviderNotifier(ref);
 });
 
@@ -95,26 +91,42 @@ class BookDetailsProviderNotifier extends StateNotifier<BookProviderModel> {
 
   late Directory savedDirectory;
 
-  late final JellyService api = ref.read(jellyApiProvider);
+  JellyService get api => ref.read(jellyApiProvider);
+
+  int _fetchId = 0;
 
   Future<Response?> fetchDetails(BookModel book) async {
+    final fetchId = ++_fetchId;
     state = state.copyWith(
       parentModel: () => state.book ?? book,
     );
-    String bookId = state.book?.id ?? book.id;
+    final String bookId = state.book?.id ?? book.id;
 
     final response = await api.usersUserIdItemsItemIdGet(itemId: bookId);
-    final parentResponse = await api.usersUserIdItemsItemIdGet(itemId: response.body?.parentId);
+    if (!mounted || fetchId != _fetchId) return null;
+    final openedBook = response.body;
+    if (openedBook == null) return response;
 
-    final parentModel = parentResponse.bodyOrThrow;
-    final getViews = await api.usersUserIdViewsGet();
+    final parentId = openedBook.parentId;
+    ItemBaseModel? parentModel;
+    var parentIsView = true;
 
-    //Hacky solution for determining parent views
-    final parentIsView =
-        getViews.body?.items?.firstWhereOrNull((element) => element.name == parentResponse.body?.name) != null;
+    if (parentId != null && parentId.isNotEmpty) {
+      final parentResponse = await api.usersUserIdItemsItemIdGet(itemId: parentId);
+      if (!mounted || fetchId != _fetchId) return null;
+      parentModel = parentResponse.body;
+
+      if (parentModel != null) {
+        final getViews = await api.usersUserIdViewsGet();
+        if (!mounted || fetchId != _fetchId) return null;
+        // Hacky solution for determining parent views
+        parentIsView =
+            getViews.body?.items?.firstWhereOrNull((element) => element.name == parentModel?.name) != null;
+      }
+    }
 
     Response<ServerQueryResult>? siblingsResponse;
-    if (!parentIsView) {
+    if (!parentIsView && parentModel != null) {
       siblingsResponse = await api.itemsGet(
         parentId: parentModel.id,
         recursive: true,
@@ -134,15 +146,12 @@ class BookDetailsProviderNotifier extends StateNotifier<BookProviderModel> {
           BaseItemKind.book,
         ],
       );
-    } else {
-      siblingsResponse = null;
+      if (!mounted || fetchId != _fetchId) return null;
     }
 
-    final openedBook = response.bodyOrThrow;
-
     state = state.copyWith(
-      parentModel: !parentIsView ? () => parentResponse.bodyOrThrow : null,
-      chapters: (siblingsResponse?.body?.items ?? [openedBook]).whereType<BookModel>().nonNulls.toList(),
+      parentModel: !parentIsView && parentModel != null ? () => parentModel : null,
+      chapters: (siblingsResponse?.body?.items ?? [openedBook]).whereType<BookModel>().toList(),
     );
 
     return response;

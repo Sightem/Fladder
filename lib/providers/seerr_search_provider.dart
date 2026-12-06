@@ -1,9 +1,12 @@
+import 'package:chopper/chopper.dart' show Response;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/providers/seerr_api_provider.dart';
 import 'package:fladder/providers/seerr_user_provider.dart';
+import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/util/map_bool_helper.dart';
 
@@ -12,8 +15,36 @@ part 'seerr_search_provider.g.dart';
 
 @riverpod
 class SeerrSearch extends _$SeerrSearch {
+  int _modeToken = 0;
+  int _searchToken = 0;
+
   @override
-  SeerrSearchModel build() => SeerrSearchModel();
+  SeerrSearchModel build() {
+    ref.watch(userProvider.select((u) => (u?.id, u?.seerrCredentials)));
+    ++_modeToken;
+    ++_searchToken;
+    return SeerrSearchModel();
+  }
+
+  /// Runs initial region fetch, optional mode switch, optional year filter,
+  /// and initial submit sequentially to prevent startup race conditions.
+  Future<void> initializeAndSubmit({
+    SeerrSearchMode? mode,
+    int? yearGte,
+  }) async {
+    await init();
+    if (!ref.mounted) return;
+    if (mode != null && mode != state.searchMode) {
+      await setSearchMode(mode);
+      if (!ref.mounted) return;
+    }
+    if (yearGte != null) {
+      setYearRangeWithoutSubmit(minYear: yearGte);
+    }
+    if (state.searchMode != SeerrSearchMode.search || state.query.isNotEmpty) {
+      await submit();
+    }
+  }
 
   Future<void> init() async {
     if (state.initialized) return;
@@ -25,7 +56,7 @@ class SeerrSearch extends _$SeerrSearch {
 
       final watchRegionsResponse = await api.getWatchProviderRegions();
       if (!ref.mounted) return;
-      final watchRegions = watchRegionsResponse.body ?? [];
+      final watchRegions = watchRegionsResponse.body ?? const <SeerrWatchProviderRegion>[];
 
       final currentUser = ref.read(seerrUserProvider);
       final defaultWatchRegion = currentUser?.settings?.discoverRegion ?? 'US';
@@ -36,30 +67,43 @@ class SeerrSearch extends _$SeerrSearch {
         initialized: true,
         isLoading: false,
       );
-    } catch (error) {
+    } catch (_) {
       if (ref.mounted) state = state.copyWith(isLoading: false, initialized: true);
     }
   }
 
   Future<void> setSearchMode(SeerrSearchMode mode) async {
+    final modeToken = ++_modeToken;
+    ++_searchToken;
     final query = mode != SeerrSearchMode.search ? '' : state.query;
-
-    (Map<SeerrGenre, bool>, Map<SeerrWatchProvider, bool>, Map<SeerrCertification, bool>) currentFilters =
-        (state.genres, state.watchProviders, state.certifications);
-
-    if (mode == SeerrSearchMode.discoverMovies) {
-      currentFilters = await _fetchMovieData();
-    } else if (mode == SeerrSearchMode.discoverTv) {
-      currentFilters = await _fetchTvData();
-    }
-    if (!ref.mounted) return;
 
     state = state.copyWith(
       searchMode: mode,
       query: query,
       currentPage: 1,
       totalPages: null,
-      results: [],
+      results: const [],
+      isLoading: mode == SeerrSearchMode.discoverMovies || mode == SeerrSearchMode.discoverTv,
+      isLoadingMore: false,
+    );
+
+    (Map<SeerrGenre, bool>, Map<SeerrWatchProvider, bool>, Map<SeerrCertification, bool>) currentFilters =
+        (const <SeerrGenre, bool>{}, const <SeerrWatchProvider, bool>{}, const <SeerrCertification, bool>{});
+
+    if (mode == SeerrSearchMode.discoverMovies) {
+      currentFilters = await _fetchMovieData();
+    } else if (mode == SeerrSearchMode.discoverTv) {
+      currentFilters = await _fetchTvData();
+    }
+    if (!ref.mounted || modeToken != _modeToken) return;
+
+    state = state.copyWith(
+      searchMode: mode,
+      query: query,
+      currentPage: 1,
+      totalPages: null,
+      results: const [],
+      isLoading: false,
       genres: currentFilters.$1,
       watchProviders: currentFilters.$2,
       certifications: currentFilters.$3,
@@ -76,42 +120,62 @@ class SeerrSearch extends _$SeerrSearch {
   }
 
   Future<void> submit([String? value]) async {
+    final token = ++_searchToken;
     final query = (value ?? state.query);
 
     if (query.isNotEmpty && state.searchMode != SeerrSearchMode.search) {
       state = state.copyWith(searchMode: SeerrSearchMode.search);
     }
 
-    state = state.copyWith(query: query, currentPage: 1, totalPages: null);
+    state = state.copyWith(query: query, currentPage: 1, totalPages: null, isLoadingMore: false);
 
-    if (state.searchMode == SeerrSearchMode.search && query.isEmpty) {
-      state = state.copyWith(results: []);
+    if (state.searchMode == SeerrSearchMode.search && query.trim().isEmpty) {
+      state = state.copyWith(results: const [], isLoading: false);
       return;
     }
 
     state = state.copyWith(isLoading: true);
-    await _fetchResults(page: 1, isLoadingMore: false);
+    await _fetchResults(page: 1, isLoadingMore: false, token: token);
   }
 
   Future<void> loadMore() async {
-    if (state.isLoadingMore || state.totalPages == null || state.currentPage >= state.totalPages!) {
+    if (state.isLoading || state.isLoadingMore || state.totalPages == null || state.currentPage >= state.totalPages!) {
       return;
     }
 
+    final token = _searchToken;
     state = state.copyWith(isLoadingMore: true);
-    await _fetchResults(page: state.currentPage + 1, isLoadingMore: true);
+    await _fetchResults(page: state.currentPage + 1, isLoadingMore: true, token: token);
   }
 
-  Future<void> _fetchResults({required int page, required bool isLoadingMore}) async {
+  List<SeerrDashboardPosterModel> _dedupePosters(
+    List<SeerrDashboardPosterModel> existing,
+    List<SeerrDashboardPosterModel> incoming,
+  ) {
+    final seenIds = <String>{for (final item in existing) item.id};
+    final merged = <SeerrDashboardPosterModel>[...existing];
+    for (final item in incoming) {
+      if (seenIds.add(item.id)) {
+        merged.add(item);
+      }
+    }
+    return merged;
+  }
+
+  Future<void> _fetchResults({
+    required int page,
+    required bool isLoadingMore,
+    required int token,
+  }) async {
     try {
       final api = ref.read(seerrApiProvider);
-      List<SeerrDashboardPosterModel> items = [];
+      final items = <SeerrDashboardPosterModel>[];
       int? totalPages;
 
       switch (state.searchMode) {
         case SeerrSearchMode.search:
           final response = await api.search(query: state.query, page: page);
-          final results = response.body?.results ?? [];
+          final results = response.body?.results ?? const <SeerrDiscoverItem>[];
           totalPages = response.body?.totalPages;
           for (final result in results) {
             final poster = api.posterFromDiscoverItem(result);
@@ -121,7 +185,7 @@ class SeerrSearch extends _$SeerrSearch {
 
         case SeerrSearchMode.trending:
           final response = await api.discoverTrendingPaged(page: page);
-          final results = response.body?.results ?? [];
+          final results = response.body?.results ?? const <SeerrDiscoverItem>[];
           totalPages = response.body?.totalPages;
           for (final result in results) {
             final poster = api.posterFromDiscoverItem(result);
@@ -148,7 +212,7 @@ class SeerrSearch extends _$SeerrSearch {
             certificationCountry: state.filters.watchRegion ?? 'US',
             certificationMode: codes != null ? 'exact' : null,
           );
-          final results = response.body?.results ?? [];
+          final results = response.body?.results ?? const <SeerrDiscoverItem>[];
           totalPages = response.body?.totalPages;
           for (final result in results) {
             final poster = api.posterFromDiscoverItem(result);
@@ -168,7 +232,7 @@ class SeerrSearch extends _$SeerrSearch {
             watchRegion: state.filters.watchRegion,
             watchProviders: _getWatchProviderIds(),
           );
-          final results = response.body?.results ?? [];
+          final results = response.body?.results ?? const <SeerrDiscoverItem>[];
           totalPages = response.body?.totalPages;
           for (final result in results) {
             final poster = api.posterFromDiscoverItem(result);
@@ -177,27 +241,28 @@ class SeerrSearch extends _$SeerrSearch {
           break;
       }
 
-      if (!ref.mounted) return;
+      if (!ref.mounted || token != _searchToken) return;
       if (isLoadingMore) {
         state = state.copyWith(
-          results: [...state.results, ...items],
+          results: _dedupePosters(state.results, items),
           currentPage: page,
+          totalPages: totalPages ?? state.totalPages,
           isLoadingMore: false,
         );
       } else {
         state = state.copyWith(
-          results: items,
+          results: _dedupePosters(const <SeerrDashboardPosterModel>[], items),
           isLoading: false,
           currentPage: page,
           totalPages: totalPages,
         );
       }
-    } catch (error) {
-      if (!ref.mounted) return;
+    } catch (_) {
+      if (!ref.mounted || token != _searchToken) return;
       if (isLoadingMore) {
         state = state.copyWith(isLoadingMore: false);
       } else {
-        state = state.copyWith(results: [], isLoading: false);
+        state = state.copyWith(results: const [], isLoading: false);
       }
     }
   }
@@ -209,35 +274,47 @@ class SeerrSearch extends _$SeerrSearch {
     );
   }
 
+  List<SeerrCertification> _certificationsForRegion(
+    SeerrCertificationsResponse? response,
+    String? region,
+  ) {
+    final certsMap = response?.certifications;
+    if (certsMap == null || certsMap.isEmpty) return const [];
+    final normalized = (region ?? 'US').toUpperCase();
+    return certsMap[normalized] ?? certsMap['US'] ?? const [];
+  }
+
   Future<(Map<SeerrGenre, bool>, Map<SeerrWatchProvider, bool>, Map<SeerrCertification, bool>)>
       _fetchMovieData() async {
     try {
       final api = ref.read(seerrApiProvider);
-      final movieGenresResponse = await api.getMovieGenres();
-      final movieWatchProvidersResponse = await api.getMovieWatchProviders(watchRegion: state.filters.watchRegion);
-      final movieCertificationsResponse = await api.getMovieCertifications();
-
-      final movieGenres = movieGenresResponse.body ?? [];
-      final movieWatchProviders = movieWatchProvidersResponse.body ?? [];
-      final movieCertifications = movieCertificationsResponse.body?.certifications?['US'] ?? [];
-
-      final movieGenresMap = <SeerrGenre, bool>{};
-      for (var genre in movieGenres) {
-        movieGenresMap[genre] = false;
+      final region = state.filters.watchRegion;
+      final responses = await Future.wait<Response<dynamic>>([
+        api.getMovieGenres(),
+        api.getMovieWatchProviders(watchRegion: region),
+        api.getMovieCertifications(),
+      ]);
+      if (!ref.mounted) {
+        return (const <SeerrGenre, bool>{}, const <SeerrWatchProvider, bool>{}, const <SeerrCertification, bool>{});
       }
 
-      final movieWatchProvidersMap = <SeerrWatchProvider, bool>{};
-      for (var provider in movieWatchProviders) {
-        movieWatchProvidersMap[provider] = false;
-      }
+      final movieGenres = (responses[0].body as List<SeerrGenre>?) ?? const <SeerrGenre>[];
+      final movieWatchProviders = (responses[1].body as List<SeerrWatchProvider>?) ?? const <SeerrWatchProvider>[];
+      final movieCertifications = _certificationsForRegion(
+        responses[2].body as SeerrCertificationsResponse?,
+        region,
+      );
 
-      final movieCertificationsMap = <SeerrCertification, bool>{};
-      for (var cert in movieCertifications) {
-        movieCertificationsMap[cert] = false;
-      }
+      final movieGenresMap = <SeerrGenre, bool>{for (final genre in movieGenres) genre: false};
+      final movieWatchProvidersMap = <SeerrWatchProvider, bool>{
+        for (final provider in movieWatchProviders) provider: false,
+      };
+      final movieCertificationsMap = <SeerrCertification, bool>{
+        for (final cert in movieCertifications) cert: false,
+      };
 
       return (movieGenresMap, movieWatchProvidersMap, movieCertificationsMap);
-    } catch (error) {
+    } catch (_) {
       if (ref.mounted) state = state.copyWith(isLoading: false);
       return (const <SeerrGenre, bool>{}, const <SeerrWatchProvider, bool>{}, const <SeerrCertification, bool>{});
     }
@@ -246,31 +323,25 @@ class SeerrSearch extends _$SeerrSearch {
   Future<(Map<SeerrGenre, bool>, Map<SeerrWatchProvider, bool>, Map<SeerrCertification, bool>)> _fetchTvData() async {
     try {
       final api = ref.read(seerrApiProvider);
-      final tvGenresResponse = await api.getTvGenres();
-      final tvWatchProvidersResponse = await api.getTvWatchProviders(watchRegion: state.filters.watchRegion);
-      final tvCertificationsResponse = await api.getTvCertifications();
-
-      final tvGenres = tvGenresResponse.body ?? [];
-      final tvWatchProviders = tvWatchProvidersResponse.body ?? [];
-      final tvCertifications = tvCertificationsResponse.body?.certifications?['US'] ?? [];
-
-      final tvGenresMap = <SeerrGenre, bool>{};
-      for (var genre in tvGenres) {
-        tvGenresMap[genre] = false;
+      final region = state.filters.watchRegion;
+      final responses = await Future.wait<Response<dynamic>>([
+        api.getTvGenres(),
+        api.getTvWatchProviders(watchRegion: region),
+      ]);
+      if (!ref.mounted) {
+        return (const <SeerrGenre, bool>{}, const <SeerrWatchProvider, bool>{}, const <SeerrCertification, bool>{});
       }
 
-      final tvWatchProvidersMap = <SeerrWatchProvider, bool>{};
-      for (var provider in tvWatchProviders) {
-        tvWatchProvidersMap[provider] = false;
-      }
+      final tvGenres = (responses[0].body as List<SeerrGenre>?) ?? const <SeerrGenre>[];
+      final tvWatchProviders = (responses[1].body as List<SeerrWatchProvider>?) ?? const <SeerrWatchProvider>[];
 
-      final tvCertificationsMap = <SeerrCertification, bool>{};
-      for (var cert in tvCertifications) {
-        tvCertificationsMap[cert] = false;
-      }
+      final tvGenresMap = <SeerrGenre, bool>{for (final genre in tvGenres) genre: false};
+      final tvWatchProvidersMap = <SeerrWatchProvider, bool>{
+        for (final provider in tvWatchProviders) provider: false,
+      };
 
-      return (tvGenresMap, tvWatchProvidersMap, tvCertificationsMap);
-    } catch (error) {
+      return (tvGenresMap, tvWatchProvidersMap, const <SeerrCertification, bool>{});
+    } catch (_) {
       if (ref.mounted) state = state.copyWith(isLoading: false);
       return (const <SeerrGenre, bool>{}, const <SeerrWatchProvider, bool>{}, const <SeerrCertification, bool>{});
     }
@@ -300,41 +371,52 @@ class SeerrSearch extends _$SeerrSearch {
   }
 
   Future<void> _setWatchRegionInternal(String? watchRegion, {required bool withSubmit}) async {
-    final targetRegion = watchRegion ?? 'US';
+    final targetRegion = (watchRegion ?? 'US').toUpperCase();
     if (state.filters.watchRegion == targetRegion) return;
 
+    final modeToken = ++_modeToken;
     state = state.copyWith(isLoading: true);
 
     try {
       final api = ref.read(seerrApiProvider);
 
-      // Only fetch for modes that have already been loaded (non-empty genres)
       if (state.searchMode == SeerrSearchMode.discoverMovies && state.genres.isNotEmpty) {
-        final movieWatchProvidersResponse = await api.getMovieWatchProviders(watchRegion: targetRegion);
-        if (!ref.mounted) return;
-        final movieWatchProviders = movieWatchProvidersResponse.body ?? [];
+        final responses = await Future.wait<Response<dynamic>>([
+          api.getMovieWatchProviders(watchRegion: targetRegion),
+          api.getMovieCertifications(),
+        ]);
+        if (!ref.mounted || modeToken != _modeToken) return;
 
-        final movieWatchProvidersMap = <SeerrWatchProvider, bool>{};
-        for (var provider in movieWatchProviders) {
-          movieWatchProvidersMap[provider] = false;
-        }
+        final movieWatchProviders = (responses[0].body as List<SeerrWatchProvider>?) ?? const <SeerrWatchProvider>[];
+        final movieCertifications = _certificationsForRegion(
+          responses[1].body as SeerrCertificationsResponse?,
+          targetRegion,
+        );
+
+        final movieWatchProvidersMap = <SeerrWatchProvider, bool>{
+          for (final provider in movieWatchProviders) provider: false,
+        };
+        final movieCertificationsMap = <SeerrCertification, bool>{
+          for (final cert in movieCertifications) cert: false,
+        };
 
         state = state.copyWith(
           filters: state.filters.copyWith(
             watchRegion: targetRegion,
             watchProviders: movieWatchProvidersMap,
+            certifications: movieCertificationsMap,
           ),
           watchProviders: movieWatchProvidersMap,
+          certifications: movieCertificationsMap,
         );
       } else if (state.searchMode == SeerrSearchMode.discoverTv && state.genres.isNotEmpty) {
         final tvWatchProvidersResponse = await api.getTvWatchProviders(watchRegion: targetRegion);
-        if (!ref.mounted) return;
-        final tvWatchProviders = tvWatchProvidersResponse.body ?? [];
+        if (!ref.mounted || modeToken != _modeToken) return;
+        final tvWatchProviders = tvWatchProvidersResponse.body ?? const <SeerrWatchProvider>[];
 
-        final tvWatchProvidersMap = <SeerrWatchProvider, bool>{};
-        for (var provider in tvWatchProviders) {
-          tvWatchProvidersMap[provider] = false;
-        }
+        final tvWatchProvidersMap = <SeerrWatchProvider, bool>{
+          for (final provider in tvWatchProviders) provider: false,
+        };
 
         state = state.copyWith(
           filters: state.filters.copyWith(
@@ -344,7 +426,6 @@ class SeerrSearch extends _$SeerrSearch {
           watchProviders: tvWatchProvidersMap,
         );
       } else {
-        // For other modes or if data hasn't been loaded yet, just update the region
         state = state.copyWith(
           filters: state.filters.copyWith(watchRegion: targetRegion),
         );
@@ -355,22 +436,22 @@ class SeerrSearch extends _$SeerrSearch {
       } else {
         state = state.copyWith(isLoading: false);
       }
-    } catch (error) {
-      if (ref.mounted) state = state.copyWith(isLoading: false);
+    } catch (_) {
+      if (ref.mounted && modeToken == _modeToken) state = state.copyWith(isLoading: false);
     }
   }
 
   void setWatchProviders(Map<SeerrWatchProvider, bool> providers) {
     state = state.copyWith(
+      watchProviders: providers,
       filters: state.filters.copyWith(watchProviders: providers),
     );
   }
 
   void setCertifications(Map<SeerrCertification, bool> certs) {
     state = state.copyWith(
-      filters: state.filters.copyWith(
-        certifications: certs,
-      ),
+      certifications: certs,
+      filters: state.filters.copyWith(certifications: certs),
     );
   }
 

@@ -53,7 +53,16 @@ abstract class SyncedItem with _$SyncedItem {
   static String trickPlayPath = "TrickPlay";
   static String chaptersPath = "Chapters";
 
-  List<Chapter> get chapters => fChapters.map((e) => e.copyWith(imageUrl: joinAll({"$path", e.imageUrl}))).toList();
+  List<Chapter> get chapters => fChapters.map((e) {
+        if (e.imageUrl.isEmpty ||
+            e.imageUrl.startsWith('http://') ||
+            e.imageUrl.startsWith('https://') ||
+            path == null ||
+            path!.isEmpty) {
+          return e;
+        }
+        return e.copyWith(imageUrl: joinAll([path!, e.imageUrl]));
+      }).toList();
 
   ImagesData? get images => fImages?.copyWith(
         primary: () => fImages?.primary?.copyWith(path: joinAll(["$path", "${fImages?.primary?.path}"])),
@@ -69,15 +78,16 @@ abstract class SyncedItem with _$SyncedItem {
               .toList() ??
           []);
 
-  File get dataFile => File(joinAll(["$path", "data.json"]));
-  File get overlayFile => File(joinAll(["$path", "overlay.json"]));
-  File get lyricsFile => File(joinAll(["$path", "lyrics.json"]));
+  File get dataFile => File(joinAll([path ?? "", "data.json"]));
+  File get overlayFile => File(joinAll([path ?? "", "overlay.json"]));
+  File get lyricsFile => File(joinAll([path ?? "", "lyrics.json"]));
 
   Future<List<String>> getPlaylistChildIdsAsync() async {
-    if (!overlayFile.existsSync()) return [];
+    if (path == null || path!.isEmpty || !overlayFile.existsSync()) return [];
     try {
       final content = await overlayFile.readAsString();
-      final overlay = jsonDecode(content) as Map<String, dynamic>;
+      final overlay = jsonDecode(content);
+      if (overlay is! Map<String, dynamic>) return [];
       final ids = overlay['playlistChildIds'];
       if (ids is List) return ids.whereType<String>().toList();
     } catch (_) {}
@@ -85,13 +95,18 @@ abstract class SyncedItem with _$SyncedItem {
   }
 
   bool get isTranscoded {
-    if (!overlayFile.existsSync()) return false;
-    final overlay = jsonDecode(overlayFile.readAsStringSync()) as Map<String, dynamic>;
-    return overlay['isTranscoded'] == true;
+    if (path == null || path!.isEmpty || !overlayFile.existsSync()) return false;
+    try {
+      final overlay = jsonDecode(overlayFile.readAsStringSync());
+      return overlay is Map<String, dynamic> && overlay['isTranscoded'] == true;
+    } catch (e) {
+      log('Corrupt overlay.json for synced item $id: $e');
+      return false;
+    }
   }
 
   LyricDto? get lyrics {
-    if (!lyricsFile.existsSync()) return null;
+    if (path == null || path!.isEmpty || !lyricsFile.existsSync()) return null;
     try {
       return LyricDto.fromJson(jsonDecode(lyricsFile.readAsStringSync()) as Map<String, dynamic>);
     } catch (_) {
@@ -100,13 +115,29 @@ abstract class SyncedItem with _$SyncedItem {
   }
 
   BaseItemDto? get data {
-    if (!dataFile.existsSync()) return null;
-    BaseItemDto dto = BaseItemDto.fromJson(jsonDecode(dataFile.readAsStringSync()));
-    if (overlayFile.existsSync()) {
-      final overlay = jsonDecode(overlayFile.readAsStringSync()) as Map<String, dynamic>;
-      dto = _applyOverlay(dto, overlay);
+    if (path == null || path!.isEmpty || !dataFile.existsSync()) return null;
+    try {
+      final decoded = jsonDecode(dataFile.readAsStringSync());
+      if (decoded is! Map<String, dynamic>) return null;
+      BaseItemDto dto = BaseItemDto.fromJson(decoded);
+      if (overlayFile.existsSync()) {
+        try {
+          final overlay = jsonDecode(overlayFile.readAsStringSync());
+          if (overlay is Map<String, dynamic>) {
+            dto = _applyOverlay(dto, overlay);
+          }
+        } catch (e) {
+          log('Ignoring corrupt overlay.json for synced item $id: $e');
+        }
+      }
+      return dto.copyWith(
+        userData: UserData.toDto(userData),
+        path: _hasValidVideoFilePath && videoFile.existsSync() ? videoFile.path : '',
+      );
+    } catch (e) {
+      log('Corrupt data.json for synced item $id: $e');
+      return null;
     }
-    return dto.copyWith(userData: UserData.toDto(userData), path: videoFile.existsSync() ? videoFile.path : '');
   }
 
   static BaseItemDto _applyOverlay(BaseItemDto dto, Map<String, dynamic> overlay) {
@@ -121,11 +152,14 @@ abstract class SyncedItem with _$SyncedItem {
     );
   }
 
-  Directory get trickPlayDirectory => Directory(joinAll(["$path", trickPlayPath]));
-  File get videoFile => File(joinAll(["$path", "$videoFileName"]));
+  bool get _hasValidVideoFilePath =>
+      path != null && path!.isNotEmpty && videoFileName != null && videoFileName!.isNotEmpty;
+
+  Directory get trickPlayDirectory => Directory(joinAll([path ?? "", trickPlayPath]));
+  File get videoFile => _hasValidVideoFilePath ? File(joinAll([path!, videoFileName!])) : File('');
   Directory get directory => Directory(path ?? "");
 
-  TaskStatus get status => switch (videoFile.existsSync()) {
+  TaskStatus get status => switch (_hasValidVideoFilePath && videoFile.existsSync()) {
         true => TaskStatus.complete,
         _ => TaskStatus.notFound,
       };
@@ -140,10 +174,25 @@ abstract class SyncedItem with _$SyncedItem {
 
   Future<bool> deleteDatFiles(Ref ref) async {
     bool success = true;
+    final baseDirPath = path;
+    final subtitleFiles = <File>[];
+    if (baseDirPath != null && baseDirPath.isNotEmpty) {
+      final normalizedBase = normalize(absolute(baseDirPath));
+      for (final sub in subtitles) {
+        final subPath = sub.url;
+        if (subPath != null && subPath.isNotEmpty && !subPath.startsWith('http://') && !subPath.startsWith('https://')) {
+          final normalizedSub = normalize(absolute(subPath));
+          if (isWithin(normalizedBase, normalizedSub)) {
+            subtitleFiles.add(File(normalizedSub));
+          }
+        }
+      }
+    }
     for (final entity in [
-      videoFile,
+      if (_hasValidVideoFilePath) videoFile,
       overlayFile,
       lyricsFile,
+      ...subtitleFiles,
       Directory(joinAll([directory.path, trickPlayPath])),
       Directory(joinAll([directory.path, chaptersPath])),
     ]) {
@@ -162,38 +211,57 @@ abstract class SyncedItem with _$SyncedItem {
   }
 
   Future<int> get getDirSize async {
-    var files = await directory.list(recursive: true).toList();
-    var dirSize = files.fold(0, (int sum, file) => sum + file.statSync().size);
+    if (path == null || path!.isEmpty || !await directory.exists()) return 0;
+    var dirSize = 0;
+    await for (final entity in directory.list(recursive: true)) {
+      if (entity is! File) continue;
+      try {
+        dirSize += await entity.length();
+      } catch (_) {}
+    }
     return dirSize;
   }
 
-  ItemBaseModel? createItemModel(Ref ref) {
-    if (!dataFile.existsSync()) return null;
-    BaseItemDto itemDto = BaseItemDto.fromJson(jsonDecode(dataFile.readAsStringSync()));
-    if (overlayFile.existsSync()) {
-      final overlay = jsonDecode(overlayFile.readAsStringSync()) as Map<String, dynamic>;
-      itemDto = _applyOverlay(itemDto, overlay);
-    }
-    final itemModel = ItemBaseModel.fromBaseDto(itemDto, ref);
-    if (itemModel is PhotoModel) {
-      final hasLocalFile = videoFile.existsSync();
-      final ImagesData? fullImages = switch (itemModel.internalType) {
-        FladderItemType.photo when hasLocalFile => (images ?? ImagesData()).copyWith(
-            primary: () => (images?.primary ?? ImageData(key: id)).copyWith(path: videoFile.path),
-          ),
-        _ when hasLocalFile => images,
-        _ => itemModel.images,
-      };
+  ItemBaseModel? createItemModel(Ref? ref) {
+    if (path == null || path!.isEmpty || !dataFile.existsSync()) return null;
+    try {
+      final decoded = jsonDecode(dataFile.readAsStringSync());
+      if (decoded is! Map<String, dynamic>) return null;
+      BaseItemDto itemDto = BaseItemDto.fromJson(decoded);
+      if (overlayFile.existsSync()) {
+        try {
+          final overlay = jsonDecode(overlayFile.readAsStringSync());
+          if (overlay is Map<String, dynamic>) {
+            itemDto = _applyOverlay(itemDto, overlay);
+          }
+        } catch (e) {
+          log('Ignoring corrupt overlay.json while building model for $id: $e');
+        }
+      }
+      final itemModel = ItemBaseModel.fromBaseDto(itemDto, ref);
+      if (itemModel is PhotoModel) {
+        final hasLocalFile = _hasValidVideoFilePath && videoFile.existsSync();
+        final ImagesData? fullImages = switch (itemModel.internalType) {
+          FladderItemType.photo when hasLocalFile => (images ?? ImagesData()).copyWith(
+              primary: () => (images?.primary ?? ImageData(key: id)).copyWith(path: videoFile.path),
+            ),
+          _ when hasLocalFile => images,
+          _ => itemModel.images,
+        };
+        return itemModel.copyWith(
+          thumbnail: images ?? itemModel.thumbnail,
+          images: fullImages,
+          userData: userData,
+        );
+      }
       return itemModel.copyWith(
-        thumbnail: images ?? itemModel.thumbnail,
-        images: fullImages,
+        images: images,
         userData: userData,
       );
+    } catch (e) {
+      log('Corrupt data.json while building model for $id: $e');
+      return null;
     }
-    return itemModel.copyWith(
-      images: images,
-      userData: userData,
-    );
   }
 }
 

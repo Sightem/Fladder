@@ -114,10 +114,12 @@ class _AndroidPipClient implements PipClient {
 
 class _IosPipClient implements PipClient {
   _IosPipClient() {
+    _activeClient = this;
     _channel.setMethodCallHandler(_handleMethodCall);
   }
 
   static const MethodChannel _channel = MethodChannel('com.alexmercerind/media_kit_video_pip');
+  static _IosPipClient? _activeClient;
 
   void Function(bool isInPip)? _stateObserver;
   void Function(bool playing)? _onSetPlaying;
@@ -230,8 +232,13 @@ class _IosPipClient implements PipClient {
     _onSetPlaying = null;
     _onSkipByInterval = null;
     _onClosedByUser = null;
-    _channel.setMethodCallHandler(null);
-    await _channel.invokeMethod<void>('dispose');
+    if (identical(_activeClient, this)) {
+      _activeClient = null;
+      _channel.setMethodCallHandler(null);
+    }
+    try {
+      await _channel.invokeMethod<void>('dispose');
+    } catch (_) {}
   }
 }
 
@@ -278,7 +285,15 @@ class PipManager {
   }) async {
     final version = ++_configurationVersion;
     if (!await _ensureSupported() || version != _configurationVersion) return false;
-    final autoEnterAllowed = autoEnter && await _client.isAutoEnterSupported();
+    bool autoEnterSupported = false;
+    if (autoEnter) {
+      try {
+        autoEnterSupported = await _client.isAutoEnterSupported();
+      } catch (_) {
+        autoEnterSupported = false;
+      }
+    }
+    final autoEnterAllowed = autoEnter && autoEnterSupported;
     if (version != _configurationVersion) return false;
     return _client.setup(
       aspectWidth: aspectWidth,
@@ -322,7 +337,11 @@ class PipManager {
 
   Future<bool> _ensureSupported() async {
     if (_supportChecked) return _supportCached;
-    _supportCached = await _client.isSupported();
+    try {
+      _supportCached = await _client.isSupported();
+    } catch (_) {
+      _supportCached = false;
+    }
     _supportChecked = true;
     return _supportCached;
   }

@@ -28,6 +28,12 @@ class _QuickConnectDialogState extends ConsumerState<QuickConnectDialog> {
   String? success;
 
   @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final user = ref.watch(userProvider);
     return AlertDialog(
@@ -61,7 +67,10 @@ class _QuickConnectDialogState extends ConsumerState<QuickConnectDialog> {
                   });
                 }
               },
-              onSubmitted: (value) => tryLogin(),
+              onSubmitted: (value) {
+                if (loading) return;
+                tryLogin();
+              },
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             ),
           ),
@@ -101,32 +110,43 @@ class _QuickConnectDialogState extends ConsumerState<QuickConnectDialog> {
   }
 
   Future<void> tryLogin() async {
+    if (loading) return;
     setState(() {
       error = null;
       loading = true;
     });
-    final response =
-        await ref.read(userProvider.notifier).quickConnect(controller.text);
-    if (response.isSuccessful) {
-      setState(
-        () {
-          error = null;
-          success = context.localized.loggedIn;
-        },
-      );
-      await Future.delayed(const Duration(seconds: 2));
-      Navigator.of(context).pop();
-    } else {
-      if (controller.text.isEmpty) {
-        error = context.localized.quickConnectInputACode;
+    try {
+      final response =
+          await ref.read(userProvider.notifier).quickConnect(controller.text);
+      if (!mounted) return;
+      if (response.isSuccessful) {
+        setState(
+          () {
+            error = null;
+            success = context.localized.loggedIn;
+          },
+        );
+        await Future.delayed(const Duration(seconds: 2));
+        if (!mounted) return;
+        Navigator.of(context).pop();
+        return;
       } else {
-        error = context.localized.quickConnectWrongCode;
+        if (controller.text.isEmpty) {
+          error = context.localized.quickConnectInputACode;
+        } else {
+          error = context.localized.quickConnectWrongCode;
+        }
+        controller.text = "";
+      }
+    } catch (e) {
+      if (!mounted) return;
+      error = e.toString();
+    } finally {
+      if (mounted) {
+        setState(() {
+          loading = false;
+        });
       }
     }
-    loading = false;
-    setState(
-      () {},
-    );
-    controller.text = "";
   }
 }

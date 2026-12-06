@@ -17,12 +17,13 @@ Future<void> showAuthOptionsDialogue(
 ) async {
   final dPad = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
   final availableOptions = (await Authentication.available()).where((method) => !dPad || method != Authentication.pattern);
+  if (!context.mounted) return;
   showDialog(
     context: context,
     builder: (dialogContext) => AlertDialog(
       scrollable: true,
       icon: const Icon(IconsaxPlusBold.lock_1),
-      title: Text(context.localized.appLockTitle(currentUser.name)),
+      title: Text(dialogContext.localized.appLockTitle(currentUser.name)),
       actionsOverflowDirection: VerticalDirection.down,
       actions: availableOptions
           .map(
@@ -37,22 +38,29 @@ Future<void> showAuthOptionsDialogue(
                       break;
                     case Authentication.biometrics:
                       final authenticated = await AuthService.authenticateUser(
-                        context,
+                        dialogContext,
                         currentUser,
                         sensitiveTransaction: true,
                       );
+                      if (!context.mounted) return;
                       if (authenticated) {
                         setMethod.call(currentUser.copyWith(authMethod: method));
-                      } else if (context.mounted) {
+                      } else {
                         FladderSnack.show(context.localized.biometricsFailedCheckAgain, context: context);
                       }
                       break;
                     case Authentication.passcode:
                     case Authentication.pattern:
                       Navigator.of(dialogContext).pop();
+                      if (!context.mounted) return;
                       final code = await showLocalCodeDialog(context, method);
-                      if (code != null) {
-                        setMethod.call(currentUser.copyWith(authMethod: method, localPin: code));
+                      if (code != null && context.mounted) {
+                        setMethod.call(
+                          currentUser.copyWith(
+                            authMethod: method,
+                            localPin: AccountModel.hashLocalPin(code),
+                          ),
+                        );
                       }
                       return;
                     case Authentication.none:
@@ -65,7 +73,7 @@ Future<void> showAuthOptionsDialogue(
                 },
                 icon: Icon(method.icon),
                 label: Text(
-                  method.name(context),
+                  method.name(dialogContext),
                   textAlign: TextAlign.center,
                 ),
               ),

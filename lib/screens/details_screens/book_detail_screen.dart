@@ -89,7 +89,7 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
                             image: ImagesData(
                               logo: details.book?.getPosters?.primary,
                             ),
-                            productionYear: details.nextUp!.overview.productionYear.toString(),
+                            productionYear: details.nextUp!.overview.productionYear?.toString(),
                             runTime: details.nextUp!.overview.runTime,
                             genres: details.nextUp!.overview.genreItems,
                             studios: details.nextUp!.overview.studios,
@@ -151,7 +151,7 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
                   ),
                 ],
               ).padding(padding),
-              if (details.nextUp!.overview.summary.isNotEmpty == true)
+              if (details.nextUp?.overview.summary.isNotEmpty == true)
                 ExpandingText(
                   text: details.nextUp!.overview.summary,
                 ).padding(padding),

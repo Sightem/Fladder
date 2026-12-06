@@ -5,7 +5,6 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:fladder/providers/settings/client_settings_provider.dart';
-import 'package:fladder/providers/views_provider.dart';
 import 'package:fladder/routes/auto_router.dart';
 import 'package:fladder/theme/fladder_design_tokens.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
@@ -42,15 +41,12 @@ class _NavigationBodyState extends ConsumerState<NavigationBody> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((value) {
-      ref.read(viewsProvider.notifier).fetchViews();
-    });
   }
 
   @override
   Widget build(BuildContext context) {
     final hasOverlay = AdaptiveLayout.layoutModeOf(context) == LayoutMode.dual ||
-        homeRoutes.any((element) => element.name.contains(context.router.current.name));
+        homeRoutes.any((element) => element.name == context.router.current.name);
 
     ref.listen(
       clientSettingsProvider,
@@ -138,7 +134,9 @@ class GlobalFallbackTraversalPolicy extends ReadingOrderTraversalPolicy {
 
   @override
   bool inDirection(FocusNode currentNode, TraversalDirection direction) {
-    final isRtl = Directionality.of(currentNode.context!) == TextDirection.rtl;
+    final nodeContext = currentNode.context;
+    if (nodeContext == null || !nodeContext.mounted) return false;
+    final isRtl = Directionality.of(nodeContext) == TextDirection.rtl;
     final towardsSidebar = isRtl ? TraversalDirection.right : TraversalDirection.left;
     lastMainFocus = null;
     final scope = currentNode.nearestScope;

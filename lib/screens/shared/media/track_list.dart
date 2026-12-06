@@ -101,6 +101,16 @@ class _TrackListState extends ConsumerState<TrackList> {
 
   bool get _selectionEnabled => widget.onPlaySelected != null || widget.onAddToQueueSelected != null;
 
+  @override
+  void didUpdateWidget(covariant TrackList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.tracks != oldWidget.tracks || widget.maxTracks != oldWidget.maxTracks) {
+      _lastSelectedIndex = null;
+      final validIds = widget.tracks.map((t) => t.id).toSet();
+      _selectedTrackIds.retainAll(validIds);
+    }
+  }
+
   void _handleTrackTap(AudioModel track, int index) {
     final isShift = HardwareKeyboard.instance.isShiftPressed;
     final isCtrl = HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed;
@@ -108,11 +118,16 @@ class _TrackListState extends ConsumerState<TrackList> {
     setState(() {
       if (isShift && _lastSelectedIndex != null) {
         final tracks = _sortedTracks();
-        final from = _lastSelectedIndex! < index ? _lastSelectedIndex! : index;
-        final to = _lastSelectedIndex! > index ? _lastSelectedIndex! : index;
+        if (tracks.isEmpty) return;
+        final maxIndex = tracks.length - 1;
+        final safeLast = _lastSelectedIndex!.clamp(0, maxIndex);
+        final safeIndex = index.clamp(0, maxIndex);
+        final from = safeLast < safeIndex ? safeLast : safeIndex;
+        final to = safeLast > safeIndex ? safeLast : safeIndex;
         for (var i = from; i <= to; i++) {
           _selectedTrackIds.add(tracks[i].id);
         }
+        _lastSelectedIndex = safeIndex;
       } else if (isCtrl) {
         if (_selectedTrackIds.contains(track.id)) {
           _selectedTrackIds.remove(track.id);
@@ -164,6 +179,7 @@ class _TrackListState extends ConsumerState<TrackList> {
 
   void _toggleSort(_TrackSortColumn column) {
     setState(() {
+      _lastSelectedIndex = null;
       if (_sortColumn == column) {
         _ascending = !_ascending;
       } else {
@@ -465,19 +481,20 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
               onHover: _handleHover,
               onTap: widget.onTap != null ? () => widget.onTap?.call(widget.track) : null,
               onLongPress: () {
-                if (widget.onSecondaryTap != null) {
+                if (widget.actions.isNotEmpty || widget.onSecondaryTap != null) {
+                  final actions = widget.actions.isNotEmpty
+                      ? widget.actions
+                      : widget.track.generateActions(
+                          context,
+                          ref,
+                        );
                   showBottomSheetPill(
                     context: context,
                     item: widget.track,
                     content: (scrollContext, scrollController) => ListView(
                       shrinkWrap: true,
                       controller: scrollController,
-                      children: widget.track
-                          .generateActions(
-                            context,
-                            ref,
-                          )
-                          .listTileItems(scrollContext, useIcons: true),
+                      children: actions.listTileItems(scrollContext, useIcons: true),
                     ),
                   );
                 }

@@ -93,10 +93,13 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   final GlobalKey<RefreshIndicatorState> refreshKey = GlobalKey<RefreshIndicatorState>();
   final ScrollController scrollController = ScrollController();
   late double lastScale = 0;
+  late final Key _instanceKey = UniqueKey();
+  bool _hidSystemUi = false;
 
   bool loadOnStart = false;
 
-  Key get uniqueKey => Key(widget.parentId?.join(',').toString() ?? "EmptySearch");
+  Key get uniqueKey =>
+      widget.key ?? (widget.parentId?.isNotEmpty == true ? Key(widget.parentId!.join(',')) : _instanceKey);
   StateNotifierProvider<LibrarySearchNotifier, LibrarySearchModel> get providerKey =>
       librarySearchProvider(uniqueKey);
   LibrarySearchNotifier get libraryProvider => ref.read(librarySearchProvider(uniqueKey).notifier);
@@ -122,13 +125,18 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
 
   @override
   void dispose() {
+    scrollController.removeListener(scrollPosition);
     scrollController.dispose();
+    if (_hidSystemUi) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     super.dispose();
   }
 
   @override
   void initState() {
     super.initState();
+    scrollController.addListener(scrollPosition);
     WidgetsBinding.instance.addPostFrameCallback((value) {
       if (!mounted) return;
       if (AppleHig.isPhoneLayout(context) && _isUnifiedMobileSearch) {
@@ -140,16 +148,16 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
 
   Future<void> initLibrary() async {
     await refreshKey.currentState?.show();
+    if (!mounted) return;
+    _hidSystemUi = true;
     SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.edgeToEdge,
       overlays: [],
     );
-    scrollController.addListener(() {
-      scrollPosition();
-    });
   }
 
   void scrollPosition() {
+    if (!mounted || !scrollController.hasClients) return;
     if (scrollController.position.pixels > scrollController.position.maxScrollExtent * 0.65) {
       libraryProvider.loadMore();
     }

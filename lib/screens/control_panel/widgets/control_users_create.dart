@@ -3,8 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:fladder/models/view_model.dart';
-import 'package:fladder/providers/user_provider.dart';
+import 'package:fladder/providers/control_panel/control_users_provider.dart';
 import 'package:fladder/providers/views_provider.dart';
+import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/screens/shared/outlined_text_field.dart';
 import 'package:fladder/util/list_padding.dart';
 import 'package:fladder/util/localization_helper.dart';
@@ -42,7 +43,10 @@ class _ControlUserCreateState extends ConsumerState<ControlUserCreate> {
 
   @override
   Widget build(BuildContext context) {
-    final viewModels = ref.watch(viewsProvider.select((value) => value.views));
+    final controlViews = ref.watch(controlUsersProvider.select((value) => value.views));
+    final viewModels = controlViews.isNotEmpty
+        ? controlViews
+        : ref.watch(viewsProvider.select((value) => value.views));
     return Dialog(
       backgroundColor: Theme.of(context).colorScheme.surface,
       child: Padding(
@@ -120,12 +124,22 @@ class _ControlUserCreateState extends ConsumerState<ControlUserCreate> {
               ),
               FilledButtonAwait(
                 onPressed: () async {
-                  await ref.read(userProvider.notifier).createNewUser(
-                        nameController.text,
+                  final trimmedName = nameController.text.trim();
+                  if (trimmedName.isEmpty) {
+                    FladderSnack.show(context.localized.userName, context: context);
+                    return;
+                  }
+                  final error = await ref.read(controlUsersProvider.notifier).createUser(
+                        trimmedName,
                         password.text,
                         enableAllFolders: enableAllLibraries,
                         enabledFolders: enableAllLibraries ? [] : selectedLibraries.map((e) => e.id).toList(),
                       );
+                  if (!mounted) return;
+                  if (error != null) {
+                    FladderSnack.show(error, context: context);
+                    return;
+                  }
                   Navigator.of(context).pop();
                 },
                 child: Text(context.localized.createUser),

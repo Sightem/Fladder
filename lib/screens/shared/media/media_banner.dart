@@ -50,18 +50,30 @@ class _MediaBannerState extends ConsumerState<MediaBanner> {
   }
 
   @override
+  void didUpdateWidget(covariant MediaBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.items.isEmpty) {
+      currentPage = 0;
+    } else if (currentPage >= widget.items.length) {
+      currentPage = widget.items.length - 1;
+    }
+  }
+
+  @override
   void dispose() {
     timer.cancel();
     super.dispose();
   }
 
   void nextSlide() {
+    if (!mounted || widget.items.isEmpty) return;
     if (!interacting) {
       setState(() {
-        if (currentPage == widget.items.length - 1) {
+        final safePage = currentPage.clamp(0, widget.items.length - 1);
+        if (safePage >= widget.items.length - 1) {
           currentPage = 0;
         } else {
-          currentPage++;
+          currentPage = safePage + 1;
         }
       });
     }
@@ -69,12 +81,14 @@ class _MediaBannerState extends ConsumerState<MediaBanner> {
   }
 
   void previousSlide() {
+    if (!mounted || widget.items.isEmpty) return;
     if (!interacting) {
       setState(() {
-        if (currentPage == 0) {
+        final safePage = currentPage.clamp(0, widget.items.length - 1);
+        if (safePage <= 0) {
           currentPage = widget.items.length - 1;
         } else {
-          currentPage--;
+          currentPage = safePage - 1;
         }
       });
     }
@@ -83,8 +97,12 @@ class _MediaBannerState extends ConsumerState<MediaBanner> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.items.isEmpty) {
+      return const SizedBox.shrink();
+    }
     final overlayColor = ThemesData.of(context).dark.colorScheme.primaryContainer;
-    final currentItem = widget.items[currentPage.clamp(0, widget.items.length - 1)];
+    final safePage = currentPage.clamp(0, widget.items.length - 1);
+    final currentItem = widget.items[safePage];
     final double dragOpacity = (1 - dragOffset.abs()).clamp(0, 1);
 
     return Padding(
@@ -266,14 +284,15 @@ class _MediaBannerState extends ConsumerState<MediaBanner> {
             FractionallySizedBox(
               widthFactor: 0.35,
               child: FladderSlider(
-                value: currentPage.toDouble(),
+                value: safePage.toDouble(),
                 min: 0,
                 animation: const Duration(milliseconds: 250),
                 thumbWidth: 24,
                 activeTrackColor: Theme.of(context).colorScheme.surfaceDim,
                 inactiveTrackColor: Theme.of(context).colorScheme.surfaceDim,
                 max: widget.items.length.toDouble() - 1,
-                onChanged: (value) => setState(() => currentPage = value.round()),
+                onChanged: (value) =>
+                    setState(() => currentPage = value.round().clamp(0, widget.items.length - 1)),
               ),
             )
           else
@@ -284,21 +303,31 @@ class _MediaBannerState extends ConsumerState<MediaBanner> {
   }
 
   void animateToTarget(int nextIndex) {
-    int step = currentPage < nextIndex ? 1 : -1;
+    if (!mounted || widget.items.isEmpty) return;
+    final targetIndex = nextIndex.clamp(0, widget.items.length - 1);
+    final startPage = currentPage.clamp(0, widget.items.length - 1);
+    if (startPage == targetIndex) return;
+    int step = startPage < targetIndex ? 1 : -1;
     void updateItem(int item) {
-      Future.delayed(Duration(milliseconds: 64 ~/ ((currentPage - nextIndex).abs() / 3)), () {
+      final distance = (currentPage - targetIndex).abs();
+      if (distance == 0) return;
+      final delayMs = (64 * 3 ~/ distance).clamp(1, 200);
+      Future.delayed(Duration(milliseconds: delayMs), () {
+        if (!mounted || widget.items.isEmpty) return;
+        final clampedTarget = targetIndex.clamp(0, widget.items.length - 1);
+        final clampedItem = item.clamp(0, widget.items.length - 1);
         setState(() {
-          currentPage = item;
+          currentPage = clampedItem;
         });
 
-        if (currentPage != nextIndex) {
-          updateItem(item + step);
+        if (currentPage != clampedTarget) {
+          updateItem(clampedItem + step);
         }
       });
       timer.reset();
     }
 
-    updateItem(currentPage + step);
+    updateItem(startPage + step);
   }
 }
 

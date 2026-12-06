@@ -80,14 +80,16 @@ class LibraryViews extends ConsumerWidget {
     final decimal = posterSize - posterSize.toInt();
 
     final sortingOptions = ref.watch(librarySearchProvider(key!).select((value) => value.filters.sortingOption));
+    final isBoxSetFolder = ref.watch(
+      librarySearchProvider(key!).select((value) => value.folderOverwrite.included.firstOrNull is BoxSetModel),
+    );
+    final isPlaylistFolder = ref.watch(
+      librarySearchProvider(key!).select((value) => value.folderOverwrite.included.firstOrNull is PlaylistModel),
+    );
 
     List<ItemAction> otherActions(ItemBaseModel item) {
       return [
-        if (ref.watch(
-          librarySearchProvider(
-            key!,
-          ).select((value) => value.folderOverwrite.included.firstOrNull?.type is BoxSetModel),
-        )) ...{
+        if (isBoxSetFolder) ...{
           ItemActionButton(
             label: Text(context.localized.removeFromCollection),
             icon: const Icon(IconsaxPlusLinear.archive_slash),
@@ -99,11 +101,7 @@ class LibraryViews extends ConsumerWidget {
             },
           ),
         },
-        if (ref.watch(
-          librarySearchProvider(
-            key!,
-          ).select((value) => value.folderOverwrite.included.firstOrNull?.type is PlaylistModel),
-        )) ...{
+        if (isPlaylistFolder) ...{
           ItemActionButton(
             label: Text(context.localized.removeFromPlaylist),
             icon: const Icon(IconsaxPlusLinear.archive_minus),
@@ -234,10 +232,12 @@ class LibraryViews extends ConsumerWidget {
                     mainAxisSpacing: (8 * decimal) + 8,
                     crossAxisSpacing: (8 * decimal) + 8,
                     gridDelegate: SliverSimpleGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent:
-                          (MediaQuery.sizeOf(context).width ~/ (lerpDouble(250, 75, posterSizeMultiplier) ?? 1.0))
-                              .toDouble() *
-                          12,
+                      maxCrossAxisExtent: (() {
+                        final divisor =
+                            (lerpDouble(250, 75, posterSizeMultiplier.clamp(0.0, 1.0)) ?? 75.0).clamp(75.0, 250.0);
+                        final extent = (MediaQuery.sizeOf(context).width ~/ divisor).toDouble() * 12;
+                        return extent < 80.0 ? 80.0 : extent;
+                      })(),
                     ),
                     itemCount: group.length,
                     itemBuilder: (context, index) {
@@ -320,10 +320,16 @@ class LibraryViews extends ConsumerWidget {
     switch (groupOption) {
       case GroupBy.dateAdded:
         return groupBy(
-          items,
-          (poster) => DateFormat.yMMMMd(context.localized.localeName).format(
-            DateTime(poster.overview.dateAdded!.year, poster.overview.dateAdded!.month, poster.overview.dateAdded!.day),
-          ),
+          list,
+          (poster) {
+            final dateAdded = poster.overview.dateAdded;
+            if (dateAdded == null) {
+              return context.localized.unknown;
+            }
+            return DateFormat.yMMMMd(context.localized.localeName).format(
+              DateTime(dateAdded.year, dateAdded.month, dateAdded.day),
+            );
+          },
         );
       case GroupBy.releaseDate:
         return groupBy(list, (poster) => poster.overview.yearAired?.toString() ?? context.localized.unknown);
@@ -334,7 +340,14 @@ class LibraryViews extends ConsumerWidget {
       case GroupBy.genres:
         return groupByList(context, list, false);
       case GroupBy.name:
-        return groupBy(list, (poster) => poster.name[0].capitalize());
+        return groupBy(
+          list,
+          (poster) {
+            final trimmed = poster.name.trim();
+            if (trimmed.isEmpty) return '#';
+            return trimmed[0].capitalize();
+          },
+        );
       case GroupBy.type:
         return groupBy(list, (poster) => poster.type.label(context.localized));
       case GroupBy.none:
@@ -388,7 +401,7 @@ Map<String, List<ItemBaseModel>> groupByList(BuildContext context, List<ItemBase
   Map<String, List<ItemBaseModel>> groupedItems = {};
 
   for (var item in items) {
-    List<String> itemTags = (tags ? item.overview.tags : item.overview.genres);
+    final List<String> itemTags = List<String>.of(tags ? item.overview.tags : item.overview.genres);
     itemTags.sort((a, b) => sortedTags.indexOf(a).compareTo(sortedTags.indexOf(b)));
     String key = itemTags.take(2).join(', ');
     key = key.isNotEmpty ? key : context.localized.none;

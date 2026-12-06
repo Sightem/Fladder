@@ -73,7 +73,7 @@ class SideNavigationRail extends ConsumerWidget {
     final fullScreenChildRoute = fullScreenRoutes.contains(context.router.current.name);
 
     final hasOverlay = AdaptiveLayout.layoutModeOf(context) == LayoutMode.dual ||
-        homeRoutes.any((element) => element.name.contains(context.router.current.name));
+        homeRoutes.any((element) => element.name == context.router.current.name);
 
     final useBlurredBackground = ref.watch(clientSettingsProvider.select(
           (value) => value.backgroundImage == BackgroundType.blurred && value.enableBlurEffects,
@@ -243,7 +243,9 @@ class _RailTraversalPolicy extends ReadingOrderTraversalPolicy {
 
   @override
   bool inDirection(FocusNode currentNode, TraversalDirection direction) {
-    final isRtl = Directionality.of(currentNode.context!) == TextDirection.rtl;
+    final nodeContext = currentNode.context;
+    if (nodeContext == null || !nodeContext.mounted) return false;
+    final isRtl = Directionality.of(nodeContext) == TextDirection.rtl;
     final toMainDirection = isRtl ? TraversalDirection.left : TraversalDirection.right;
     final awayFromMainDirection = isRtl ? TraversalDirection.right : TraversalDirection.left;
 
@@ -291,7 +293,9 @@ class _RailTraversalPolicy extends ReadingOrderTraversalPolicy {
 }
 
 bool _isLaidOut(FocusNode node) {
-  final ro = node.context?.findRenderObject();
+  final nodeContext = node.context;
+  if (nodeContext == null || !nodeContext.mounted) return false;
+  final ro = nodeContext.findRenderObject();
   return ro is RenderBox && ro.hasSize;
 }
 

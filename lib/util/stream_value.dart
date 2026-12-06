@@ -23,13 +23,18 @@ class StreamValue<T> {
     _controller.addError(error, stackTrace);
   }
 
-  void listen(void Function(T) onData, {Function? onError, void Function()? onDone, bool? cancelOnError}) {
+  StreamSubscription<T> listen(
+    void Function(T) onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
     if (_hasInitialValue) {
       onData(_initialValue);
     } else {
       onData(_latestValue);
     }
-    _controller.stream.listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
+    return _controller.stream.listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
   }
 
   void close() {

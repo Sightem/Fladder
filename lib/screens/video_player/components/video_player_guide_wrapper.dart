@@ -110,6 +110,7 @@ class _GuideOverview extends ConsumerStatefulWidget {
 }
 
 class _GuideOverviewState extends ConsumerState<_GuideOverview> {
+  final ScrollController _horizontalScrollController = ScrollController();
   ChannelProgram? _selectedProgram;
   ChannelModel? _selectedChannel;
 
@@ -120,6 +121,12 @@ class _GuideOverviewState extends ConsumerState<_GuideOverview> {
     final tv = tvModel is TvPlaybackModel ? tvModel : null;
 
     _selectedProgram = tv?.currentProgram;
+  }
+
+  @override
+  void dispose() {
+    _horizontalScrollController.dispose();
+    super.dispose();
   }
 
   @override
@@ -267,7 +274,7 @@ class _GuideOverviewState extends ConsumerState<_GuideOverview> {
                   );
                 }
               },
-              horizontalScrollController: ScrollController(),
+              horizontalScrollController: _horizontalScrollController,
             ),
           )
         ],

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:auto_route/auto_route.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -27,6 +28,7 @@ import 'package:fladder/util/fladder_image.dart';
 import 'package:fladder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:fladder/util/item_base_model/play_item_helpers.dart';
 import 'package:fladder/util/localization_helper.dart';
+import 'package:fladder/util/router_extension.dart';
 import 'package:fladder/widgets/shared/clickable_text.dart';
 import 'package:fladder/widgets/shared/selectable_icon_button.dart';
 import 'package:fladder/wrappers/media_control_wrapper.dart';
@@ -40,7 +42,7 @@ class AlbumDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
-  late final AlbumDetailsNotifier provider = ref.read(albumDetailsProvider(widget.item.id).notifier);
+  AlbumDetailsNotifier get provider => ref.read(albumDetailsProvider(widget.item.id).notifier);
   Color? _posterColor;
   String? _lastPosterId;
 
@@ -107,7 +109,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
         ? (albumPoster != null ? (_posterColor ?? fallbackBackgroundColor) : fallbackBackgroundColor)
         : Theme.of(context).colorScheme.surface;
 
-    final isFavourite = album?.userData.isFavourite ?? false;
+    final isFavourite = current.userData.isFavourite;
 
     return DetailScaffold(
       label: current.name,
@@ -122,6 +124,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
         context,
         ref,
         exclude: {ItemActions.details},
+        onDeleteSuccesFully: (item) {
+          if (context.mounted) {
+            context.router.popBack();
+          }
+        },
       ),
       content: (detailsContext, padding) {
         final topGradientColor =
@@ -232,7 +239,8 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                                           onPressed: tracks.isNotEmpty
                                               ? () async {
                                                   await ref.read(videoPlayerProvider).setShuffleEnabled(false);
-                                                  await album.play(detailsContext, ref);
+                                                  if (!detailsContext.mounted) return;
+                                                  await current.play(detailsContext, ref);
                                                 }
                                               : null,
                                           icon: IconsaxPlusBold.play,
@@ -242,7 +250,8 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                                           onPressed: tracks.isNotEmpty
                                               ? () async {
                                                   await ref.read(videoPlayerProvider).setShuffleEnabled(true);
-                                                  await album.play(detailsContext, ref);
+                                                  if (!detailsContext.mounted) return;
+                                                  await current.play(detailsContext, ref);
                                                 }
                                               : null,
                                           label: context.localized.audioPlayerShuffle,
@@ -252,10 +261,10 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                                           onPressed: tracks.isNotEmpty
                                               ? () => showTracksDetailsScreen(
                                                     context: detailsContext,
-                                                    item: album!,
+                                                    item: current,
                                                     ref: ref,
                                                     queueSource: AlbumInstantMixQueueSource(
-                                                      albumId: album.id,
+                                                      albumId: current.id,
                                                       limit: 200,
                                                     ),
                                                   )
@@ -268,7 +277,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                                           onPressed: () async {
                                             await ref
                                                 .read(userProvider.notifier)
-                                                .setAsFavorite(!isFavourite, album?.id ?? "");
+                                                .setAsFavorite(!isFavourite, current.id);
                                           },
                                           selected: isFavourite,
                                           selectedIcon: IconsaxPlusBold.heart,
@@ -283,11 +292,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                           ),
                         ],
                       ),
-                      if (album?.overview.genreItems.isNotEmpty == true)
+                      if (current.overview.genreItems.isNotEmpty)
                         Genres(
-                          genres: album?.overview.genreItems.take(10).toList() ?? [],
+                          genres: current.overview.genreItems.take(10).toList(),
                           onGenreClicked: (genre) {
-                            final itemViewId = album?.parentId ?? "";
+                            final itemViewId = current.parentId ?? "";
                             LibrarySearchRoute(
                               parentId: [itemViewId],
                               genres: {genre.name: true},

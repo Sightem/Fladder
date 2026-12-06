@@ -80,7 +80,7 @@ class _NavigationButtonState extends ConsumerState<NavigationButton> {
             border: Border.all(
               width: 3.0,
               strokeAlign: BorderSide.strokeAlignInside,
-              color: Theme.of(context).colorScheme.primary.withValues(alpha: isFocused ? 6 : 0),
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: isFocused ? 0.6 : 0),
             ),
           ),
           child: DefaultTextStyle(

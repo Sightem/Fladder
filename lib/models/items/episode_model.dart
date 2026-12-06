@@ -103,7 +103,7 @@ class EpisodeModel extends ItemStreamModel with EpisodeModelMappable {
         playlistId: playlistId,
         overview: overview,
         parentId: parentId,
-        images: images,
+        images: parentImages,
         childCount: childCount,
         primaryRatio: primaryRatio,
         userData: const UserData(),
@@ -181,38 +181,6 @@ class EpisodeModel extends ItemStreamModel with EpisodeModelMappable {
   bool get syncAble => playAble;
 
   factory EpisodeModel.fromBaseDto(dto.BaseItemDto item, Ref? ref) {
-    if (ref == null) {
-      return EpisodeModel(
-        seriesName: item.seriesName,
-        season: item.parentIndexNumber ?? 0,
-        episode: item.indexNumber ?? 0,
-        episodeEnd: item.indexNumberEnd,
-        chapters: const [],
-        location: ItemLocation.fromDto(item.locationType),
-        dateAired: item.premiereDate,
-        name: item.name ?? "",
-        id: item.id ?? "",
-        overview: OverviewModel(
-          summary: item.overview ?? "",
-          yearAired: item.productionYear,
-          productionYear: item.productionYear,
-          dateAdded: item.dateCreated,
-          genres: item.genres ?? [],
-        ),
-        parentId: item.seriesId,
-        playlistId: item.playlistItemId,
-        images: null,
-        childCount: item.childCount,
-        primaryRatio: item.primaryImageAspectRatio,
-        userData: UserData.fromDto(item.userData),
-        parentImages: null,
-        mediaStreams: MediaStreamsModel(versionStreams: []),
-        canDelete: item.canDelete,
-        canDownload: item.canDownload,
-        jellyType: item.type,
-      );
-    }
-
     return EpisodeModel(
       seriesName: item.seriesName,
       name: item.name ?? "",
@@ -223,17 +191,19 @@ class EpisodeModel extends ItemStreamModel with EpisodeModelMappable {
       parentId: item.seriesId,
       playlistId: item.playlistItemId,
       dateAired: item.premiereDate,
-      chapters: Chapter.chaptersFromInfo(item.id ?? "", item.chapters ?? [], ref),
-      images: ImagesData.fromBaseItem(item, ref),
+      chapters: ref != null ? Chapter.chaptersFromInfo(item.id ?? "", item.chapters ?? [], ref) : const [],
+      images: ref != null ? ImagesData.fromBaseItem(item, ref) : null,
       primaryRatio: item.primaryImageAspectRatio,
       season: item.parentIndexNumber ?? 0,
       episode: item.indexNumber ?? 0,
       episodeEnd: item.indexNumberEnd,
       location: ItemLocation.fromDto(item.locationType),
-      parentImages: ImagesData.fromBaseItemParent(item, ref),
+      parentImages: ref != null ? ImagesData.fromBaseItemParent(item, ref) : null,
       canDelete: item.canDelete,
       canDownload: item.canDownload,
-      mediaStreams: MediaStreamsModel.fromMediaStreamsList(item.mediaSources, ref),
+      mediaStreams: ref != null
+          ? MediaStreamsModel.fromMediaStreamsList(item.mediaSources, ref)
+          : MediaStreamsModel(versionStreams: []),
       jellyType: item.type,
     );
   }

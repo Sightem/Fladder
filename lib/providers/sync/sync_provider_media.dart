@@ -21,6 +21,47 @@ final http.Client _syncMediaClient = createFladderHttpClient(
   attachCustomHeadersForRegisteredOrigins: true,
 );
 
+/// Sanitizes a single server-supplied filename or path segment so it cannot
+/// contain path separators, traversal markers (`..`/`.`), control characters,
+/// or OS-invalid filename characters.
+String sanitizeSyncPathSegment(String raw, {String fallback = 'item'}) {
+  var name = raw.trim();
+  if (name.isEmpty || name == '.' || name == '..') {
+    return fallback;
+  }
+  name = name.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_');
+  name = name.replaceAll(RegExp(r'\.{2,}'), '_');
+  name = name.replaceAll(RegExp(r'[\. ]+$'), '');
+  name = name.replaceAll(RegExp(r'^[\. ]+'), '');
+
+  if (name.isEmpty || name == '.' || name == '..') {
+    name = fallback;
+  }
+  if (name.length > 200) {
+    name = name.substring(0, 200);
+  }
+  return name;
+}
+
+/// Returns whether [targetPath] resolves strictly inside [baseDir].
+bool isSafePathWithin(String baseDir, String targetPath) {
+  if (baseDir.isEmpty || targetPath.isEmpty) return false;
+  final normalizedBase = path.normalize(path.absolute(baseDir));
+  final normalizedTarget = path.normalize(path.absolute(targetPath));
+  return path.isWithin(normalizedBase, normalizedTarget);
+}
+
+/// Resolves [rawSegment] inside [baseDir], sanitizing the segment and enforcing
+/// [isSafePathWithin] before returning the resulting path.
+String resolveSafeSyncPath(String baseDir, String rawSegment, {String fallback = 'item'}) {
+  final safeSegment = sanitizeSyncPathSegment(rawSegment, fallback: fallback);
+  final resolved = path.normalize(path.join(baseDir, safeSegment));
+  if (!isSafePathWithin(baseDir, resolved)) {
+    throw ArgumentError('Resolved sync path escapes base directory: $rawSegment');
+  }
+  return resolved;
+}
+
 extension SyncMediaHelpers on SyncNotifier {
   Future<List<SubStreamModel>> saveExternalSubtitles(List<SubStreamModel>? subtitles, SyncedItem item) async {
     if (subtitles == null) return [];
@@ -29,15 +70,26 @@ extension SyncMediaHelpers on SyncNotifier {
 
     await directory.create(recursive: true);
 
+    var index = 0;
     return Stream.fromIterable(subtitles).asyncMap((element) async {
+      final currentIndex = index++;
       final canDownload = element.isExternal || (element.supportsExternalStream && element.url != null);
-      if (canDownload) {
+      if (canDownload && element.url != null) {
         try {
-          final response = await _syncMediaClient.get(Uri.parse(element.url!));
+          final uri = Uri.tryParse(element.url!);
+          if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+            return element;
+          }
+          final response = await _syncMediaClient.get(uri);
           if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
-            final ext = subtitleExtension(element.codec);
-            final file = File(path.joinAll([directory.path, "${element.displayTitle}.${element.language}.$ext"]));
-            file.writeAsBytesSync(response.bodyBytes);
+            final ext = sanitizeSyncPathSegment(subtitleExtension(element.codec), fallback: 'srt');
+            final baseName = sanitizeSyncPathSegment(
+              '${currentIndex}_${element.displayTitle}.${element.language}',
+              fallback: 'subtitle_$currentIndex',
+            );
+            final filePath = resolveSafeSyncPath(directory.path, '$baseName.$ext', fallback: 'subtitle_$currentIndex.$ext');
+            final file = File(filePath);
+            await file.writeAsBytes(response.bodyBytes);
             return element.copyWith(
               url: () => file.path,
               isExternal: true,
@@ -66,28 +118,35 @@ extension SyncMediaHelpers on SyncNotifier {
 
   Future<TrickPlayModel?> saveTrickPlayData(ItemBaseModel? item, Directory saveDirectory) async {
     if (item == null) return null;
-    final trickPlayDirectory = Directory(path.joinAll([saveDirectory.path, SyncedItem.trickPlayPath]))
-      ..createSync(recursive: true);
     final trickPlayData = await api.getTrickPlay(item: item, ref: ref);
+    final images = trickPlayData?.body?.images;
+    if (images == null || images.isEmpty) return null;
+
+    final trickPlayDirectory = Directory(path.joinAll([saveDirectory.path, SyncedItem.trickPlayPath]));
+    await trickPlayDirectory.create(recursive: true);
     final List<String> newStringList = [];
 
-    for (var index = 0; index < (trickPlayData?.body?.images.length ?? 0); index++) {
-      final image = trickPlayData?.body?.images[index];
-      if (image != null) {
-        final http.Response response = await _syncMediaClient.get(Uri.parse(image));
-        File? newFile;
+    for (var index = 0; index < images.length; index++) {
+      final image = images[index];
+      try {
+        final uri = Uri.tryParse(image);
+        if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) continue;
+        final http.Response response = await _syncMediaClient.get(uri);
         final fileName = "tile_$index.jpg";
-        if (response.statusCode == 200) {
+        if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
           final Uint8List bytes = response.bodyBytes;
-          newFile = File(path.joinAll([trickPlayDirectory.path, fileName]));
+          final filePath = resolveSafeSyncPath(trickPlayDirectory.path, fileName, fallback: 'tile_$index.jpg');
+          final newFile = File(filePath);
           await newFile.writeAsBytes(bytes);
+          if (await newFile.exists()) {
+            newStringList.add(path.joinAll([SyncedItem.trickPlayPath, fileName]));
+          }
         }
-        if (newFile != null && await newFile.exists()) {
-          newStringList.add(path.joinAll(['TrickPlay', fileName]));
-        }
+      } catch (e) {
+        log('Failed to download trickplay tile $index for ${item.id}: $e');
       }
     }
-    return trickPlayData?.body?.copyWith(images: newStringList.toList());
+    return trickPlayData?.body?.copyWith(images: newStringList);
   }
 
   Future<ImagesData?> saveImageData(ImagesData? data, Directory saveDirectory) async {
@@ -96,8 +155,13 @@ extension SyncMediaHelpers on SyncNotifier {
 
     final primary = await urlDataToFileData(data.primary, saveDirectory, "primary.jpg");
     final logo = await urlDataToFileData(data.logo, saveDirectory, "logo.jpg");
+    var backdropIndex = 0;
     final backdrops = await Stream.fromIterable(data.backDrop ?? <ImageData>[])
-        .asyncMap((element) async => await urlDataToFileData(element, saveDirectory, "backdrop-${element.key}.jpg"))
+        .asyncMap((element) async {
+          final idx = backdropIndex++;
+          final safeKey = sanitizeSyncPathSegment(element.key, fallback: '$idx');
+          return await urlDataToFileData(element, saveDirectory, "backdrop-$safeKey.jpg");
+        })
         .toList();
 
     return data.copyWith(
@@ -115,17 +179,22 @@ extension SyncMediaHelpers on SyncNotifier {
 
     await saveDirectory.create(recursive: true);
 
+    var index = 0;
     final saveChapters = await Stream.fromIterable(data).asyncMap((event) async {
+      final currentIndex = index++;
       if (event.imageUrl.isEmpty) return event;
 
-      final safeName = event.name.sanitizedFileName;
-      final fileName = '$safeName.jpg';
+      final safeName = sanitizeSyncPathSegment(event.name.sanitizedFileName, fallback: 'chapter');
+      final fileName = '${currentIndex}_$safeName.jpg';
 
       try {
-        final response = await _syncMediaClient.get(Uri.parse(event.imageUrl));
+        final uri = Uri.tryParse(event.imageUrl);
+        if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return event;
+        final response = await _syncMediaClient.get(uri);
         if (response.statusCode != 200 || response.bodyBytes.isEmpty) return event;
 
-        final file = File(path.joinAll([saveDirectory.path, fileName]));
+        final filePath = resolveSafeSyncPath(saveDirectory.path, fileName, fallback: 'chapter_$currentIndex.jpg');
+        final file = File(filePath);
         await file.parent.create(recursive: true);
         await file.writeAsBytes(response.bodyBytes);
 
@@ -142,12 +211,23 @@ extension SyncMediaHelpers on SyncNotifier {
   }
 
   Future<ImageData?> urlDataToFileData(ImageData? data, Directory directory, String fileName) async {
-    if (data?.path == null) return null;
-    final response = await _syncMediaClient.get(Uri.parse(data?.path ?? ""));
+    final sourceUrl = data?.path;
+    if (sourceUrl == null || sourceUrl.isEmpty) return null;
+    try {
+      final uri = Uri.tryParse(sourceUrl);
+      if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return null;
+      final response = await _syncMediaClient.get(uri);
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
 
-    final file = File(path.joinAll([directory.path, fileName]));
-    file.writeAsBytesSync(response.bodyBytes);
+      final safeName = sanitizeSyncPathSegment(fileName, fallback: 'image.jpg');
+      final filePath = resolveSafeSyncPath(directory.path, safeName, fallback: 'image.jpg');
+      final file = File(filePath);
+      await file.writeAsBytes(response.bodyBytes);
 
-    return data?.copyWith(path: fileName);
+      return data?.copyWith(path: safeName);
+    } catch (e) {
+      log('Failed to download sync image $fileName: $e');
+      return null;
+    }
   }
 }

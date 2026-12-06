@@ -100,8 +100,8 @@ class ControlActiveTasksPage extends ConsumerWidget {
                                                   : null,
                                               minHeight: 8,
                                               borderRadius: BorderRadius.circular(16),
-                                              backgroundColor: Theme.of(context).colorScheme.primary,
-                                              color: Theme.of(context).colorScheme.primaryContainer,
+                                              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                                              color: Theme.of(context).colorScheme.primary,
                                             ),
                                           ),
                                           Text("${e.currentProgressPercentage?.toStringAsFixed(2) ?? "0"}%"),
@@ -135,11 +135,11 @@ class ControlActiveTasksPage extends ConsumerWidget {
                                   child: switch (e.state) {
                                     TaskState.running => IconButton(
                                         icon: const Icon(Icons.stop_rounded),
-                                        onPressed: () => provider.stopTask(taskId: e.id!),
+                                        onPressed: e.id != null ? () => provider.stopTask(taskId: e.id!) : null,
                                       ),
                                     TaskState.idle => IconButton(
                                         icon: const Icon(Icons.play_arrow_rounded),
-                                        onPressed: () => provider.startTask(taskId: e.id!),
+                                        onPressed: e.id != null ? () => provider.startTask(taskId: e.id!) : null,
                                       ),
                                     _ => const SizedBox.shrink()
                                   },
@@ -166,8 +166,27 @@ class _TimerSettings extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final task = ref.watch(controlActiveTasksProvider).firstWhere((element) => element.id == taskId);
+    final task = ref.watch(controlActiveTasksProvider).firstWhereOrNull((element) => element.id == taskId);
+    if (task == null) {
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(context.localized.unknown, style: Theme.of(context).textTheme.titleLarge),
+              IconButton(
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final triggers = task.triggers ?? [];
+    final resolvedTaskId = task.id;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 400),
       child: Padding(
@@ -191,30 +210,39 @@ class _TimerSettings extends ConsumerWidget {
             Text(task.description ?? "", style: Theme.of(context).textTheme.bodyMedium),
             FilledButton.icon(
               autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-              onPressed: () {
-                showDialogAdaptive(
-                  context: context,
-                  builder: (context) => _NewTaskTrigger(onCreate: (trigger) {
-                    final newTriggers = [...triggers, trigger];
-                    ref.read(controlActiveTasksProvider.notifier).updateTaskTriggers(
-                          taskId: task.id ?? "",
-                          triggers: newTriggers,
-                        );
-                    Navigator.of(context).pop();
-                  }),
-                );
-              },
+              onPressed: resolvedTaskId == null
+                  ? null
+                  : () {
+                      showDialogAdaptive(
+                        context: context,
+                        builder: (dialogContext) => _NewTaskTrigger(onCreate: (trigger) async {
+                          final latestTask = ref
+                              .read(controlActiveTasksProvider)
+                              .firstWhereOrNull((element) => element.id == resolvedTaskId);
+                          final latestTriggers = latestTask?.triggers ?? triggers;
+                          final newTriggers = [...latestTriggers, trigger];
+                          await ref.read(controlActiveTasksProvider.notifier).updateTaskTriggers(
+                                taskId: resolvedTaskId,
+                                triggers: newTriggers,
+                              );
+                          if (dialogContext.mounted) {
+                            Navigator.of(dialogContext).pop();
+                          }
+                        }),
+                      );
+                    },
               icon: const Icon(IconsaxPlusBold.add),
               label: Text(context.localized.newTrigger),
             ),
             if (triggers.isNotEmpty) ...[
-              ...triggers.map(
-                (e) => _TaskTriggerItem(
+              ...triggers.mapIndexed(
+                (index, e) => _TaskTriggerItem(
                   trigger: e,
                   onDelete: () async {
-                    final newTriggers = triggers.where((element) => element != e).toList();
+                    if (resolvedTaskId == null) return;
+                    final newTriggers = List<TaskTriggerInfo>.of(triggers)..removeAt(index);
                     await ref.read(controlActiveTasksProvider.notifier).updateTaskTriggers(
-                          taskId: task.id ?? "",
+                          taskId: resolvedTaskId,
                           triggers: newTriggers,
                         );
                   },
@@ -223,18 +251,20 @@ class _TimerSettings extends ConsumerWidget {
             ],
             const Divider(),
             FilledButton.tonal(
-              onPressed: () {
-                switch (task.state) {
-                  case TaskState.running:
-                    ref.read(controlActiveTasksProvider.notifier).stopTask(taskId: task.id!);
-                    break;
-                  case TaskState.idle:
-                    ref.read(controlActiveTasksProvider.notifier).startTask(taskId: task.id!);
-                    break;
-                  default:
-                    break;
-                }
-              },
+              onPressed: resolvedTaskId == null
+                  ? null
+                  : () {
+                      switch (task.state) {
+                        case TaskState.running:
+                          ref.read(controlActiveTasksProvider.notifier).stopTask(taskId: resolvedTaskId);
+                          break;
+                        case TaskState.idle:
+                          ref.read(controlActiveTasksProvider.notifier).startTask(taskId: resolvedTaskId);
+                          break;
+                        default:
+                          break;
+                      }
+                    },
               child: Text(task.state == TaskState.running ? context.localized.stop : context.localized.start),
             )
           ],
@@ -329,7 +359,7 @@ class _NewTaskTriggerState extends State<_NewTaskTrigger> {
                     .toList();
               },
             ),
-          if (_selectedType != TaskTriggerInfoType.intervaltrigger)
+          if (_selectedType == TaskTriggerInfoType.dailytrigger || _selectedType == TaskTriggerInfoType.weeklytrigger)
             EnumSelection(
               label: Text(context.localized.time),
               current: _selectedTime.format(context),
@@ -348,7 +378,7 @@ class _NewTaskTriggerState extends State<_NewTaskTrigger> {
                     .toList();
               },
             )
-          else
+          else if (_selectedType == TaskTriggerInfoType.intervaltrigger)
             EnumSelection(
               label: Text(context.localized.interval),
               current: _selectedInterval.toLogicalDuration(context),
@@ -378,12 +408,12 @@ class _NewTaskTriggerState extends State<_NewTaskTrigger> {
           ),
           FilledButton(
             onPressed: () {
+              final hasTimeOfDay = _selectedType == TaskTriggerInfoType.dailytrigger ||
+                  _selectedType == TaskTriggerInfoType.weeklytrigger;
               final trigger = TaskTriggerInfo(
                 type: _selectedType,
                 dayOfWeek: _selectedType == TaskTriggerInfoType.weeklytrigger ? _selectedDay : null,
-                timeOfDayTicks: _selectedType != TaskTriggerInfoType.intervaltrigger
-                    ? (_selectedTime.hour * 60 + _selectedTime.minute) * 600000000
-                    : null,
+                timeOfDayTicks: hasTimeOfDay ? (_selectedTime.hour * 60 + _selectedTime.minute) * 600000000 : null,
                 maxRuntimeTicks: timeLimitInHours != null ? Duration(hours: timeLimitInHours!).toRuntimeTicks : null,
                 intervalTicks:
                     _selectedType == TaskTriggerInfoType.intervaltrigger ? _selectedInterval.toRuntimeTicks : null,

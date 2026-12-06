@@ -35,6 +35,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late LayoutMode lastAdaptiveLayout = AdaptiveLayout.layoutModeOf(context);
 
   @override
+  void dispose() {
+    scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return AutoTabsRouter(
       builder: (context, content) {
@@ -84,6 +90,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   //We have to navigate to the first screen after switching layouts && index == 0 otherwise the dual-layout is empty
   void checkForNullIndex(BuildContext context) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !context.mounted) return;
       final currentIndex = context.tabsRouter.activeIndex;
       if (AdaptiveLayout.layoutModeOf(context) == LayoutMode.dual && currentIndex == 0) {
         context.tabsRouter.setActiveIndex(1);
@@ -225,7 +232,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               contentColor: Colors.greenAccent,
               onTap: () async {
                 await ref.read(userProvider.notifier).logoutUser();
-                context.router.replaceAll([LoginRoute()]);
+                if (context.mounted) {
+                  context.router.replaceAll([LoginRoute()]);
+                }
               },
             ),
             SettingsListTile(

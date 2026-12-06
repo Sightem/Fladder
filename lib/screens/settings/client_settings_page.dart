@@ -40,6 +40,13 @@ class _ClientSettingsPageState extends ConsumerState<ClientSettingsPage> {
       text: ref.read(clientSettingsProvider.select((value) => value.libraryPageSize))?.toString() ?? "");
 
   @override
+  void dispose() {
+    nextUpDaysEditor.dispose();
+    libraryPageSizeController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final clientSettings = ref.watch(clientSettingsProvider);
 
@@ -60,7 +67,7 @@ class _ClientSettingsPageState extends ConsumerState<ClientSettingsPage> {
                   initialValue: clientSettings.timeOut ?? const Duration(),
                 );
 
-                if (timePicker == null) return;
+                if (!mounted || timePicker == null) return;
 
                 ref.read(clientSettingsProvider.notifier).setTimeOut(timePicker != Duration.zero
                     ? Duration(minutes: timePicker.inMinutes, seconds: timePicker.inSeconds % 60)
@@ -154,7 +161,9 @@ class _ClientSettingsPageState extends ConsumerState<ClientSettingsPage> {
                             ElevatedButton(
                               onPressed: () async {
                                 await ref.read(sharedPreferencesProvider).clear();
-                                context.router.push(LoginRoute());
+                                if (context.mounted) {
+                                  context.router.push(LoginRoute());
+                                }
                               },
                               child: Text(context.localized.clear),
                             )

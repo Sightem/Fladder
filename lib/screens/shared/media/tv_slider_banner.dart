@@ -46,21 +46,35 @@ class _FocusedFullBannerState extends ConsumerState<TVSliderBanner> {
   int _currentIndex = 0;
   _SlideDirection _slideDirection = _SlideDirection.right;
 
-  ItemBaseModel get _currentItem => widget.items[_currentIndex];
+  ItemBaseModel get _currentItem => widget.items[_currentIndex.clamp(0, widget.items.length - 1)];
 
   bool _hasFocus = false;
 
+  @override
+  void didUpdateWidget(covariant TVSliderBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.items.isEmpty) {
+      _currentIndex = 0;
+    } else if (_currentIndex >= widget.items.length) {
+      _currentIndex = widget.items.length - 1;
+    }
+  }
+
   void _navigateLeft() {
+    if (widget.items.isEmpty) return;
     setState(() {
       _slideDirection = _SlideDirection.left;
-      _currentIndex = _currentIndex > 0 ? _currentIndex - 1 : widget.items.length - 1;
+      final current = _currentIndex.clamp(0, widget.items.length - 1);
+      _currentIndex = current > 0 ? current - 1 : widget.items.length - 1;
     });
   }
 
   void _navigateRight() {
+    if (widget.items.isEmpty) return;
     setState(() {
       _slideDirection = _SlideDirection.right;
-      _currentIndex = (_currentIndex + 1) % widget.items.length;
+      final current = _currentIndex.clamp(0, widget.items.length - 1);
+      _currentIndex = (current + 1) % widget.items.length;
     });
   }
 
@@ -109,6 +123,11 @@ class _FocusedFullBannerState extends ConsumerState<TVSliderBanner> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.items.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final safeIndex = _currentIndex.clamp(0, widget.items.length - 1);
+    final currentItem = widget.items[safeIndex];
     final radius = FladderTheme.largeShape.borderRadius;
 
     final isDpad = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
@@ -118,7 +137,7 @@ class _FocusedFullBannerState extends ConsumerState<TVSliderBanner> {
       child: SizedBox(
         height: widget.maxHeight * 1.3,
         child: FocusButton(
-          onTap: () => isDpad ? _currentItem.play(context, ref) : _currentItem.navigateTo(context),
+          onTap: () => isDpad ? currentItem.play(context, ref) : currentItem.navigateTo(context),
           onLongPress: () => _showBottomSheet(context, ref),
           onSecondaryTapDown: (details) => _showContextMenu(context, ref, details.globalPosition),
           visualizeFocus: false,
@@ -205,12 +224,14 @@ class _FocusedFullBannerState extends ConsumerState<TVSliderBanner> {
                           child: ExcludeFocus(
                             child: _NavigationIndicator(
                               items: widget.items,
-                              currentIndex: _currentIndex,
+                              currentIndex: safeIndex,
                               onTap: (index) {
+                                if (widget.items.isEmpty) return;
+                                final clamped = index.clamp(0, widget.items.length - 1);
                                 setState(() {
                                   _slideDirection =
-                                      index > _currentIndex ? _SlideDirection.right : _SlideDirection.left;
-                                  _currentIndex = index;
+                                      clamped > safeIndex ? _SlideDirection.right : _SlideDirection.left;
+                                  _currentIndex = clamped;
                                 });
                               },
                             ),

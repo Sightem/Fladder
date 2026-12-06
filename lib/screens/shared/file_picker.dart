@@ -58,6 +58,20 @@ class _FilePickerBarState extends ConsumerState<FilePickerBar> {
   bool inputField = false;
 
   @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  bool _matchesExtension(String path) {
+    if (widget.extensions.isEmpty) return true;
+    final rawExt = p.extension(path);
+    final ext = (rawExt.startsWith('.') ? rawExt.substring(1) : rawExt).toLowerCase();
+    if (ext.isEmpty) return false;
+    return widget.extensions.any((e) => e.toLowerCase() == ext);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final offColor = Theme.of(context).colorScheme.secondaryContainer;
     final onColor = Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.7);
@@ -66,30 +80,43 @@ class _FilePickerBarState extends ConsumerState<FilePickerBar> {
       enable: !inputField,
       onDragEntered: (details) => setState(() => dragStart = true),
       onDragDone: (details) async {
-        if (widget.multipleFiles) {
-          List<FladderFile> newFiles = [];
-          await Future.forEach(details.files, (element) async {
-            if (widget.extensions.contains(p.extension(element.path).substring(1))) {
-              newFiles.add(
-                FladderFile(
-                  name: element.name,
-                  path: element.path,
-                  data: await element.readAsBytes(),
-                ),
-              );
+        try {
+          if (widget.multipleFiles) {
+            List<FladderFile> newFiles = [];
+            await Future.forEach(details.files, (element) async {
+              if (_matchesExtension(element.path)) {
+                newFiles.add(
+                  FladderFile(
+                    name: element.name,
+                    path: element.path,
+                    data: await element.readAsBytes(),
+                  ),
+                );
+              }
+            });
+            if (!mounted) return;
+            if (newFiles.isNotEmpty) {
+              widget.onFilesPicked?.call(newFiles);
             }
-          });
-          widget.onFilesPicked?.call(newFiles);
-        } else {
-          final file = details.files.lastOrNull;
-          if (file != null) {
-            widget.onFilesPicked?.call([
-              FladderFile(
-                name: file.name,
-                path: file.path,
-                data: await file.readAsBytes(),
-              )
-            ]);
+          } else {
+            final file = details.files.lastOrNull;
+            if (file != null && _matchesExtension(file.path)) {
+              final data = await file.readAsBytes();
+              if (!mounted) return;
+              widget.onFilesPicked?.call([
+                FladderFile(
+                  name: file.name,
+                  path: file.path,
+                  data: data,
+                )
+              ]);
+            }
+          }
+        } catch (e) {
+          debugPrint('FilePickerBar onDragDone error: $e');
+        } finally {
+          if (mounted) {
+            setState(() => dragStart = false);
           }
         }
       },
@@ -148,27 +175,39 @@ class _FilePickerBarState extends ConsumerState<FilePickerBar> {
                       onPressed: dragStart
                           ? null
                           : () async {
-                              final extensions = widget.extensions.toList();
-                              final List<PlatformFile> files = widget.multipleFiles
-                                  ? await FilePicker.pickFiles(allowedExtensions: extensions, type: FileType.custom)
-                                  : [
-                                      ?await FilePicker.pickFile(
-                                              allowedExtensions: extensions, type: FileType.custom)
-                                    ];
-                              if (files.isNotEmpty) {
-                                List<FladderFile> newFiles = [];
-                                await Future.forEach(files, (element) async {
-                                  newFiles.add(
-                                    FladderFile(
-                                      name: element.name,
-                                      path: element.path,
-                                      data: await element.readAsBytes(),
-                                    ),
-                                  );
-                                });
-                                widget.onFilesPicked?.call(newFiles);
+                              try {
+                                final extensions = widget.extensions.toList();
+                                final hasExtensions = extensions.isNotEmpty;
+                                final fileType = hasExtensions ? FileType.custom : FileType.any;
+                                final allowedExtensions = hasExtensions ? extensions : null;
+                                final List<PlatformFile> files = widget.multipleFiles
+                                    ? await FilePicker.pickFiles(allowedExtensions: allowedExtensions, type: fileType)
+                                    : [
+                                        ?await FilePicker.pickFile(
+                                                allowedExtensions: allowedExtensions, type: fileType)
+                                      ];
+                                if (!mounted) return;
+                                if (files.isNotEmpty) {
+                                  List<FladderFile> newFiles = [];
+                                  await Future.forEach(files, (element) async {
+                                    newFiles.add(
+                                      FladderFile(
+                                        name: element.name,
+                                        path: element.path,
+                                        data: await element.readAsBytes(),
+                                      ),
+                                    );
+                                  });
+                                  if (!mounted) return;
+                                  widget.onFilesPicked?.call(newFiles);
+                                }
+                              } catch (e) {
+                                debugPrint('FilePickerBar pickFiles error: $e');
+                              } finally {
+                                try {
+                                  await FilePicker.clearTemporaryFiles();
+                                } catch (_) {}
                               }
-                              FilePicker.clearTemporaryFiles();
                             },
                       child: Text(
                         widget.multipleFiles ? "file(s) picker" : "file picker",
@@ -189,7 +228,8 @@ bool _parseUrl(String url) {
   if (url.isEmpty) {
     return false;
   }
-  if (!Uri.parse(url).isAbsolute) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || !uri.isAbsolute) {
     return false;
   }
 

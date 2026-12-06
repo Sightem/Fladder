@@ -23,6 +23,10 @@ public class SafeResizableTexture:
   }
 
   public func clearChild() {
+    // Dispose while the child is still strongly retained so mpv cannot invoke
+    // its unretained update callback during Swift deinit.
+    let current = child
+    current?.dispose()
     child = nil
     publish(nil)
   }

@@ -93,14 +93,15 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   }
 
   void _setVolume(double value) {
-    state = state.copyWith(internalVolume: value);
-    if ({TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform)) {
+    final clamped = value.clamp(0.0, 100.0).toDouble();
+    state = state.copyWith(internalVolume: clamped);
+    if (!kIsWeb && {TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform)) {
       ref.read(videoPlayerProvider).setVolume(100);
       VolumeController.instance.showSystemUI = false;
-      VolumeController.instance.setVolume(value / 100);
-      log("Setting system volume to $value");
+      VolumeController.instance.setVolume(clamped / 100);
+      log("Setting system volume to $clamped");
     } else {
-      ref.read(videoPlayerProvider).setVolume(value);
+      ref.read(videoPlayerProvider).setVolume(clamped);
     }
   }
 

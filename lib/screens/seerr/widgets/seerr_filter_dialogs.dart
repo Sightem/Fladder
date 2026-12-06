@@ -12,7 +12,6 @@ import 'package:fladder/screens/shared/outlined_text_field.dart';
 import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/theme.dart';
 import 'package:fladder/util/custom_cache_manager.dart';
-import 'package:fladder/util/debouncer.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/refresh_state.dart';
 import 'package:fladder/widgets/shared/adaptive_range_input.dart';
@@ -68,10 +67,12 @@ Future<void> openSearchModeDialog(
                 .map(
                   (mode) => CheckboxListTile(
                     value: mode == selectedMode,
-                    onChanged: (_) {
+                    onChanged: (_) async {
                       Navigator.pop(dialogContext);
-                      notifier.setSearchMode(mode);
-                      context.refreshData();
+                      await notifier.setSearchMode(mode);
+                      if (context.mounted) {
+                        await context.refreshData();
+                      }
                     },
                     title: Row(
                       spacing: 8,
@@ -120,14 +121,14 @@ Future<void> openYearDialog(
     ].join(' - '),
     onClear: () async {
       onYearRangeSelected(null, null);
-      await context.refreshData();
+      if (context.mounted) await context.refreshData();
     },
     onSave: (start, end) async {
       onYearRangeSelected(
         start?.round(),
         end?.round(),
       );
-      await context.refreshData();
+      if (context.mounted) await context.refreshData();
     },
   );
 }
@@ -153,14 +154,14 @@ Future<void> openRatingDialog(
     summaryBuilder: (start, end) => '${(start ?? 0).toStringAsFixed(1)} - ${(end ?? 10).toStringAsFixed(1)}',
     onClear: () async {
       notifier.setVoteAverageRange(null, null);
-      await context.refreshData();
+      if (context.mounted) await context.refreshData();
     },
     onSave: (start, end) async {
       notifier.setVoteAverageRange(
         (start ?? 0) > 0 ? start : null,
         (end ?? 10) < 10 ? end : null,
       );
-      await context.refreshData();
+      if (context.mounted) await context.refreshData();
     },
   );
 }
@@ -190,14 +191,14 @@ Future<void> openRuntimeDialog(
     allowEmpty: true,
     onClear: () async {
       notifier.setRuntimeRange(null, null);
-      await context.refreshData();
+      if (context.mounted) await context.refreshData();
     },
     onSave: (start, end) async {
       notifier.setRuntimeRange(
         (start ?? 0) > 0 ? start?.round() : null,
         (end ?? 300) < 300 ? end?.round() : null,
       );
-      await context.refreshData();
+      if (context.mounted) await context.refreshData();
     },
   );
 }
@@ -276,8 +277,12 @@ Future<void> openWatchRegionDialog(
                     },
                     onChanged: (value) async {
                       await notifier.setWatchRegionWithoutSubmit(code);
-                      Navigator.pop(dialogContext);
-                      await rootContext.refreshData();
+                      if (dialogContext.mounted) {
+                        Navigator.pop(dialogContext);
+                      }
+                      if (rootContext.mounted) {
+                        await rootContext.refreshData();
+                      }
                     },
                   );
                 });
@@ -439,7 +444,8 @@ class _StudioSearchDialog extends ConsumerStatefulWidget {
 
 class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
   late final TextEditingController _searchController = TextEditingController(text: widget.selectedStudio?.name ?? '');
-  final Debouncer _debouncer = Debouncer(const Duration(milliseconds: 500));
+  Timer? _debounceTimer;
+  int _searchToken = 0;
   List<SeerrCompany> _searchResults = [];
   bool _isSearching = false;
   SeerrCompany? _selectedStudio;
@@ -452,29 +458,38 @@ class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
 
   @override
   void dispose() {
+    _debounceTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
   Future<void> _performSearch(String query) async {
-    if (query.isEmpty) {
+    final token = ++_searchToken;
+    if (query.trim().isEmpty) {
+      if (!mounted) return;
       setState(() {
         _searchResults = [];
+        _isSearching = false;
       });
       return;
     }
 
+    if (!mounted) return;
     setState(() => _isSearching = true);
     try {
       final api = ref.read(seerrApiProvider);
-      final response = await api.searchCompany(query: query);
+      final response = await api.searchCompany(query: query.trim());
+      if (!mounted || token != _searchToken) return;
       setState(() {
         _searchResults = response.body?.results ?? [];
       });
-    } catch (error) {
+    } catch (_) {
+      if (!mounted || token != _searchToken) return;
       setState(() => _searchResults = []);
     } finally {
-      setState(() => _isSearching = false);
+      if (mounted && token == _searchToken) {
+        setState(() => _isSearching = false);
+      }
     }
   }
 
@@ -491,7 +506,9 @@ class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
               controller: _searchController,
               label: '${context.localized.search}...',
               onChanged: (value) {
-                _debouncer.run(() {
+                _debounceTimer?.cancel();
+                _debounceTimer = Timer(const Duration(milliseconds: 500), () {
+                  if (!mounted) return;
                   _performSearch(value);
                 });
               },
@@ -553,7 +570,9 @@ class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
             onPressed: () {
               widget.notifier.setStudio(null);
               Navigator.pop(context);
-              unawaited(widget.parentContext.refreshData());
+              if (widget.parentContext.mounted) {
+                unawaited(widget.parentContext.refreshData());
+              }
             },
             child: Text(context.localized.clear),
           ),
@@ -565,7 +584,9 @@ class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
           onPressed: () {
             widget.notifier.setStudio(_selectedStudio);
             Navigator.pop(context);
-            unawaited(widget.parentContext.refreshData());
+            if (widget.parentContext.mounted) {
+              unawaited(widget.parentContext.refreshData());
+            }
           },
           child: Text(context.localized.save),
         ),

@@ -38,6 +38,12 @@ class AnimatedVisibilityIconState extends State<AnimatedVisibilityIcon> {
     }
   }
 
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
   void _animateIconChange() {
     timer?.cancel();
     setState(() {

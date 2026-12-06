@@ -11,15 +11,16 @@ class DebugBanner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isPlaying = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
     if (!kDebugMode) return child;
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          child,
-          Align(
+    final isPlaying = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
+    return Stack(
+      alignment: Alignment.topLeft,
+      fit: StackFit.expand,
+      children: [
+        child,
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
             alignment: Alignment.bottomRight,
             child: AnimatedOpacity(
               opacity: isPlaying ? 0 : 1,
@@ -44,9 +45,9 @@ class DebugBanner extends ConsumerWidget {
                 ),
               ),
             ),
-          )
-        ],
-      ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -57,6 +57,19 @@ class SeriesDetailScreen extends ConsumerStatefulWidget {
 class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
   StateNotifierProvider<SeriesDetailViewNotifier, SeriesModel?> get providerId =>
       seriesDetailsProvider(widget.item.id);
+  bool _fetchFailed = false;
+
+  Future<void> _fetchForPhone() async {
+    if (!mounted) return;
+    if (_fetchFailed) {
+      setState(() => _fetchFailed = false);
+    }
+    await ref.read(providerId.notifier).fetchDetails(widget.item);
+    if (!mounted) return;
+    if (ref.read(providerId) == null) {
+      setState(() => _fetchFailed = true);
+    }
+  }
 
   @override
   void initState() {
@@ -64,7 +77,7 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (AppleHig.isPhoneLayout(context)) {
-        ref.read(providerId.notifier).fetchDetails(widget.item);
+        _fetchForPhone();
       }
     });
   }
@@ -73,10 +86,11 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
   void didUpdateWidget(covariant SeriesDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.id != widget.item.id) {
+      _fetchFailed = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (AppleHig.isPhoneLayout(context)) {
-          ref.read(providerId.notifier).fetchDetails(widget.item);
+          _fetchForPhone();
         }
       });
     }
@@ -128,7 +142,7 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
           refreshOnStart: false,
           contextRefresh: true,
           serverUpdateItemId: widget.item.id,
-          onRefresh: () => ref.read(providerId.notifier).fetchDetails(widget.item),
+          onRefresh: _fetchForPhone,
           child: (_) => details == null
               ? FladderDarkScope(
                   child: Scaffold(
@@ -141,7 +155,24 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
                         onPressed: () => context.router.popBack(),
                       ),
                     ),
-                    body: const Center(child: FladderAdaptiveSpinner(radius: 14)),
+                    body: Center(
+                      child: _fetchFailed
+                          ? Column(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 12,
+                              children: [
+                                Text(
+                                  context.localized.somethingWentWrong,
+                                  style: AppleHig.metaStyle(size: 14),
+                                ),
+                                FilledButton(
+                                  onPressed: _fetchForPhone,
+                                  child: Text(context.localized.retry),
+                                ),
+                              ],
+                            )
+                          : const FladderAdaptiveSpinner(radius: 14),
+                    ),
                   ),
                 )
               : MobileSeriesDetailView(
@@ -201,6 +232,7 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
                             ref,
                             startPosition: restart ? Duration.zero : null,
                           );
+                          if (!mounted) return;
                           ref.read(providerId.notifier).fetchDetails(widget.item);
                         },
                         onLongPressed: (restart) async {
@@ -210,6 +242,7 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
                             showPlaybackOption: true,
                             startPosition: restart ? Duration.zero : null,
                           );
+                          if (!mounted) return;
                           ref.read(providerId.notifier).fetchDetails(widget.item);
                         },
                       )
@@ -278,6 +311,11 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
                                     ?downloadNextAction,
                                     ...extraActions(detailsContext),
                                   ],
+                                  onDeleteSuccesFully: (item) {
+                                    if (detailsContext.mounted) {
+                                      detailsContext.router.popBack();
+                                    }
+                                  },
                                 )
                                 .listTileItems(context, useIcons: true),
                           ),
@@ -296,7 +334,7 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
                 ),
                 padding: padding,
                 originalTitle: details.originalTitle,
-                productionYear: details.overview.yearAired.toString(),
+                productionYear: details.overview.yearAired?.toString() ?? details.overview.productionYear?.toString(),
                 runTime: details.overview.runTime,
                 studios: details.overview.studios,
                 officialRating: details.overview.parentalRating,
@@ -363,6 +401,7 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
                         context,
                         ref,
                       );
+                      if (!mounted) return;
                       ref.read(providerId.notifier).fetchDetails(widget.item);
                     },
                     episodes: details.availableEpisodes ?? [],

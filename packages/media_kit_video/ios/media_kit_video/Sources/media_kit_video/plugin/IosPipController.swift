@@ -187,6 +187,7 @@ private final class IosPipControllerImpl: NSObject,
   private var possibleObservation: NSKeyValueObservation?
   private var pendingStartTimeout: DispatchWorkItem?
   private var pendingStartCompletion: ((Bool) -> Void)?
+  private var backgroundPauseFallback: DispatchWorkItem?
 
   private let stateLock = NSLock()
   private var _isArmed: Bool = false
@@ -269,6 +270,12 @@ private final class IosPipControllerImpl: NSObject,
       self, selector: #selector(sceneDidActivate(_:)), name: UIScene.didActivateNotification, object: nil
     )
     NotificationCenter.default.addObserver(
+      self, selector: #selector(appDidEnterBackground(_:)), name: UIApplication.didEnterBackgroundNotification, object: nil
+    )
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(appWillEnterForeground(_:)), name: UIApplication.willEnterForegroundNotification, object: nil
+    )
+    NotificationCenter.default.addObserver(
       self,
       selector: #selector(handleDisplayLayerRecoveryNotification),
       name: UIApplication.didBecomeActiveNotification,
@@ -284,7 +291,44 @@ private final class IosPipControllerImpl: NSObject,
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+    cancelBackgroundPauseFallback()
     cancelPendingStart(result: false)
+  }
+
+  private func cancelBackgroundPauseFallback() {
+    backgroundPauseFallback?.cancel()
+    backgroundPauseFallback = nil
+  }
+
+  @objc private func appDidEnterBackground(_ notification: Notification) {
+    cancelBackgroundPauseFallback()
+    guard autoEnterRequested, isPlaying, !isActive else { return }
+    // If iOS does not transition into PiP (e.g. OS auto-PiP disabled or screen locked),
+    // pause playback after the handoff deadline instead of leaving invisible audio running.
+    let workItem = DispatchWorkItem { [weak self] in
+      guard let self = self else { return }
+      self.backgroundPauseFallback = nil
+      guard !self.isActive,
+            UIApplication.shared.applicationState == .background else { return }
+      self.isPreparingAutomaticStart = false
+      if let window = self.sourceWindow(), let view = self.pipView, view.superview === window {
+        window.sendSubviewToBack(view)
+      }
+      if self.isPlaying {
+        self.isPlaying = false
+        if let tb = self.pipView?.displayLayer.controlTimebase {
+          CMTimebaseSetRate(tb, rate: 0.0)
+        }
+        self.pipController?.invalidatePlaybackState()
+        self.channel.invokeMethod("setPlaying", arguments: ["playing": false])
+      }
+    }
+    backgroundPauseFallback = workItem
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: workItem)
+  }
+
+  @objc private func appWillEnterForeground(_ notification: Notification) {
+    cancelBackgroundPauseFallback()
   }
 
   @objc private func sceneWillDeactivate(_ notification: Notification) {
@@ -300,6 +344,7 @@ private final class IosPipControllerImpl: NSObject,
 
   @objc private func sceneDidActivate(_ notification: Notification) {
     guard let window = sourceWindow(), (notification.object as? UIWindowScene) === window.windowScene else { return }
+    cancelBackgroundPauseFallback()
     isPreparingAutomaticStart = false
     if let view = pipView, view.superview === window {
       window.sendSubviewToBack(view)
@@ -424,6 +469,7 @@ private final class IosPipControllerImpl: NSObject,
   func disableAutoEnter() {
     autoEnterRequested = false
     isPreparingAutomaticStart = false
+    cancelBackgroundPauseFallback()
     setArmed(false)
     pipController?.canStartPictureInPictureAutomaticallyFromInline = false
     if !isActive {
@@ -555,6 +601,7 @@ private final class IosPipControllerImpl: NSObject,
   func dispose() {
     autoEnterRequested = false
     isPreparingAutomaticStart = false
+    cancelBackgroundPauseFallback()
     setArmed(false)
     cancelPendingStart(result: false)
     if let controller = pipController, controller.isPictureInPictureActive {
@@ -679,6 +726,7 @@ private final class IosPipControllerImpl: NSObject,
   func pictureInPictureControllerWillStartPictureInPicture(
     _ pictureInPictureController: AVPictureInPictureController
   ) {
+    cancelBackgroundPauseFallback()
     setActive(true)
     isPreparingAutomaticStart = false
     restoreUserInterfaceTriggered = false
@@ -690,7 +738,11 @@ private final class IosPipControllerImpl: NSObject,
   func pictureInPictureControllerDidStartPictureInPicture(
     _ pictureInPictureController: AVPictureInPictureController
   ) {
+    cancelBackgroundPauseFallback()
     setActive(true)
+    if let window = sourceWindow(), let view = pipView, view.superview === window {
+      window.sendSubviewToBack(view)
+    }
     pipController?.invalidatePlaybackState()
     cancelPendingStart(result: true)
     notifyStateChanged("started", error: nil)
@@ -700,7 +752,11 @@ private final class IosPipControllerImpl: NSObject,
     _ pictureInPictureController: AVPictureInPictureController,
     failedToStartPictureInPictureWithError error: Error
   ) {
+    cancelBackgroundPauseFallback()
     isPreparingAutomaticStart = false
+    if let window = sourceWindow(), let view = pipView, view.superview === window {
+      window.sendSubviewToBack(view)
+    }
     NSLog("[IosPipController] Failed to start PiP: \(error)")
     setActive(false)
     frameSource?.pipDidStop()

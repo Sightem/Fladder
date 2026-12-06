@@ -13,9 +13,13 @@ Future<void> ensureWindowsProtocolRegistered() async {
     final existing = await Process.run('reg', ['query', 'HKCR\\$deepLinkScheme\\shell\\open\\command', '/ve']);
     final registeredExecutable =
         RegExp(r'"([^"]+\.exe)"', caseSensitive: false).firstMatch(existing.stdout.toString())?.group(1);
-    if (existing.exitCode == 0 && registeredExecutable != null && File(registeredExecutable).existsSync()) return;
-
     final executable = Platform.resolvedExecutable;
+    if (existing.exitCode == 0 &&
+        registeredExecutable != null &&
+        registeredExecutable.toLowerCase() == executable.toLowerCase() &&
+        File(registeredExecutable).existsSync()) {
+      return;
+    }
     final entries = [
       [key, '/ve', '/d', 'URL:Fladder'],
       [key, '/v', 'URL Protocol', '/d', ''],

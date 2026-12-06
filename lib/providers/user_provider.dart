@@ -21,7 +21,7 @@ import 'package:fladder/providers/service_provider.dart';
 import 'package:fladder/providers/shared_provider.dart';
 import 'package:fladder/providers/sync_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
-import 'package:fladder/util/debouncer.dart';
+import 'package:fladder/services/local_pin_hasher.dart';
 import 'package:fladder/util/map_bool_helper.dart';
 
 part 'user_provider.g.dart';
@@ -38,29 +38,51 @@ class User extends _$User {
   late final JellyService api = ref.read(jellyApiProvider);
 
   set userState(AccountModel? account) {
-    state = account?.copyWith(lastUsed: DateTime.now());
-    if (account != null) {
-      ref.read(sharedUtilityProvider).updateAccountInfo(account);
+    final previous = state;
+    if (account == null) {
+      _cancelPendingConfigUpdate();
+      state = null;
+      return;
     }
+    if (previous != null && !previous.sameIdentity(account)) {
+      _cancelPendingConfigUpdate();
+    }
+    final updated = account.copyWith(
+      lastUsed: DateTime.now(),
+      localPin: LocalPinHasher.ensureHashed(account.localPin),
+    );
+    state = updated;
+    unawaited(ref.read(sharedUtilityProvider).updateAccountInfo(updated));
+  }
+
+  bool _isSameActiveUser(AccountModel? expected) {
+    if (!ref.mounted || expected == null) return false;
+    final current = state;
+    return current != null && current.sameIdentity(expected);
   }
 
   Future<Response<bool>> quickConnect(String pin) async => api.quickConnect(pin);
 
   Future<Response<AccountModel>?> updateInformation() async {
-    if (state == null) return null;
+    final startingUser = state;
+    if (startingUser == null) return null;
     try {
       var response = await api.usersMeGet();
+      if (!_isSameActiveUser(startingUser)) return null;
       var quickConnectStatus = await api.quickConnectEnabled();
+      if (!_isSameActiveUser(startingUser)) return null;
       var systemConfiguration = await api.systemConfigurationGet();
+      if (!_isSameActiveUser(startingUser)) return null;
 
       final customConfig = await api.getCustomConfig();
+      if (!_isSameActiveUser(startingUser)) return null;
 
       var imageUrl = ref.read(imageUtilityProvider).getUserImageUrl(response.body?.id ?? "");
 
       final user = response.body;
       if (user == null) return null;
 
-      if (response.isSuccessful && response.body != null) {
+      if (response.isSuccessful && response.body != null && _isSameActiveUser(startingUser)) {
         userState = state?.copyWith(
           name: user.name ?? state?.name ?? "",
           policy: user.policy,
@@ -83,22 +105,27 @@ class User extends _$User {
   }
 
   void setRememberAudioSelections() async {
+    final startingUser = state;
+    if (startingUser == null) return;
     final newUserConfiguration = await api.updateRememberAudioSelections();
-    if (newUserConfiguration != null) {
+    if (newUserConfiguration != null && _isSameActiveUser(startingUser)) {
       userState = state?.copyWith(userConfiguration: newUserConfiguration);
     }
   }
 
   void setRememberSubtitleSelections() async {
+    final startingUser = state;
+    if (startingUser == null) return;
     final newUserConfiguration = await api.updateRememberSubtitleSelections();
-    if (newUserConfiguration != null) {
+    if (newUserConfiguration != null && _isSameActiveUser(startingUser)) {
       userState = state?.copyWith(userConfiguration: newUserConfiguration);
     }
   }
 
   void updateSubtitleLanguagePreference(String? language) async {
-    final currentUserConfiguration = state?.userConfiguration;
-    if (currentUserConfiguration == null) return;
+    final startingUser = state;
+    final currentUserConfiguration = startingUser?.userConfiguration;
+    if (startingUser == null || currentUserConfiguration == null) return;
 
     final normalizedLanguage = language?.trim().toLowerCase();
     final updated = currentUserConfiguration.copyWithWrapped(
@@ -106,18 +133,19 @@ class User extends _$User {
           Wrapped<String?>.value((normalizedLanguage?.isEmpty ?? true) ? null : normalizedLanguage),
     );
     final newUserConfiguration = await api.updateUserConfiguration(updated);
-    if (newUserConfiguration != null) {
+    if (newUserConfiguration != null && _isSameActiveUser(startingUser)) {
       userState = state?.copyWith(userConfiguration: newUserConfiguration);
     }
   }
 
   void updateSubtitleMode(enums.SubtitlePlaybackMode? mode) async {
-    final currentUserConfiguration = state?.userConfiguration;
-    if (currentUserConfiguration == null) return;
+    final startingUser = state;
+    final currentUserConfiguration = startingUser?.userConfiguration;
+    if (startingUser == null || currentUserConfiguration == null) return;
 
     final updated = currentUserConfiguration.copyWith(subtitleMode: mode);
     final newUserConfiguration = await api.updateUserConfiguration(updated);
-    if (newUserConfiguration != null) {
+    if (newUserConfiguration != null && _isSameActiveUser(startingUser)) {
       userState = state?.copyWith(userConfiguration: newUserConfiguration);
     }
   }
@@ -136,26 +164,57 @@ class User extends _$User {
     }
   }
 
-  Completer<Response<dynamic>>? _configCompleter;
-  final debouncer = Debouncer(const Duration(seconds: 1));
+  Completer<Response<dynamic>?>? _configCompleter;
+  Timer? _configTimer;
 
-  Future<Response<dynamic>> updateCustomConfig(UserSettings settings) async {
-    state = state?.copyWith(userSettings: settings);
+  void _cancelPendingConfigUpdate() {
+    _configTimer?.cancel();
+    _configTimer = null;
+    final pending = _configCompleter;
+    _configCompleter = null;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(null);
+    }
+  }
 
-    _configCompleter ??= Completer<Response<dynamic>>();
+  Future<Response<dynamic>?> updateCustomConfig(UserSettings settings) async {
+    final startingUser = state;
+    if (startingUser == null) {
+      return null;
+    }
+    state = startingUser.copyWith(userSettings: settings);
 
-    debouncer.run(() async {
+    _configCompleter ??= Completer<Response<dynamic>?>();
+    final completer = _configCompleter!;
+    _configTimer?.cancel();
+    _configTimer = Timer(const Duration(seconds: 1), () async {
+      _configTimer = null;
+      if (!_isSameActiveUser(startingUser)) {
+        if (!completer.isCompleted) {
+          completer.complete(null);
+        }
+        if (identical(_configCompleter, completer)) {
+          _configCompleter = null;
+        }
+        return;
+      }
       try {
         final response = await api.setCustomConfig(settings);
-        _configCompleter?.complete(response);
-      } catch (e, st) {
-        _configCompleter?.completeError(e, st);
+        if (!completer.isCompleted) {
+          completer.complete(response);
+        }
+      } catch (_) {
+        if (!completer.isCompleted) {
+          completer.complete(null);
+        }
       } finally {
-        _configCompleter = null;
+        if (identical(_configCompleter, completer)) {
+          _configCompleter = null;
+        }
       }
     });
 
-    return _configCompleter?.future ?? Future.error("Failed to update custom config");
+    return completer.future;
   }
 
   Future<ApiResult> refreshMetaData(
@@ -214,26 +273,42 @@ class User extends _$User {
 
   void clear() => userState = null;
   void updateUser(AccountModel? user) => userState = user;
-  void loginUser(AccountModel? user) => state = user;
+  void loginUser(AccountModel? user) {
+    final previous = state;
+    if (user == null || (previous != null && !previous.sameIdentity(user))) {
+      _cancelPendingConfigUpdate();
+    }
+    state = user;
+  }
   void setAuthMethod(Authentication method) => userState = state?.copyWith(authMethod: method);
   Future<bool> setServerURL(String value) async {
     final user = state;
     if (user == null) return false;
     final url = normalizeUrl(value);
+    if (url.isEmpty) return false;
     final serverInfo = await fetchSystemInfoDynamic(url);
+    if (!_isSameActiveUser(user)) return false;
     if (serverInfo?.id != user.credentials.serverId) return false;
-    state = user.copyWith(credentials: user.credentials.copyWith(url: url));
-    userState = state;
+    final current = state!;
+    userState = current.copyWith(credentials: current.credentials.copyWith(url: url));
     return true;
   }
 
   void setLocalURL(String? value) {
     final user = state;
     if (user == null) return;
-    state = user.copyWith(
-      credentials: user.credentials.copyWith(localUrl: value?.isEmpty == true ? null : value),
+    final trimmed = value?.trim();
+    final String? normalized;
+    if (trimmed == null || trimmed.isEmpty) {
+      normalized = null;
+    } else {
+      final candidate = normalizeUrl(trimmed);
+      if (candidate.isEmpty) return;
+      normalized = candidate;
+    }
+    userState = user.copyWith(
+      credentials: user.credentials.copyWith(localUrl: normalized),
     );
-    userState = state;
   }
 
   void setSeerrServerUrl(String? value) {
@@ -302,10 +377,9 @@ class User extends _$User {
   }
 
   void removeSearchQuery(String value) {
+    final updated = [...?state?.searchQueryHistory]..remove(value);
     userState = state?.copyWith(
-      searchQueryHistory: state?.searchQueryHistory ?? []
-        ..remove(value)
-        ..take(50),
+      searchQueryHistory: updated.take(50).toList(),
     );
   }
 
@@ -314,19 +388,39 @@ class User extends _$User {
   }
 
   Future<void> logoutUser() async {
+    _cancelPendingConfigUpdate();
     await ref.read(videoPlayerProvider).stop();
     if (state == null) return;
     userState = null;
   }
 
   Future<void> forceLogoutUser(AccountModel account) async {
-    userState = account;
-    await api.sessionsLogoutPost();
-    userState = null;
+    final rawUrl = account.credentials.url.isNotEmpty
+        ? account.credentials.url
+        : (account.credentials.localUrl ?? '');
+    final baseUrl = normalizeUrl(rawUrl);
+    if (baseUrl.isNotEmpty && account.credentials.token.isNotEmpty) {
+      final scopedApi = createJellyfinApiForAccount(
+        ref,
+        baseUrl,
+        account.credentials.header(ref),
+      );
+      try {
+        await scopedApi.sessionsLogoutPost().timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // Best-effort token revocation on server; local removal still proceeds.
+      } finally {
+        scopedApi.client.dispose();
+      }
+    }
+    if (ref.mounted && state != null && state!.sameIdentity(account)) {
+      userState = null;
+    }
   }
 
   @override
   AccountModel? build() {
+    ref.onDispose(_cancelPendingConfigUpdate);
     return null;
   }
 
@@ -371,8 +465,16 @@ class User extends _$User {
   void deleteAllFilters() =>
       userState = state?.copyWith(userSettings: state?.userSettings?.copyWith(libraryFilters: []));
 
-  String? createDownloadUrl(ItemBaseModel item) =>
-      Uri.encodeFull("${state?.credentials.url}/Items/${item.id}/Download?ApiKey=${state?.credentials.token}");
+  String? createDownloadUrl(ItemBaseModel item) {
+    final token = state?.credentials.token;
+    if (token == null || token.isEmpty) return null;
+    final url = buildServerUrl(
+      ref,
+      pathSegments: ['Items', item.id, 'Download'],
+      queryParameters: {'ApiKey': token},
+    );
+    return url.isEmpty ? null : url;
+  }
 
   Future<void> createNewUser(
     String userName,

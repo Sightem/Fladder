@@ -46,8 +46,11 @@ class SeerrSeasonsSection extends ConsumerWidget {
             final locked = requestState.isRequestedAlready(seasonNumber);
             final selected = requestState.selectedSeasons[seasonNumber] ?? false;
             final status = seasonStatuses[seasonNumber];
-            final seasonDownloads =
+            final standardDownloads =
                 model.mediaInfo?.downloadStatus?.where((d) => d.episode?.seasonNumber == seasonNumber).toList() ?? [];
+            final fourKDownloads =
+                model.mediaInfo?.downloadStatus4k?.where((d) => d.episode?.seasonNumber == seasonNumber).toList() ?? [];
+            final seasonDownloads = <SeerrDownloadStatus>[...standardDownloads, ...fourKDownloads];
 
             return Builder(builder: (context) {
               return FocusButton(
