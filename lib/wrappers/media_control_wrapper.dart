@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smtc_windows/smtc_windows.dart' if (dart.library.js_interop) 'package:fladder/stubs/web/smtc_web.dart';
@@ -89,6 +90,10 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   int _mpvCurrentIndex = 0;
   int _mpvGeneration = 0;
   StreamSubscription<int>? _playlistIndexSub;
+  StreamSubscription<void>? _becomingNoisySub;
+  StreamSubscription<AudioInterruptionEvent>? _audioInterruptionSub;
+  bool _pausedByInterruption = false;
+  bool _inInterruptionPause = false;
   bool _audioQueueSourceDepleted = false;
   int _audioQueueNextStartIndex = 0;
 
@@ -116,6 +121,9 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
           ),
         );
       }
+      if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
+        await _setupAudioSessionListeners();
+      }
     }
 
     final player = switch (ref.read(videoPlayerSettingsProvider).wantedPlayer) {
@@ -124,13 +132,48 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
       PlayerOptions.nativePlayer => NativePlayer(),
     };
 
-    setup(player);
+    await setup(player);
+  }
+
+  Future<void> _setupAudioSessionListeners() async {
+    await _becomingNoisySub?.cancel();
+    await _audioInterruptionSub?.cancel();
+    final session = await AudioSession.instance;
+    _becomingNoisySub = session.becomingNoisyEventStream.listen((_) {
+      if (!_isStopped && _player?.lastState.playing == true) {
+        unawaited(pause());
+      }
+    });
+    _audioInterruptionSub = session.interruptionEventStream.listen((event) {
+      if (event.begin) {
+        if (!_isStopped && _player?.lastState.playing == true) {
+          _pausedByInterruption = true;
+          _inInterruptionPause = true;
+          unawaited(pause().whenComplete(() => _inInterruptionPause = false));
+        }
+      } else {
+        final shouldResume = _pausedByInterruption && event.type == AudioInterruptionType.pause;
+        _pausedByInterruption = false;
+        if (shouldResume && !_isStopped) {
+          unawaited(play());
+        }
+      }
+    });
   }
 
   Future<void> dispose() async {
     try {
       _subtitleSettingsSubscription?.close();
       _playerStateSubscription?.cancel();
+      _playlistIndexSub?.cancel();
+      _becomingNoisySub?.cancel();
+      _audioInterruptionSub?.cancel();
+      for (final sub in subscriptions) {
+        sub.cancel();
+      }
+      subscriptions.clear();
+      smtc?.dispose();
+      smtc = null;
     } finally {
       _player?.dispose();
     }
@@ -156,6 +199,9 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     for (var element in subscriptions) {
       element.cancel();
     }
+    subscriptions.clear();
+    smtc?.dispose();
+    smtc = null;
     _subscribePlayer();
     _subtitleSettingsSubscription = ref.listen(subtitleSettingsProvider, (_, next) {
       _player?.applySubtitleSettings(next);
@@ -349,6 +395,9 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   @override
   Future<void> pause() async {
+    if (!_inInterruptionPause) {
+      _pausedByInterruption = false;
+    }
     if (_isStopped) return;
     final model = ref.read(playBackModel);
     if (model == null || !(_player?.lastState.playing == true)) return;
@@ -373,6 +422,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   @override
   Future<void> play() async {
+    _pausedByInterruption = false;
     final playBackItem = ref.read(playBackModel.select((value) => value?.item));
     if (playBackItem is AudioModel) {
       _isStopped = false;
@@ -486,6 +536,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   @override
   Future<void> stop({bool keepMediaSession = false}) async {
+    _pausedByInterruption = false;
     if (_isStopped) return;
     _isStopped = true;
     _lastCompleted = false;
@@ -580,6 +631,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   }
 
   Future<void> playOrPause() async {
+    _pausedByInterruption = false;
     await _player?.playOrPause();
     if (_isStopped) return;
     final playing = _player?.lastState.playing ?? false;

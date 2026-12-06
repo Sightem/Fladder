@@ -374,6 +374,10 @@ class LibMPV extends BasePlayer {
       () async {
         await Future.delayed(const Duration(milliseconds: 150));
         if (_player == null || generation != _loadGeneration) return;
+        if (_player!.state.buffering == false && _player!.state.duration > Duration.zero) {
+          _finishedLoading();
+          return;
+        }
         if (DateTime.now().isAfter(_firstLoadAttempt.add(_maxRetryDuration))) {
           log("Max retry duration reached, stopping retries.");
           _retryTimer?.cancel();
@@ -548,7 +552,7 @@ class LibMPV extends BasePlayer {
     const stepMs = 16;
     final steps = math.max(1, playPauseFadeDuration.inMilliseconds ~/ stepMs);
     final stepSize = _preferredVolume / steps;
-    var currentVolume = fadingIn ? player.state.volume.clamp(0.0, _preferredVolume) : _preferredVolume;
+    var currentVolume = player.state.volume.clamp(0.0, _preferredVolume);
 
     if (fadingIn) player.play();
 
@@ -596,7 +600,7 @@ class LibMPV extends BasePlayer {
 
   @override
   Future<void> playOrPause() async {
-    if ((_player?.state.playing ?? lastState.playing) == true) {
+    if (lastState.playing) {
       await pause();
     } else {
       await play();
@@ -612,7 +616,10 @@ class LibMPV extends BasePlayer {
     final player = _player;
     if (player == null || index < 0 || count(player.state.tracks) > index + 2) return;
     await player.stream.tracks
-        .firstWhere((tracks) => count(tracks) > index + 2)
+        .firstWhere(
+          (tracks) => count(tracks) > index + 2,
+          orElse: () => player.state.tracks,
+        )
         .timeout(const Duration(seconds: 5), onTimeout: () => player.state.tracks);
   }
 
@@ -623,9 +630,10 @@ class LibMPV extends BasePlayer {
     if (wantedAudioStream.index == AudioStreamModel.no().index) {
       await _player?.setAudioTrack(mpv.AudioTrack.no());
     } else {
-      final index = (playbackModel.audioStreams?.indexOf(wantedAudioStream) ?? -1) - 1;
+      final index = playbackModel.audioStreams?.skip(1).toList().indexWhere((e) => e.index == wantedAudioStream.index) ?? -1;
+      if (index < 0) return wantedAudioStream.index;
       await _awaitTrack(index, (tracks) => tracks.audio.length);
-      final internalTracks = audioTracks.getRange(2, audioTracks.length).toList();
+      final internalTracks = audioTracks.skip(2).toList();
       final audioTrack = internalTracks.elementAtOrNull(index);
       if (audioTrack != null) {
         await _player?.setAudioTrack(audioTrack);
@@ -645,13 +653,16 @@ class LibMPV extends BasePlayer {
       await _player?.setSubtitleTrack(mpv.SubtitleTrack.no());
       return -1;
     }
-    final index = playbackModel.subStreams?.sublist(1).indexWhere((element) => element.id == wantedSubtitle.id) ?? -1;
-    if (!wantedSubtitle.isExternal) await _awaitTrack(index, (tracks) => tracks.subtitle.length);
-    final internalTrack = subTracks.getRange(2, subTracks.length).toList();
-    final subTrack = internalTrack.elementAtOrNull(index);
-    if (wantedSubtitle.isExternal && wantedSubtitle.url != null && subTrack == null) {
+    if (wantedSubtitle.isExternal && wantedSubtitle.url != null) {
       await _player?.setSubtitleTrack(mpv.SubtitleTrack.uri(wantedSubtitle.url!));
-    } else if (subTrack != null) {
+      return wantedSubtitle.index;
+    }
+    final index = playbackModel.subStreams?.skip(1).toList().indexWhere((element) => element.id == wantedSubtitle.id) ?? -1;
+    if (index < 0) return wantedSubtitle.index;
+    await _awaitTrack(index, (tracks) => tracks.subtitle.length);
+    final internalTrack = subTracks.skip(2).toList();
+    final subTrack = internalTrack.elementAtOrNull(index);
+    if (subTrack != null) {
       await _player?.setSubtitleTrack(subTrack);
     }
     return wantedSubtitle.index;
