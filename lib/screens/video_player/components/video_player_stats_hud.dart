@@ -84,7 +84,7 @@ class _StatsHudBodyState extends ConsumerState<_StatsHudBody> {
             : null);
     final videoParts = <String>[
       if (videoCodec != null && videoCodec.isNotEmpty) videoCodec.toUpperCase(),
-      if (resolution != null) resolution,
+      ?resolution,
       if (t?.hdrLabel != null) t!.hdrLabel!,
       if (t?.fps != null && t!.fps! > 0) '${t.fps!.toStringAsFixed(2)} fps',
     ];
