@@ -22,6 +22,8 @@ final videoPlayerSettingsProvider =
 
 final subtitleTimingOffsetProvider = StateProvider<Duration>((ref) => Duration.zero);
 
+final audioDelayOffsetProvider = StateProvider<Duration>((ref) => Duration.zero);
+
 final playbackRateProvider = StateProvider<double>((ref) => 1.0);
 
 final videoPlayerLockedProvider = StateProvider<bool>((ref) => false);

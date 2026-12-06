@@ -29,6 +29,7 @@ class LibMPV extends BasePlayer {
   mpv.Player? _player;
   VideoController? _controller;
   Duration _subtitleOffset = Duration.zero;
+  Duration _audioDelay = Duration.zero;
   bool _forceInternalSubtitles = false;
   String _currentSubCodec = '';
   final ValueNotifier<bool> _internalSubtitleRenderer = ValueNotifier(false);
@@ -358,6 +359,12 @@ class LibMPV extends BasePlayer {
     if (_fixedFrameRateTiming) {
       _fixedFrameRateTiming = false;
       await _setCorrectPts(true);
+    }
+    if (_subtitleOffset != Duration.zero) {
+      await setSubtitleOffset(Duration.zero);
+    }
+    if (_audioDelay != Duration.zero) {
+      await setAudioDelay(Duration.zero);
     }
 
     await _player?.setVolume(_preferredVolume);
@@ -694,6 +701,12 @@ class LibMPV extends BasePlayer {
     _fadeTimer = null;
     _fadeMultiplier = 1.0;
     _cancelPendingLoad();
+    if (_subtitleOffset != Duration.zero) {
+      unawaited(setSubtitleOffset(Duration.zero));
+    }
+    if (_audioDelay != Duration.zero) {
+      unawaited(setAudioDelay(Duration.zero));
+    }
     unawaited(_audioSession?.setActive(false));
     return _player?.stop();
   }
@@ -757,11 +770,27 @@ class LibMPV extends BasePlayer {
 
   @override
   Future<void> shiftSubtitleOffset(Duration offset) async {
-    if (_player?.platform is! mpv.NativePlayer) return;
+    await setSubtitleOffset(_subtitleOffset + offset);
+  }
 
-    _subtitleOffset += offset;
+  @override
+  Future<void> setSubtitleOffset(Duration offset) async {
+    _subtitleOffset = offset;
+    if (_player?.platform is! mpv.NativePlayer) return;
     final nativePlayer = _player!.platform as dynamic;
-    await nativePlayer.setProperty('sub-delay', (_subtitleOffset.inMilliseconds / 1000).toStringAsFixed(3));
+    try {
+      await nativePlayer.setProperty('sub-delay', (_subtitleOffset.inMilliseconds / 1000).toStringAsFixed(3));
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setAudioDelay(Duration offset) async {
+    _audioDelay = offset;
+    if (_player?.platform is! mpv.NativePlayer) return;
+    final nativePlayer = _player!.platform as dynamic;
+    try {
+      await nativePlayer.setProperty('audio-delay', (_audioDelay.inMilliseconds / 1000).toStringAsFixed(3));
+    } catch (_) {}
   }
 
   @override

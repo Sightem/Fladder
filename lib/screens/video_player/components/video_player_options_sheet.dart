@@ -25,6 +25,7 @@ import 'package:fladder/screens/video_player/components/video_player_chapters.da
 import 'package:fladder/screens/video_player/components/video_player_quality_controls.dart';
 import 'package:fladder/screens/video_player/components/video_player_queue.dart';
 import 'package:fladder/screens/video_player/components/video_player_sleep_timer_dialog.dart';
+import 'package:fladder/screens/video_player/components/video_player_sync_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_subtitle_controls.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/device_orientation_extension.dart';
@@ -71,6 +72,16 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
     final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
     final chapters = ref.watch(playBackModel.select((value) => value?.chapters)) ?? [];
     final sleepTimer = ref.watch(sleepTimerProvider);
+    final isLibMpv = ref.watch(videoPlayerProvider.select((value) => value.backend)) == PlayerOptions.libMPV;
+    final audioDelay = ref.watch(audioDelayOffsetProvider);
+    final subOffset = ref.watch(subtitleTimingOffsetProvider);
+    final syncSummary = () {
+      final parts = <String>[
+        if (audioDelay != Duration.zero) 'A ${audioDelay.inMilliseconds > 0 ? '+' : ''}${audioDelay.inMilliseconds}ms',
+        if (subOffset != Duration.zero) 'S ${subOffset.inMilliseconds > 0 ? '+' : ''}${subOffset.inMilliseconds}ms',
+      ];
+      return parts.isEmpty ? '0 ms' : parts.join(' • ');
+    }();
 
     Widget mainPage() {
       return ListView(
@@ -177,6 +188,15 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
               showSleepTimerDialog(context);
             },
           ),
+          if (isLibMpv)
+            SpacedListTile(
+              title: const Text("Audio & subtitle sync"),
+              content: Text(syncSummary),
+              onTap: () {
+                Navigator.of(context).pop();
+                showAudioSubtitleSyncDialog(context);
+              },
+            ),
           if (!AdaptiveLayout.of(context).isDesktop)
             SpacedListTile(
               title: const Text("Lock controls"),

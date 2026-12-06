@@ -679,6 +679,10 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   Future<void> shiftSubtitleOffset(Duration offset) async => _player?.shiftSubtitleOffset(offset);
 
+  Future<void> setSubtitleOffset(Duration offset) async => _player?.setSubtitleOffset(offset);
+
+  Future<void> setAudioDelay(Duration offset) async => _player?.setAudioDelay(offset);
+
   Future<void> setForceInternalSubtitles(bool force) async => _player?.setForceInternalSubtitles(force);
 
   Future<void> setTemporaryFadeMultiplier(double multiplier) async =>
