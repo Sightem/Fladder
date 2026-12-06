@@ -223,7 +223,8 @@ class FladderSliderState extends State<FladderSlider> with SingleTickerProviderS
   }
 
   double normalize(double min, double max, double value) {
-    return (value - min) / (max - min);
+    if (max <= min) return 0.0;
+    return ((value - min) / (max - min)).clamp(0.0, 1.0);
   }
 
   KeyEventResult _handleDpadKey(FocusNode node, KeyEvent event) {

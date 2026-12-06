@@ -38,6 +38,9 @@ class VideoPlayerChapters extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (chapters.isEmpty) {
+      return const SizedBox.shrink();
+    }
     final currentChapter = chapters.getChapterFromDuration(currentPosition);
     return SizedBox(
       child: Padding(

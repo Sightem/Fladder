@@ -74,6 +74,12 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   }
 
   @override
+  void dispose() {
+    timer.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final player = ref.watch(videoPlayerProvider);
     return Listener(
@@ -637,9 +643,11 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
 
   Future<void> closePlayer() async {
     clearOverlaySettings();
-    ref.read(videoPlayerProvider).stop();
+    try {
+      await ref.read(videoPlayerProvider).stop().timeout(const Duration(seconds: 2));
+    } catch (_) {}
     await WidgetsBinding.instance.endOfFrame;
-    if (context.mounted) Navigator.of(context).pop();
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> clearOverlaySettings() async {

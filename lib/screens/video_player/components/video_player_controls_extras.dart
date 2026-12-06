@@ -16,7 +16,7 @@ class ChapterButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final currentChapters = ref.watch(playBackModel.select((value) => value?.chapters));
-    if (currentChapters != null) {
+    if (currentChapters != null && currentChapters.isNotEmpty) {
       return IconButton(
         onPressed: () {
           showPlayerChapterDialogue(

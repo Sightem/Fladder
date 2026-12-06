@@ -97,6 +97,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   String? _vDragSide;
   double? _vDragStartValue;
   double? _vDragLastValue;
+  int _vDragGeneration = 0;
 
   int? _lastSelectedSubtitleIndex;
 
@@ -260,6 +261,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                                   onVerticalDragStart: _handleVerticalDragStart,
                                   onVerticalDragUpdate: _handleVerticalDragUpdate,
                                   onVerticalDragEnd: _handleVerticalDragEnd,
+                                  onVerticalDragCancel: _handleVerticalDragCancel,
                                   child: Row(
                                     children: [
                                       Expanded(flex: 15, child: Container(color: Colors.transparent)),
@@ -901,6 +903,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
 
       if (segmentId != null) {
         Future(() {
+          if (!mounted) return;
           final currentSkipped = ref.read(mediaPlaybackProvider).skippedSegments;
           ref.read(mediaPlaybackProvider.notifier).update(
                 (state) => state.copyWith(
@@ -1133,6 +1136,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     }
 
     final isBrightness = settings.reverseEdgeGestures ? !isLeft : isLeft;
+    final generation = ++_vDragGeneration;
 
     _vDragSide = isBrightness ? 'brightness' : 'volume';
 
@@ -1142,13 +1146,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
       final currentVolume = ({TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform))
           ? (await VolumeController.instance.getVolume())
           : settings.volume / 100;
+      if (!mounted || generation != _vDragGeneration) return;
       _vDragStartValue = currentVolume;
     }
     _vDragLastValue = _vDragStartValue;
   }
 
   void _handleVerticalDragUpdate(DragUpdateDetails details) {
-    if (_vDragSide == null || _vDragStartValue == null) return;
+    if (_vDragSide == null || _vDragStartValue == null || details.primaryDelta == null) return;
 
     final screenHeight = MediaQuery.sizeOf(context).height;
     // Slide up to increase, down to decrease.
@@ -1167,6 +1172,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   }
 
   void _handleVerticalDragEnd(DragEndDetails details) {
+    _handleVerticalDragCancel();
+  }
+
+  void _handleVerticalDragCancel() {
+    _vDragGeneration++;
     _vDragSide = null;
     _vDragStartValue = null;
     _vDragLastValue = null;

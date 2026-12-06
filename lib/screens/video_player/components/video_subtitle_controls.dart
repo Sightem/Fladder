@@ -47,6 +47,12 @@ class _VideoSubtitleControlsState extends ConsumerState<VideoSubtitleControls> {
   bool showPartial = true;
   bool hideControls = false;
 
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
   void setOpacity(Key? key) => setState(() {
         activeKey = key;
         showPartial = !(activeKey != null);
@@ -273,7 +279,7 @@ class _VideoSubtitleControlsState extends ConsumerState<VideoSubtitleControls> {
                                       divisions: 24,
                                       onChangeStart: (value) => setOpacity(const Key('outlineSize')),
                                       onChangeEnd: (value) => setOpacity(null),
-                                      value: subSettings.outlineSize.clamp(1, 24),
+                                      value: subSettings.outlineSize.clamp(1, 25),
                                       onChanged: (value) => provider.setOutlineThickness(value),
                                     ),
                                   ),

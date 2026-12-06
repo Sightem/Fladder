@@ -44,12 +44,26 @@ class VideoPlayerSeekIndicatorState extends ConsumerState<VideoPlayerSeekIndicat
     widget.controller?._seekForward = seekForward;
   }
 
+  @override
+  void dispose() {
+    timer?.cancel();
+    timer = null;
+    if (widget.controller?._seekBack == seekBack) {
+      widget.controller?._seekBack = null;
+    }
+    if (widget.controller?._seekForward == seekForward) {
+      widget.controller?._seekForward = null;
+    }
+    super.dispose();
+  }
+
   void onSeekEnd() {
+    timer?.cancel();
+    timer = null;
+    if (!mounted) return;
     setState(() {
       visible = false;
     });
-    timer?.cancel();
-    timer = null;
     if (seekPosition == 0) return;
     final mediaPlayback = ref.read(mediaPlaybackProvider);
     final newPosition = (mediaPlayback.position.inSeconds + seekPosition).clamp(0, mediaPlayback.duration.inSeconds);

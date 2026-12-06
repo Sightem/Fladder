@@ -54,12 +54,14 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
     final player = ref.watch(videoPlayerProvider);
     final position = onDragStart ? currentDuration : widget.position;
     final MediaSegmentsModel? mediaSegments = ref.read(playBackModel.select((value) => value?.mediaSegments));
-    final relativeFraction = position.inMilliseconds / widget.duration.inMilliseconds;
+    final totalMs = widget.duration.inMilliseconds;
+    final relativeFraction = totalMs > 0 ? (position.inMilliseconds / totalMs).clamp(0.0, 1.0) : 0.0;
     return LayoutBuilder(
       builder: (context, constraints) {
         final sliderHeight = SliderTheme.of(context).trackHeight ?? (constraints.maxHeight / 3);
         final bufferWidth = calculateFractionWidth(constraints, widget.buffer);
-        final bufferFraction = relativeFraction / (bufferWidth / constraints.maxWidth);
+        final bufferRatio = constraints.maxWidth > 0 ? (bufferWidth / constraints.maxWidth) : 0.0;
+        final bufferFraction = bufferRatio > 0 ? (relativeFraction / bufferRatio).clamp(0.0, 1.0) : 0.0;
         return Stack(
           clipBehavior: Clip.none,
           children: [
@@ -93,6 +95,11 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
                       onDragStart = false;
                     });
                   },
+                  onPointerCancel: (_) {
+                    setState(() {
+                      onDragStart = false;
+                    });
+                  },
                   child: Opacity(
                     opacity: widget.buffering ? 0 : 1.0,
                     child: FladderSlider(
@@ -109,6 +116,7 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
                         currentDuration = Duration(milliseconds: e.toInt());
                         widget.onPositionChanged.call(Duration(milliseconds: e.toInt()));
                         await Future.delayed(const Duration(milliseconds: 250));
+                        if (!mounted) return;
                         if (widget.wasPlaying) {
                           player.play();
                         }
@@ -158,8 +166,7 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
                     Positioned(
                       left: 0,
                       child: SizedBox(
-                        width: (constraints.maxWidth / (widget.duration.inMilliseconds / widget.buffer.inMilliseconds))
-                            .clamp(1, constraints.maxWidth),
+                        width: bufferWidth.clamp(0.0, constraints.maxWidth),
                         height: sliderHeight,
                         child: GappedContainerShape(
                           activeColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
@@ -179,12 +186,11 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
                         ),
                       ),
                     ),
-                  if (chapters.isNotEmpty && !widget.buffering) ...{
+                  if (chapters.isNotEmpty && !widget.buffering && totalMs > 0) ...{
                     ...chapters.map(
                       (chapter) {
-                        final offset = constraints.maxWidth /
-                            (widget.duration.inMilliseconds / chapter.startPosition.inMilliseconds)
-                                .clamp(1, constraints.maxWidth);
+                        final offset = (constraints.maxWidth * (chapter.startPosition.inMilliseconds / totalMs))
+                            .clamp(0.0, constraints.maxWidth);
                         final activePosition = chapter.startPosition < widget.position;
                         if (chapter.startPosition.inSeconds == 0) return null;
                         return Positioned(
@@ -211,8 +217,7 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
             if (!widget.buffering) ...[
               chapterCard(context, position, isVisible),
               Positioned(
-                left: (constraints.maxWidth / (widget.duration.inMilliseconds / position.inMilliseconds))
-                    .clamp(1, constraints.maxWidth),
+                left: (constraints.maxWidth * relativeFraction).clamp(0.0, constraints.maxWidth),
                 child: Transform.translate(
                   offset: Offset(-(constraints.maxHeight / 2), 0),
                   child: IgnorePointer(
@@ -245,15 +250,21 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
   }
 
   double calculateFractionWidth(BoxConstraints constraints, Duration incoming) {
-    return (constraints.maxWidth * (incoming.inSeconds / widget.duration.inSeconds)).clamp(0, constraints.maxWidth);
+    final totalMs = widget.duration.inMilliseconds;
+    if (totalMs <= 0) return 0.0;
+    return (constraints.maxWidth * (incoming.inMilliseconds / totalMs)).clamp(0.0, constraints.maxWidth);
   }
 
   double calculateStartOffset(BoxConstraints constraints, Duration start) {
-    return (constraints.maxWidth * (start.inSeconds / widget.duration.inSeconds)).clamp(0, constraints.maxWidth);
+    final totalMs = widget.duration.inMilliseconds;
+    if (totalMs <= 0) return 0.0;
+    return (constraints.maxWidth * (start.inMilliseconds / totalMs)).clamp(0.0, constraints.maxWidth);
   }
 
   double calculateEndOffset(BoxConstraints constraints, Duration end) {
-    return (constraints.maxWidth * (end.inSeconds / widget.duration.inSeconds)).clamp(0, constraints.maxWidth);
+    final totalMs = widget.duration.inMilliseconds;
+    if (totalMs <= 0) return 0.0;
+    return (constraints.maxWidth * (end.inMilliseconds / totalMs)).clamp(0.0, constraints.maxWidth);
   }
 
   double calculateRightOffset(BoxConstraints constraints, Duration end) {
@@ -269,8 +280,9 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
     final screenWidth = MediaQuery.of(context).size.width;
     final calculatedPosition = _chapterPosition;
     final offsetDifference = _chapterPosition - calculatedPosition;
+    final maxLeft = math.max(-10.0, screenWidth - (chapterCardWidth + 45));
     return Positioned(
-      left: calculatedPosition.clamp(-10, screenWidth - (chapterCardWidth + 45)),
+      left: calculatedPosition.clamp(-10.0, maxLeft),
       child: IgnorePointer(
         child: AnimatedOpacity(
           opacity: visible ? 1 : 0,
@@ -379,7 +391,7 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
     if (widget.buffering) return;
     setState(() {
       _chapterPosition = xPosition - chapterCardWidth / 2;
-      final value = ((maxWidth - xPosition) / maxWidth - 1).abs();
+      final value = maxWidth > 0 ? (xPosition / maxWidth).clamp(0.0, 1.0) : 0.0;
       currentDuration = Duration(milliseconds: (widget.duration.inMilliseconds * value).toInt());
     });
   }

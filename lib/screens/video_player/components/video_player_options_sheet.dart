@@ -372,7 +372,9 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
                 _ => null
               };
               ref.read(playBackModel.notifier).update((state) => playbackModel);
-              Navigator.of(context).pop();
+              if (context.mounted) {
+                Navigator.of(context).pop();
+              }
             },
             title: Text(currentItem.userData.isFavourite == true
                 ? context.localized.removeAsFavorite

@@ -27,7 +27,7 @@ class VideoPlayer extends ConsumerStatefulWidget {
 }
 
 class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingObserver {
-  double lastScale = 0.0;
+  double lastScale = 1.0;
 
   bool errorPlaying = false;
 
@@ -127,15 +127,15 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
               },
               onScaleEnd: (details) {
                 if (ref.read(videoPlayerLockedProvider)) {
-                  lastScale = 0.0;
+                  lastScale = 1.0;
                   return;
                 }
-                if (lastScale < 1.0) {
+                if (lastScale < 0.95) {
                   ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(false, context: context);
-                } else if (lastScale > 1.0) {
+                } else if (lastScale > 1.05) {
                   ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(true, context: context);
                 }
-                lastScale = 0.0;
+                lastScale = 1.0;
               },
               child: Stack(children: [
                 if (!kIsWeb && ref.watch(videoPlayerSettingsProvider.select((value) => value.ambientBlur)))

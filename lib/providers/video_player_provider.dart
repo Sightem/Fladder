@@ -308,9 +308,8 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (screenshotBuf != null) {
       final savePathDirectory = Directory(screenshotsPath);
 
-      // Should we try to create the directory instead?
       if (!await savePathDirectory.exists()) {
-        return false;
+        await savePathDirectory.create(recursive: true);
       }
 
       final fileExtension = "png";

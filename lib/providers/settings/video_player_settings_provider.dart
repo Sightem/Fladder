@@ -4,12 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:fladder/util/screen_brightness_helper.dart';
 import 'package:volume_controller/volume_controller.dart';
 
+import 'package:fladder/models/items/chapters_model.dart';
 import 'package:fladder/models/settings/key_combinations.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/shared_provider.dart';
@@ -118,15 +118,9 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     final currentPosition = ref.read(videoPlayerProvider.select((value) => value.lastState?.position));
 
     if (chapters.isNotEmpty && currentPosition != null) {
-      final currentChapter = chapters.lastWhereOrNull((element) => element.startPosition <= currentPosition);
-
-      if (currentChapter != null) {
-        final nextChapterIndex = chapters.indexOf(currentChapter) + 1;
-        if (nextChapterIndex < chapters.length) {
-          ref.read(videoPlayerProvider).seek(chapters[nextChapterIndex].startPosition);
-        } else {
-          ref.read(videoPlayerProvider).seek(currentChapter.startPosition);
-        }
+      final target = chapters.nextChapter(currentPosition);
+      if (target != null) {
+        ref.read(videoPlayerProvider).seek(target.startPosition);
       }
     }
   }
@@ -136,15 +130,9 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     final currentPosition = ref.read(videoPlayerProvider.select((value) => value.lastState?.position));
 
     if (chapters.isNotEmpty && currentPosition != null) {
-      final currentChapter = chapters.lastWhereOrNull((element) => element.startPosition <= currentPosition);
-
-      if (currentChapter != null) {
-        final prevChapterIndex = chapters.indexOf(currentChapter) - 1;
-        if (prevChapterIndex >= 0) {
-          ref.read(videoPlayerProvider).seek(chapters[prevChapterIndex].startPosition);
-        } else {
-          ref.read(videoPlayerProvider).seek(currentChapter.startPosition);
-        }
+      final target = chapters.previousChapter(currentPosition);
+      if (target != null) {
+        ref.read(videoPlayerProvider).seek(target.startPosition);
       }
     }
   }

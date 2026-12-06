@@ -25,40 +25,53 @@ class VideoPlayerScreenshotIndicatorState extends ConsumerState<VideoPlayerScree
   bool screenshotTaken = false;
   bool isCleanScreenshot = false;
 
+  @override
+  void dispose() {
+    timer?.cancel();
+    timer = null;
+    super.dispose();
+  }
+
   void onTimerEnd() {
+    timer?.cancel();
+    timer = null;
+    if (!mounted) return;
     setState(() {
       visible = false;
     });
-
-    timer?.cancel();
-    timer = null;
   }
 
   void onTakeScreenshot(bool cleanScreenshot) async {
     bool result;
 
     if (cleanScreenshot) {
-      final playbackModel = ref.watch(playBackModel);
-      final player = ref.watch(videoPlayerProvider);
+      final playbackModel = ref.read(playBackModel);
+      final player = ref.read(videoPlayerProvider);
       final selectedSubs = playbackModel?.mediaStreams?.currentSubStream;
       final noSubsModel = await playbackModel?.setSubtitle(SubStreamModel.no(), player);
+      if (!mounted) return;
 
       ref.read(playBackModel.notifier).update((state) => noSubsModel);
 
       if (noSubsModel != null) {
         await ref.read(playbackModelHelper).shouldReload(noSubsModel);
+        if (!mounted) return;
       }
 
       result = await ref.read(videoPlayerProvider.notifier).takeScreenshot();
+      if (!mounted) return;
 
       final restoredModel = await playbackModel?.setSubtitle(selectedSubs, player);
+      if (!mounted) return;
       ref.read(playBackModel.notifier).update((state) => restoredModel);
 
       if (restoredModel != null) {
         await ref.read(playbackModelHelper).shouldReload(restoredModel);
+        if (!mounted) return;
       }
     } else {
       result = await ref.read(videoPlayerProvider.notifier).takeScreenshot();
+      if (!mounted) return;
     }
 
     if (timer == null) {
