@@ -87,8 +87,13 @@ class AdaptiveColorState extends ConsumerState<AdaptiveColor> with WidgetsBindin
         ? FladderTheme.theme(_light ?? fallbackLight, schemeVariant)
         : FladderTheme.theme(themeColor.schemeLight, schemeVariant);
 
+    final useMonochromeDark = themeColor == null && _dark == null;
     final baseDarkTheme = themeColor == null
-        ? FladderTheme.theme(_dark ?? fallbackDark, schemeVariant)
+        ? FladderTheme.theme(
+            _dark ?? fallbackDark,
+            schemeVariant,
+            useExactScheme: useMonochromeDark,
+          )
         : FladderTheme.theme(themeColor.schemeDark, schemeVariant);
 
     // Apply fonts

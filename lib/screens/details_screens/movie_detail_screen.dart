@@ -12,9 +12,11 @@ import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
 import 'package:fladder/screens/details_screens/components/media_stream_information.dart';
 import 'package:fladder/screens/details_screens/components/overview_header.dart';
+import 'package:fladder/screens/details_screens/mobile_detail_view.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_poster_row.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_report_issue_dialog.dart';
 import 'package:fladder/screens/shared/detail_scaffold.dart';
+import 'package:fladder/theme/fladder_design_tokens.dart';
 import 'package:fladder/screens/shared/media/chapter_row.dart';
 import 'package:fladder/screens/shared/media/components/media_play_button.dart';
 import 'package:fladder/screens/shared/media/expanding_text.dart';
@@ -47,6 +49,17 @@ class MovieDetailScreen extends ConsumerStatefulWidget {
 
 class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
   MovieDetailsProvider get providerInstance => movieDetailsProvider(widget.item.id);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone) {
+        ref.read(providerInstance.notifier).fetchDetails(widget.item);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +96,20 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
 
     final wrapAlignment =
         AdaptiveLayout.viewSizeOf(context) != ViewSize.phone ? WrapAlignment.start : WrapAlignment.center;
+
+    if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone) {
+      if (details == null) {
+        return const Scaffold(
+          backgroundColor: FladderPalette.canvas,
+          body: Center(child: FladderAdaptiveSpinner(radius: 14)),
+        );
+      }
+      return MobileMovieDetailView(
+        details: details,
+        onRefresh: () async => await ref.read(providerInstance.notifier).fetchDetails(widget.item),
+        extraActions: extraActions,
+      );
+    }
 
     return DetailScaffold(
       label: widget.item.name,

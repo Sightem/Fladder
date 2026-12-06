@@ -9,11 +9,13 @@ import 'package:flutter/services.dart';
 import 'package:async/async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:fladder/util/screen_brightness_helper.dart';
 import 'package:volume_controller/volume_controller.dart';
 
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/items/chapters_model.dart';
+import 'package:fladder/models/items/episode_model.dart';
 import 'package:fladder/models/items/media_segments_model.dart';
 import 'package:fladder/models/items/media_streams_model.dart';
 import 'package:fladder/models/media_playback_model.dart';
@@ -33,6 +35,7 @@ import 'package:fladder/screens/video_player/components/video_player_brightness_
 import 'package:fladder/screens/video_player/components/video_player_controls_extras.dart';
 import 'package:fladder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:fladder/screens/video_player/components/video_player_quality_controls.dart';
+import 'package:fladder/screens/video_player/components/video_player_queue.dart';
 import 'package:fladder/screens/video_player/components/video_player_screenshot_indicator.dart';
 import 'package:fladder/screens/video_player/components/video_player_seek_indicator.dart';
 import 'package:fladder/screens/video_player/components/video_player_sleep_timer_dialog.dart';
@@ -42,6 +45,7 @@ import 'package:fladder/screens/video_player/components/video_player_subtitle_of
 import 'package:fladder/screens/video_player/components/video_player_volume_indicator.dart';
 import 'package:fladder/screens/video_player/components/video_progress_bar.dart';
 import 'package:fladder/screens/video_player/components/video_volume_slider.dart';
+import 'package:fladder/theme/fladder_design_tokens.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/duration_extensions.dart';
 import 'package:fladder/util/input_handler.dart';
@@ -296,13 +300,32 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                                     AnimatedOpacity(
                                       duration: fadeDuration,
                                       opacity: showOverlay ? 1 : 0,
-                                      child: RepaintBoundary(child: topButtons(context)),
+                                      child: RepaintBoundary(
+                                        child: (initInputDevice == InputDevice.touch &&
+                                                !AdaptiveLayout.of(context).isDesktop)
+                                            ? _mobileTopBar(context)
+                                            : topButtons(context),
+                                      ),
                                     ),
-                                    const Spacer(),
+                                    if (initInputDevice == InputDevice.touch && !AdaptiveLayout.of(context).isDesktop)
+                                      Expanded(
+                                        child: AnimatedOpacity(
+                                          duration: fadeDuration,
+                                          opacity: showOverlay ? 1 : 0,
+                                          child: RepaintBoundary(child: _mobileCenterTransport(context)),
+                                        ),
+                                      )
+                                    else
+                                      const Spacer(),
                                     AnimatedOpacity(
                                       duration: fadeDuration,
                                       opacity: showOverlay ? 1 : 0,
-                                      child: RepaintBoundary(child: bottomButtons(context)),
+                                      child: RepaintBoundary(
+                                        child: (initInputDevice == InputDevice.touch &&
+                                                !AdaptiveLayout.of(context).isDesktop)
+                                            ? _mobileBottomBar(context)
+                                            : bottomButtons(context),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -406,6 +429,496 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
           iconSize: 65,
           tooltip: "Resume video",
           icon: const Icon(IconsaxPlusBold.play),
+        ),
+      ),
+    );
+  }
+
+  String _mobilePlayerTitle(ItemBaseModel? item) {
+    if (item == null) return '';
+    if (item is EpisodeModel) {
+      final show = item.seriesName ?? item.name;
+      return '$show • S${item.season}:E${item.episode} "${item.name}"';
+    }
+    return item.name;
+  }
+
+  Widget _mobileTopBar(BuildContext context) {
+    final currentItem = ref.watch(playBackModel.select((value) => value?.item));
+    final title = _mobilePlayerTitle(currentItem);
+    final safePadding = MediaQuery.paddingOf(context);
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.black.withValues(alpha: 0.78),
+            Colors.black.withValues(alpha: 0.0),
+          ],
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          math.max(12.0, safePadding.left + 8),
+          math.max(8.0, safePadding.top + 4),
+          math.max(12.0, safePadding.right + 8),
+          14,
+        ),
+        child: Row(
+          children: [
+            Tooltip(
+              message: context.localized.stop,
+              child: IconButton(
+                onPressed: () {
+                  AppleHig.lightHaptic();
+                  closePlayer();
+                },
+                icon: const Icon(LucideIcons.chevronLeft, size: 24, color: FladderPalette.textPrimary),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: FladderPalette.textPrimary,
+                      letterSpacing: -0.2,
+                      shadows: [Shadow(color: Color(0xAA000000), blurRadius: 8)],
+                    ),
+                  ),
+                  Consumer(
+                    builder: (context, ref, _) {
+                      final tempSubs = ref.watch(smartRewindProvider.select((v) => v.tempSubtitlesActive));
+                      final sleepTimer = ref.watch(sleepTimerProvider);
+                      if (!tempSubs && !sleepTimer.isActive) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Wrap(
+                          spacing: 6,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            if (tempSubs)
+                              GestureDetector(
+                                onTap: () {
+                                  resetTimer();
+                                  ref.read(smartRewindProvider.notifier).clear();
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: FladderPalette.glassButtonFill,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: FladderPalette.borderSubtle),
+                                  ),
+                                  child: const Text(
+                                    'Temp subs • Tap to clear',
+                                    style: TextStyle(fontSize: 11, color: FladderPalette.textPrimary),
+                                  ),
+                                ),
+                              ),
+                            if (sleepTimer.isActive)
+                              GestureDetector(
+                                onTap: () {
+                                  resetTimer();
+                                  showSleepTimerDialog(context);
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: FladderPalette.glassButtonFill,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: FladderPalette.borderSubtle),
+                                  ),
+                                  child: Text(
+                                    'Sleep ${sleepTimer.shortLabel}',
+                                    style: const TextStyle(fontSize: 11, color: FladderPalette.textPrimary),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (pipPlatformSupported)
+                  Tooltip(
+                    message: context.localized.pictureInPictureTitle,
+                    child: IconButton(
+                      style: IconButton.styleFrom(
+                        backgroundColor: FladderPalette.glassButtonFill,
+                        side: const BorderSide(color: FladderPalette.borderHairline),
+                      ),
+                      onPressed: () {
+                        AppleHig.lightHaptic();
+                        enterPlayerPip(context, ref);
+                      },
+                      icon: const Icon(LucideIcons.pictureInPicture2, size: 19, color: FladderPalette.textPrimary),
+                    ),
+                  ),
+                if (!kIsWeb) ...[
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: 'Rotate screen',
+                    child: IconButton(
+                      style: IconButton.styleFrom(
+                        backgroundColor: FladderPalette.glassButtonFill,
+                        side: const BorderSide(color: FladderPalette.borderHairline),
+                      ),
+                      onPressed: () {
+                        AppleHig.selectionHaptic();
+                        resetTimer();
+                        final current = MediaQuery.orientationOf(context);
+                        final target = current == Orientation.portrait ? Orientation.landscape : Orientation.portrait;
+                        ref.read(playerOrientationOverrideProvider.notifier).state = target;
+                        SystemChrome.setPreferredOrientations(
+                          target == Orientation.landscape
+                              ? const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
+                              : const [DeviceOrientation.portraitUp],
+                        );
+                      },
+                      icon: const Icon(LucideIcons.smartphone, size: 19, color: FladderPalette.textPrimary),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _mobileCenterTransport(BuildContext context) {
+    final skipBackSecs = ref.watch(userProvider.select((u) => u?.userSettings?.skipBackDuration.inSeconds)) ?? 10;
+    final skipForwardSecs = ref.watch(userProvider.select((u) => u?.userSettings?.skipForwardDuration.inSeconds)) ?? 10;
+
+    return Center(
+      child: Consumer(
+        builder: (context, ref, _) {
+          final playing = ref.watch(mediaPlaybackProvider.select((v) => v.playing));
+          final buffering = ref.watch(mediaPlaybackProvider.select((v) => v.buffering));
+
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _MobileSkipCircleButton(
+                icon: LucideIcons.rotateCcw,
+                seconds: skipBackSecs,
+                tooltip: 'Rewind ${skipBackSecs}s',
+                onTap: () {
+                  AppleHig.lightHaptic();
+                  resetTimer();
+                  seekBack(ref);
+                },
+              ),
+              const SizedBox(width: 44),
+              SizedBox(
+                width: 64,
+                height: 64,
+                child: buffering
+                    ? const Center(child: FladderAdaptiveSpinner(radius: 18, color: FladderPalette.textPrimary))
+                    : IconButton(
+                        iconSize: 42,
+                        tooltip: playing ? 'Pause' : 'Play',
+                        onPressed: () {
+                          AppleHig.lightHaptic();
+                          resetTimer();
+                          ref.read(videoPlayerProvider).playOrPause();
+                        },
+                        icon: Icon(
+                          playing ? LucideIcons.pause : LucideIcons.play,
+                          size: 42,
+                          color: FladderPalette.textPrimary,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 44),
+              _MobileSkipCircleButton(
+                icon: LucideIcons.rotateCw,
+                seconds: skipForwardSecs,
+                tooltip: 'Forward ${skipForwardSecs}s',
+                onTap: () {
+                  AppleHig.lightHaptic();
+                  resetTimer();
+                  seekForward(ref);
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showCombinedAudioSubtitlesSheet(BuildContext context) async {
+    AppleHig.selectionHaptic();
+    resetTimer();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: FladderPalette.surface1,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const FladderSheetHeader(title: 'Audio & Subtitles'),
+            ListTile(
+              leading: const Icon(LucideIcons.captions, color: FladderPalette.textPrimary),
+              title: Text(context.localized.subtitles),
+              trailing: const Icon(LucideIcons.chevronRight, size: 18, color: FladderPalette.textMuted),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                showSubSelection(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(LucideIcons.volume2, color: FladderPalette.textPrimary),
+              title: Text(context.localized.audio(1)),
+              trailing: const Icon(LucideIcons.chevronRight, size: 18, color: FladderPalette.textMuted),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                showAudioSelection(context);
+              },
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _mobileBottomBar(BuildContext context) {
+    final safePadding = MediaQuery.paddingOf(context);
+    final playbackRate = ref.watch(playbackRateProvider);
+    final speedLabel = playbackRate == playbackRate.roundToDouble()
+        ? '${playbackRate.toInt()}x'
+        : '${playbackRate}x';
+
+    return Container(
+      key: _bottomControlsKey,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: [
+            Colors.black.withValues(alpha: 0.86),
+            Colors.black.withValues(alpha: 0.0),
+          ],
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          math.max(16.0, safePadding.left + 8),
+          14,
+          math.max(16.0, safePadding.right + 8),
+          math.max(12.0, safePadding.bottom + 8),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Consumer(
+              builder: (context, ref, _) {
+                final mediaPlayback = ref.watch(mediaPlaybackProvider);
+                final remaining = mediaPlayback.duration - mediaPlayback.position;
+                final safeRemaining = remaining.isNegative ? Duration.zero : remaining;
+                return RepaintBoundary(
+                  child: Row(
+                    children: [
+                      Text(
+                        mediaPlayback.position.readAbleDuration,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: FladderPalette.textPrimary,
+                          fontFeatures: AppleHig.tabularNumbers,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 4,
+                            activeTrackColor: FladderPalette.accent,
+                            inactiveTrackColor: const Color(0x40FFFFFF),
+                            thumbColor: FladderPalette.textPrimary,
+                          ),
+                          child: SizedBox(
+                            height: 28,
+                            child: VideoProgressBar(
+                              wasPlayingChanged: (value) => wasPlaying = value,
+                              wasPlaying: wasPlaying,
+                              duration: mediaPlayback.duration,
+                              position: mediaPlayback.position,
+                              buffer: mediaPlayback.buffer,
+                              buffering: mediaPlayback.buffering,
+                              timerReset: () => timer.reset(),
+                              onPositionChanged: (position) =>
+                                  ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position)),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        '-${safeRemaining.readAbleDuration}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: FladderPalette.textSecondary,
+                          fontFeatures: AppleHig.tabularNumbers,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final showLabels = constraints.maxWidth >= 620;
+
+                Widget utilityBtn({
+                  required IconData icon,
+                  required String label,
+                  required String tooltip,
+                  required VoidCallback onPressed,
+                }) {
+                  if (!showLabels) {
+                    return Tooltip(
+                      message: tooltip,
+                      child: IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: onPressed,
+                        icon: Icon(icon, size: 20, color: FladderPalette.textPrimary),
+                      ),
+                    );
+                  }
+                  return Flexible(
+                    child: Tooltip(
+                      message: tooltip,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: onPressed,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(icon, size: 17, color: FladderPalette.textPrimary),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: FladderPalette.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    utilityBtn(
+                      icon: LucideIcons.gauge,
+                      label: 'Speed ($speedLabel)',
+                      tooltip: 'Playback speed',
+                      onPressed: () {
+                        AppleHig.selectionHaptic();
+                        resetTimer();
+                        showPlaybackSpeed(context);
+                      },
+                    ),
+                    utilityBtn(
+                      icon: LucideIcons.lock,
+                      label: 'Lock',
+                      tooltip: 'Lock controls',
+                      onPressed: () {
+                        AppleHig.lightHaptic();
+                        ref.read(videoPlayerLockedProvider.notifier).state = true;
+                      },
+                    ),
+                    utilityBtn(
+                      icon: LucideIcons.messageCircleQuestion,
+                      label: 'What did they say?',
+                      tooltip: 'What did they say? (-10s + temp subs)',
+                      onPressed: () {
+                        AppleHig.lightHaptic();
+                        resetTimer();
+                        unawaited(ref.read(smartRewindProvider.notifier).trigger());
+                      },
+                    ),
+                    utilityBtn(
+                      icon: LucideIcons.listVideo,
+                      label: 'Episodes',
+                      tooltip: 'Episodes & Queue',
+                      onPressed: () {
+                        AppleHig.selectionHaptic();
+                        resetTimer();
+                        final pb = ref.read(playBackModel);
+                        if (pb != null && pb.queue.isNotEmpty) {
+                          ref.read(videoPlayerProvider).pause();
+                          showFullScreenItemQueue(
+                            context,
+                            items: pb.queue,
+                            currentItem: pb.item,
+                            playSelected: (selected) async {
+                              await ref.read(videoPlayerProvider.notifier).playAudioQueueItem(selected);
+                            },
+                          );
+                        } else {
+                          showVideoPlayerOptions(context, () => minimizePlayer(context));
+                        }
+                      },
+                    ),
+                    utilityBtn(
+                      icon: LucideIcons.captions,
+                      label: 'Audio & Subtitles',
+                      tooltip: 'Audio & Subtitles',
+                      onPressed: () => _showCombinedAudioSubtitlesSheet(context),
+                    ),
+                    utilityBtn(
+                      icon: LucideIcons.ellipsis,
+                      label: 'More',
+                      tooltip: context.localized.moreOptions,
+                      onPressed: () {
+                        AppleHig.selectionHaptic();
+                        resetTimer();
+                        showVideoPlayerOptions(context, () => minimizePlayer(context));
+                      },
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
         ),
       ),
     );
@@ -1404,5 +1917,52 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
       default:
         return false;
     }
+  }
+}
+
+class _MobileSkipCircleButton extends StatelessWidget {
+  final IconData icon;
+  final int seconds;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _MobileSkipCircleButton({
+    required this.icon,
+    required this.seconds,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(28),
+        child: SizedBox(
+          width: 56,
+          height: 56,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Icon(icon, size: 36, color: FladderPalette.textPrimary),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  '$seconds',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: FladderPalette.textPrimary,
+                    fontFeatures: AppleHig.tabularNumbers,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

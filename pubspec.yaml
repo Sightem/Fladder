@@ -157,6 +157,7 @@ dependencies:
   uuid: any
   web: ^1.1.2
   flutter_rust_bridge: 2.11.1
+  lucide_icons_flutter: ^4.0.5
 dependency_overrides:
   pip:
     git:

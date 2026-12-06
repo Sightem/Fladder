@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:fladder/models/settings/client_settings_model.dart';
 import 'package:fladder/providers/dashboard_mode_provider.dart';
@@ -13,7 +14,10 @@ import 'package:fladder/providers/window_title_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
 import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/screens/shared/global_hotkeys.dart';
+import 'package:fladder/screens/shared/user_icon.dart';
 import 'package:fladder/seerr/seerr_models.dart';
+import 'package:fladder/theme/fladder_design_tokens.dart';
+import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/string_extensions.dart';
 import 'package:fladder/widgets/keyboard/slide_in_keyboard.dart';
@@ -119,111 +123,178 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final canDownload = ref.watch(showSyncButtonProviderProvider);
     final isMusicDashboardMode = ref.watch(musicDashboardModeProvider);
+    final currentUser = ref.watch(userProvider);
     final seerrAuthenticated = ref.watch(
       userProvider.select((user) => user?.seerrCredentials?.isConfigured ?? false),
     );
-    final destinations = HomeTabs.values
-        .map((e) {
-          switch (e) {
-            case HomeTabs.dashboard:
-              return DestinationModel(
-                label: context.localized.navigationDashboard,
-                icon: Icon(
-                  isMusicDashboardMode ? IconsaxPlusLinear.music_square : IconsaxPlusLinear.home_1,
+    final isPhone = AdaptiveLayout.viewSizeOf(context) == ViewSize.phone;
+
+    void navigateTab(PageRouteInfo route) {
+      AppleHig.selectionHaptic();
+      context.router
+          .innerRouterOf<StackRouter>(HomeRoute.name)
+          ?.popUntil((page) => page.settings.name == DashboardRoute.name || page.settings.name == route.routeName);
+      context.router.navigate(route);
+    }
+
+    final List<DestinationModel> destinations = isPhone
+        ? [
+            DestinationModel(
+              label: 'Home',
+              icon: Icon(isMusicDashboardMode ? LucideIcons.music : LucideIcons.house, size: 22),
+              selectedIcon: Icon(isMusicDashboardMode ? LucideIcons.music : LucideIcons.house, size: 22),
+              route: const DashboardRoute(),
+              action: () => navigateTab(const DashboardRoute()),
+              onLongPress: () => _showDashboardSwitcher(context, ref),
+              onSecondaryTapDown: (_) => _showDashboardSwitcher(context, ref),
+            ),
+            DestinationModel(
+              label: seerrAuthenticated ? context.localized.discover : context.localized.library(0),
+              icon: Icon(seerrAuthenticated ? LucideIcons.compass : LucideIcons.library, size: 22),
+              selectedIcon: Icon(seerrAuthenticated ? LucideIcons.compass : LucideIcons.library, size: 22),
+              route: seerrAuthenticated ? const SeerrRoute() : const LibraryRoute(),
+              action: () => navigateTab(seerrAuthenticated ? const SeerrRoute() : const LibraryRoute()),
+            ),
+            DestinationModel(
+              label: context.localized.search,
+              icon: const Icon(LucideIcons.search, size: 22),
+              selectedIcon: const Icon(LucideIcons.search, size: 22),
+              route: LibrarySearchRoute(),
+              action: () => navigateTab(LibrarySearchRoute()),
+            ),
+            DestinationModel(
+              label: 'My Fladder',
+              icon: SizedBox(
+                width: 24,
+                height: 24,
+                child: UserIcon(
+                  user: currentUser,
+                  size: const Size(24, 24),
+                  cornerRadius: 6,
                 ),
-                selectedIcon: Icon(
-                  isMusicDashboardMode ? IconsaxPlusBold.music_square : IconsaxPlusBold.home_1,
+              ),
+              selectedIcon: Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: FladderPalette.textPrimary, width: 1.5),
                 ),
-                route: const DashboardRoute(),
-                action: () => e.navigate(context),
-                onLongPress: () => _showDashboardSwitcher(context, ref),
-                onSecondaryTapDown: (_) => _showDashboardSwitcher(context, ref),
-                floatingActionButton: AdaptiveFab(
-                  context: context,
-                  title: context.localized.search,
-                  key: Key(e.name.capitalize()),
-                  onPressed: () => context.router.navigate(LibrarySearchRoute()),
-                  child: const Icon(IconsaxPlusLinear.search_normal_1),
-                ),
-              );
-            case HomeTabs.favorites:
-              return DestinationModel(
-                label: context.localized.navigationFavorites,
-                icon: Icon(e.icon),
-                selectedIcon: Icon(e.selectedIcon),
-                route: const FavouritesRoute(),
-                floatingActionButton: AdaptiveFab(
-                  context: context,
-                  title: context.localized.filter(0),
-                  key: Key(e.name.capitalize()),
-                  onPressed: () => context.router.navigate(LibrarySearchRoute(favourites: true)),
-                  child: const Icon(IconsaxPlusLinear.heart_search),
-                ),
-                action: () => e.navigate(context),
-              );
-            case HomeTabs.seerr:
-              if (seerrAuthenticated) {
-                return DestinationModel(
-                  label: context.localized.discover,
-                  icon: Icon(e.icon),
-                  selectedIcon: Icon(e.selectedIcon),
-                  route: const SeerrRoute(),
-                  floatingActionButton: AdaptiveFab(
-                    context: context,
-                    title: context.localized.search,
-                    key: Key(e.name.capitalize()),
-                    onPressed: () => context.router.navigate(SeerrSearchRoute(
-                      mode: SeerrSearchMode.search,
-                    )),
-                    child: const Icon(IconsaxPlusLinear.search_status),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4.5),
+                  child: UserIcon(
+                    user: currentUser,
+                    size: const Size(24, 24),
+                    cornerRadius: 4.5,
                   ),
-                  action: () => e.navigate(context),
-                );
+                ),
+              ),
+              route: const FavouritesRoute(),
+              action: () => navigateTab(const FavouritesRoute()),
+            ),
+          ]
+        : HomeTabs.values
+            .map((e) {
+              switch (e) {
+                case HomeTabs.dashboard:
+                  return DestinationModel(
+                    label: context.localized.navigationDashboard,
+                    icon: Icon(
+                      isMusicDashboardMode ? IconsaxPlusLinear.music_square : IconsaxPlusLinear.home_1,
+                    ),
+                    selectedIcon: Icon(
+                      isMusicDashboardMode ? IconsaxPlusBold.music_square : IconsaxPlusBold.home_1,
+                    ),
+                    route: const DashboardRoute(),
+                    action: () => e.navigate(context),
+                    onLongPress: () => _showDashboardSwitcher(context, ref),
+                    onSecondaryTapDown: (_) => _showDashboardSwitcher(context, ref),
+                    floatingActionButton: AdaptiveFab(
+                      context: context,
+                      title: context.localized.search,
+                      key: Key(e.name.capitalize()),
+                      onPressed: () => context.router.navigate(LibrarySearchRoute()),
+                      child: const Icon(IconsaxPlusLinear.search_normal_1),
+                    ),
+                  );
+                case HomeTabs.favorites:
+                  return DestinationModel(
+                    label: context.localized.navigationFavorites,
+                    icon: Icon(e.icon),
+                    selectedIcon: Icon(e.selectedIcon),
+                    route: const FavouritesRoute(),
+                    floatingActionButton: AdaptiveFab(
+                      context: context,
+                      title: context.localized.filter(0),
+                      key: Key(e.name.capitalize()),
+                      onPressed: () => context.router.navigate(LibrarySearchRoute(favourites: true)),
+                      child: const Icon(IconsaxPlusLinear.heart_search),
+                    ),
+                    action: () => e.navigate(context),
+                  );
+                case HomeTabs.seerr:
+                  if (seerrAuthenticated) {
+                    return DestinationModel(
+                      label: context.localized.discover,
+                      icon: Icon(e.icon),
+                      selectedIcon: Icon(e.selectedIcon),
+                      route: const SeerrRoute(),
+                      floatingActionButton: AdaptiveFab(
+                        context: context,
+                        title: context.localized.search,
+                        key: Key(e.name.capitalize()),
+                        onPressed: () => context.router.navigate(SeerrSearchRoute(
+                          mode: SeerrSearchMode.search,
+                        )),
+                        child: const Icon(IconsaxPlusLinear.search_status),
+                      ),
+                      action: () => e.navigate(context),
+                    );
+                  }
+                case HomeTabs.sync:
+                  if (canDownload && !kIsWeb) {
+                    return DestinationModel(
+                      label: context.localized.navigationSync,
+                      icon: Icon(e.icon),
+                      badge: Consumer(
+                        builder: (context, ref, child) {
+                          final length = ref.watch(activeDownloadTasksProvider.select((value) => value.length));
+                          return length != 0
+                              ? CircleAvatar(
+                                  radius: 10,
+                                  child: FittedBox(
+                                    child: Text(length.toString()),
+                                  ),
+                                )
+                              : const SizedBox.shrink();
+                        },
+                      ),
+                      selectedIcon: Icon(e.selectedIcon),
+                      route: const SyncedRoute(),
+                      action: () => e.navigate(context),
+                    );
+                  }
+                case HomeTabs.library:
+                  if (!isMusicDashboardMode) {
+                    return DestinationModel(
+                      label: context.localized.library(0),
+                      icon: Icon(e.icon),
+                      selectedIcon: Icon(e.selectedIcon),
+                      route: const LibraryRoute(),
+                      action: () => e.navigate(context),
+                      floatingActionButton: AdaptiveFab(
+                        context: context,
+                        title: context.localized.search,
+                        key: Key(e.name.capitalize()),
+                        onPressed: () => context.router.navigate(LibrarySearchRoute()),
+                        child: const Icon(IconsaxPlusLinear.search_status),
+                      ),
+                    );
+                  }
               }
-            case HomeTabs.sync:
-              if (canDownload && !kIsWeb) {
-                return DestinationModel(
-                  label: context.localized.navigationSync,
-                  icon: Icon(e.icon),
-                  badge: Consumer(
-                    builder: (context, ref, child) {
-                      final length = ref.watch(activeDownloadTasksProvider.select((value) => value.length));
-                      return length != 0
-                          ? CircleAvatar(
-                              radius: 10,
-                              child: FittedBox(
-                                child: Text(length.toString()),
-                              ),
-                            )
-                          : const SizedBox.shrink();
-                    },
-                  ),
-                  selectedIcon: Icon(e.selectedIcon),
-                  route: const SyncedRoute(),
-                  action: () => e.navigate(context),
-                );
-              }
-            case HomeTabs.library:
-              if (!isMusicDashboardMode) {
-                return DestinationModel(
-                  label: context.localized.library(0),
-                  icon: Icon(e.icon),
-                  selectedIcon: Icon(e.selectedIcon),
-                  route: const LibraryRoute(),
-                  action: () => e.navigate(context),
-                  floatingActionButton: AdaptiveFab(
-                    context: context,
-                    title: context.localized.search,
-                    key: Key(e.name.capitalize()),
-                    onPressed: () => context.router.navigate(LibrarySearchRoute()),
-                    child: const Icon(IconsaxPlusLinear.search_status),
-                  ),
-                );
-              }
-          }
-        })
-        .nonNulls
-        .toList();
+            })
+            .nonNulls
+            .toList();
     return NotificationManagerInitializer(
       child: GlobalHotkeys(
         enabledHotkeys: GlobalHotKeys.values.toSet(),

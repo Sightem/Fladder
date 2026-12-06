@@ -8,6 +8,7 @@ import 'package:fladder/models/library_filter_model.dart';
 import 'package:fladder/providers/favourites_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
+import 'package:fladder/screens/favourites/mobile_my_fladder_view.dart';
 import 'package:fladder/screens/home_screen.dart';
 import 'package:fladder/screens/shared/media/poster_row.dart';
 import 'package:fladder/screens/shared/nested_scaffold.dart';
@@ -27,6 +28,10 @@ class FavouritesScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone) {
+      return const MobileMyFladderView();
+    }
+
     final favourites = ref.watch(favouritesProvider);
     final padding = AdaptiveLayout.adaptivePadding(context);
 

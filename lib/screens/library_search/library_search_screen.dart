@@ -20,6 +20,7 @@ import 'package:fladder/providers/library_search_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
 import 'package:fladder/screens/collections/add_to_collection.dart';
+import 'package:fladder/screens/library_search/mobile_unified_search_view.dart';
 import 'package:fladder/screens/library_search/widgets/library_filter_chips.dart';
 import 'package:fladder/screens/library_search/widgets/library_play_options_.dart';
 import 'package:fladder/screens/library_search/widgets/library_saved_filters.dart';
@@ -107,10 +108,22 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     }
   }
 
+  bool get _isUnifiedMobileSearch =>
+      widget.parentId == null &&
+      widget.favourites == null &&
+      (widget.genres?.isEmpty ?? true) &&
+      (widget.studios?.isEmpty ?? true) &&
+      (widget.tags?.isEmpty ?? true) &&
+      (widget.years?.isEmpty ?? true);
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((value) {
+      if (!mounted) return;
+      if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone && _isUnifiedMobileSearch) {
+        return;
+      }
       initLibrary();
     });
   }
@@ -139,6 +152,9 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone && _isUnifiedMobileSearch) {
+      return MobileUnifiedSearchView(initialQuery: widget.query);
+    }
     final isEmptySearchScreen = widget.parentId == null && widget.favourites == null;
     final librarySearchResults = ref.watch(providerKey);
     final postersList = librarySearchResults.posters.hideEmptyChildren(librarySearchResults.filters.hideEmptyShows);

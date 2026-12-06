@@ -4,9 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:chinese_font_library/chinese_font_library.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 
+import 'package:fladder/theme/fladder_design_tokens.dart';
 import 'package:fladder/theme/fonts.dart';
 import 'package:fladder/theme/rounded_predictive_back.dart';
-import 'package:fladder/util/custom_color_themes.dart';
 
 ColorScheme? generateDynamicColourSchemes(ColorScheme? theme, DynamicSchemeVariant dynamicSchemeVariant) {
   if (theme == null) return null;
@@ -42,8 +42,13 @@ class FladderTheme {
         border: Border.all(width: 1, color: Colors.white.withAlpha(45)),
       );
 
-  static ThemeData theme(ColorScheme? colorScheme, DynamicSchemeVariant dynamicSchemeVariant) {
-    final ColorScheme? scheme = generateDynamicColourSchemes(colorScheme, dynamicSchemeVariant);
+  static ThemeData theme(
+    ColorScheme? colorScheme,
+    DynamicSchemeVariant dynamicSchemeVariant, {
+    bool useExactScheme = false,
+  }) {
+    final ColorScheme? scheme =
+        useExactScheme ? colorScheme : generateDynamicColourSchemes(colorScheme, dynamicSchemeVariant);
 
     final buttonSides = WidgetStateProperty.resolveWith(
       (states) {
@@ -55,11 +60,29 @@ class FladderTheme {
       },
     );
 
-    final textTheme = FladderFonts.rubikTextTheme(
-      const TextTheme(),
-    );
+    final bool isDark = scheme?.brightness == Brightness.dark;
+    final TextTheme textTheme = AppleHig.isAppleTarget
+        ? (isDark
+            ? Typography.blackCupertino.apply(
+                bodyColor: FladderPalette.textPrimary,
+                displayColor: FladderPalette.textPrimary,
+              )
+            : Typography.blackCupertino)
+        : FladderFonts.rubikTextTheme(
+            const TextTheme(),
+          );
     return ThemeData(
       useMaterial3: true,
+      cupertinoOverrideTheme: CupertinoThemeData(
+        brightness: scheme?.brightness ?? Brightness.dark,
+        primaryColor: scheme?.primary ?? FladderPalette.accent,
+        scaffoldBackgroundColor: useExactScheme && isDark ? FladderPalette.canvas : scheme?.surface,
+        barBackgroundColor: useExactScheme && isDark ? FladderPalette.glassFill : null,
+      ),
+      scaffoldBackgroundColor: useExactScheme && isDark ? FladderPalette.canvas : null,
+      canvasColor: useExactScheme && isDark ? FladderPalette.surface1 : null,
+      cardColor: useExactScheme && isDark ? FladderPalette.surface1 : null,
+      splashFactory: AppleHig.isAppleTarget ? NoSplash.splashFactory : null,
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.android: RoundedPredictiveBackPageTransitionsBuilder(),
@@ -137,7 +160,11 @@ class FladderTheme {
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: scheme?.surface,
+        backgroundColor: useExactScheme && isDark ? FladderPalette.surface1 : scheme?.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
       ),
       buttonTheme: ButtonThemeData(shape: defaultShape),
       chipTheme: ChipThemeData(
@@ -210,7 +237,10 @@ class FladderTheme {
   }
 
   static ColorScheme defaultScheme(Brightness brightness) {
-    return ColorScheme.fromSeed(seedColor: ColorThemes.fladder.color, brightness: brightness);
+    if (brightness == Brightness.dark) {
+      return FladderPalette.monochromeDarkScheme;
+    }
+    return ColorScheme.fromSeed(seedColor: FladderPalette.accent, brightness: brightness);
   }
 
   /// Apply Chinese system font to a light theme (for Windows, macOS, Android, iOS)

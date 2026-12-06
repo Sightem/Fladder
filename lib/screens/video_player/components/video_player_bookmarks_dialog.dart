@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:fladder/models/items/episode_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/video_bookmarks_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
@@ -127,10 +128,18 @@ class _VideoBookmarksDialogState extends ConsumerState<_VideoBookmarksDialog> {
                     ),
                     FilledButton.icon(
                       onPressed: () {
+                        final String title = item is EpisodeModel ? (item.seriesName ?? item.name) : item.name;
+                        final String? sub = item is EpisodeModel ? 'S${item.season}:E${item.episode}' : null;
+                        final String? img = item.images?.backDrop?.firstOrNull?.path ??
+                            item.images?.primary?.path ??
+                            item.bannerImage?.path;
                         ref.read(videoBookmarksProvider.notifier).addBookmark(
                               item.id,
                               position,
                               label: _labelController.text,
+                              itemTitle: title,
+                              subtitle: sub,
+                              imageUrl: img,
                             );
                         _labelController.clear();
                       },

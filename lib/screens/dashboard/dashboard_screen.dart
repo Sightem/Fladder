@@ -27,6 +27,7 @@ import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/providers/views_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
 import 'package:fladder/screens/dashboard/home_banner_widget.dart';
+import 'package:fladder/screens/dashboard/mobile_home_view.dart';
 import 'package:fladder/screens/dashboard/music_dashboard_screen.dart';
 import 'package:fladder/screens/home_screen.dart';
 import 'package:fladder/screens/shared/media/poster_row.dart';
@@ -179,6 +180,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             .toList();
 
     final viewSize = AdaptiveLayout.viewSizeOf(context);
+
+    if (viewSize == ViewSize.phone) {
+      return MobileHomeView(
+        dashboardData: dashboardData,
+        homeCarouselItems: homeCarouselItems,
+        combinedItems: combinedItems,
+        visibleSections: visibleSections,
+        homeSettings: homeSettings,
+        onRefresh: _refreshHome,
+      );
+    }
 
     final useTVExpandedLayout = ref.watch(clientSettingsProvider.select((value) => value.useTVExpandedLayout));
 

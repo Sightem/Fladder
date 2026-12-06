@@ -11,12 +11,18 @@ class VideoBookmark {
   final int positionMs;
   final String label;
   final DateTime createdAt;
+  final String? itemTitle;
+  final String? subtitle;
+  final String? imageUrl;
 
   const VideoBookmark({
     required this.id,
     required this.positionMs,
     required this.label,
     required this.createdAt,
+    this.itemTitle,
+    this.subtitle,
+    this.imageUrl,
   });
 
   Duration get position => Duration(milliseconds: positionMs);
@@ -26,6 +32,9 @@ class VideoBookmark {
         'positionMs': positionMs,
         'label': label,
         'createdAt': createdAt.toIso8601String(),
+        if (itemTitle != null) 'itemTitle': itemTitle,
+        if (subtitle != null) 'subtitle': subtitle,
+        if (imageUrl != null) 'imageUrl': imageUrl,
       };
 
   factory VideoBookmark.fromJson(Map<String, dynamic> json) {
@@ -34,6 +43,9 @@ class VideoBookmark {
       positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
       label: (json['label'] as String?) ?? '',
       createdAt: DateTime.tryParse((json['createdAt'] as String?) ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      itemTitle: json['itemTitle'] as String?,
+      subtitle: json['subtitle'] as String?,
+      imageUrl: json['imageUrl'] as String?,
     );
   }
 }
@@ -80,7 +92,14 @@ class VideoBookmarksNotifier extends StateNotifier<Map<String, List<VideoBookmar
     return state[itemId] ?? const [];
   }
 
-  void addBookmark(String itemId, Duration position, {String label = ''}) {
+  void addBookmark(
+    String itemId,
+    Duration position, {
+    String label = '',
+    String? itemTitle,
+    String? subtitle,
+    String? imageUrl,
+  }) {
     if (itemId.isEmpty) return;
     final now = DateTime.now();
     final bookmark = VideoBookmark(
@@ -88,6 +107,9 @@ class VideoBookmarksNotifier extends StateNotifier<Map<String, List<VideoBookmar
       positionMs: position.inMilliseconds.clamp(0, 86400000),
       label: label.trim(),
       createdAt: now,
+      itemTitle: itemTitle,
+      subtitle: subtitle,
+      imageUrl: imageUrl,
     );
     final updatedList = [...(state[itemId] ?? const <VideoBookmark>[]), bookmark]
       ..sort((a, b) => a.positionMs.compareTo(b.positionMs));

@@ -10,10 +10,12 @@ import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/providers/views_provider.dart';
 import 'package:fladder/providers/window_title_provider.dart';
 import 'package:fladder/routes/auto_router.dart';
+import 'package:fladder/routes/auto_router.gr.dart';
 import 'package:fladder/screens/home_screen.dart';
 import 'package:fladder/screens/shared/animated_fade_size.dart';
 import 'package:fladder/screens/shared/nested_bottom_appbar.dart';
 import 'package:fladder/screens/video_player/audio_player_full_screen.dart';
+import 'package:fladder/theme/fladder_design_tokens.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/widgets/navigation_scaffold/components/destination_model.dart';
 import 'package:fladder/widgets/navigation_scaffold/components/drawer_back_gesture.dart';
@@ -94,7 +96,16 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
 
     final bottomPadding = isDesktop ? 12.0 : paddingOf.bottom;
     final bottomViewPadding = isDesktop ? 12.0 : viewPaddingOf.bottom;
-    final isHomeScreen = currentIndex != -1;
+    final topRouteArgs = context.router.topRoute.args;
+    final isLibrarySubRoute = widget.currentRouteName == LibrarySearchRoute.name &&
+        topRouteArgs is LibrarySearchRouteArgs &&
+        (topRouteArgs.parentId != null ||
+            topRouteArgs.favourites == true ||
+            (topRouteArgs.genres?.isNotEmpty ?? false) ||
+            (topRouteArgs.studios?.isNotEmpty ?? false) ||
+            (topRouteArgs.tags?.isNotEmpty ?? false) ||
+            (topRouteArgs.years?.isNotEmpty ?? false));
+    final isHomeScreen = currentIndex != -1 && !isLibrarySubRoute;
 
     final calculatedBottomViewPadding =
         showPlayerBar ? floatingPlayerHeight(context) + bottomViewPadding : bottomViewPadding;
@@ -127,11 +138,15 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
         extendBodyBehindAppBar: true,
         resizeToAvoidBottomInset: false,
         extendBody: true,
-        floatingActionButton:
-            !showAudioFullScreen && AdaptiveLayout.layoutModeOf(scaffoldContext) == LayoutMode.single && isHomeScreen
-                ? widget.destinations.elementAtOrNull(currentIndex)?.floatingActionButton?.normal
-                : null,
-        drawer: drawer != null ? DrawerBackGesture(child: drawer) : null,
+        floatingActionButton: !showAudioFullScreen &&
+                AdaptiveLayout.viewSizeOf(scaffoldContext) != ViewSize.phone &&
+                AdaptiveLayout.layoutModeOf(scaffoldContext) == LayoutMode.single &&
+                isHomeScreen
+            ? widget.destinations.elementAtOrNull(currentIndex)?.floatingActionButton?.normal
+            : null,
+        drawer: drawer != null && AdaptiveLayout.viewSizeOf(scaffoldContext) != ViewSize.phone
+            ? DrawerBackGesture(child: drawer)
+            : null,
         bottomNavigationBar: AdaptiveLayout.viewSizeOf(scaffoldContext) == ViewSize.television
             ? SizedBox(height: calculatedBottomViewPadding)
             : AnimatedVisibility(
@@ -141,22 +156,77 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
                 duration: const Duration(milliseconds: 250),
                 child: HideOnScroll(
                   controller: AdaptiveLayout.scrollOf(scaffoldContext, currentTab),
-                  forceHide: !homeRoutes.any((element) => element.name.contains(currentLocation)),
+                  forceHide: !isHomeScreen,
                   child: NestedBottomAppBar(
                     child: SizedBox(
-                      height: 65,
+                      height: 54,
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: widget.destinations
-                            .map(
-                              (destination) => destination.toNavigationButton(
-                                widget.currentRouteName == destination.route?.routeName,
-                                false,
-                                false,
+                        children: widget.destinations.map((destination) {
+                          final selected = widget.currentRouteName == destination.route?.routeName;
+                          final activeColor = FladderPalette.textPrimary;
+                          const inactiveColor = Color(0xFF8E8E93);
+                          final Widget iconWidget = (selected ? destination.selectedIcon : destination.icon) ??
+                              destination.icon ??
+                              const SizedBox.shrink();
+                          return Expanded(
+                            child: Semantics(
+                              button: true,
+                              selected: selected,
+                              label: destination.label,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  if (selected) {
+                                    AppleHig.selectionHaptic();
+                                    final controller = AdaptiveLayout.scrollOf(scaffoldContext, currentTab);
+                                    if (controller.hasClients && controller.offset > 0) {
+                                      controller.animateTo(
+                                        0,
+                                        duration: const Duration(milliseconds: 300),
+                                        curve: Curves.easeOutCubic,
+                                      );
+                                    }
+                                    return;
+                                  }
+                                  destination.action?.call();
+                                },
+                                onLongPress: destination.onLongPress,
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  curve: Curves.easeOutCubic,
+                                  decoration: BoxDecoration(
+                                    color: selected ? FladderPalette.glassActivePill : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(27),
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      IconTheme(
+                                        data: IconThemeData(
+                                          color: selected ? activeColor : inactiveColor,
+                                          size: 22,
+                                        ),
+                                        child: iconWidget,
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        destination.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                                          color: selected ? activeColor : inactiveColor,
+                                          letterSpacing: -0.1,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                            )
-                            .toList(),
+                            ),
+                          );
+                        }).toList(),
                       ),
                     ),
                   ),
@@ -184,7 +254,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
               )
             : null,
       );
-      if (drawer == null) return scaffold;
+      if (drawer == null || AdaptiveLayout.viewSizeOf(scaffoldContext) == ViewSize.phone) return scaffold;
       return DrawerPeek(
         drawer: drawer,
         canPeek: () => _key.currentState?.isDrawerOpen == false,

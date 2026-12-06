@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:iconsax_plus/iconsax_plus.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:fladder/localization_delegates.dart';
@@ -151,21 +151,31 @@ void main() {
   for (final width in [852.0, 667.0]) {
     testWidgets('landscape playback buttons have separate touch targets at width $width', (tester) async {
       await pumpPlayer(tester, Size(width, 393), sideInset: 59);
-      final buttons = find.descendant(
-        of: find.ancestor(of: find.byIcon(IconsaxPlusLinear.more), matching: find.byType(Column)).first,
-        matching: find.byType(IconButton),
-      );
-      final bounds = [for (final button in buttons.evaluate()) tester.getRect(find.byWidget(button.widget))];
-      expect(find.byIcon(IconsaxPlusLinear.audio_square), findsOneWidget);
-      expect(find.byIcon(IconsaxPlusLinear.backward), findsWidgets);
-      expect(find.byIcon(IconsaxPlusLinear.screenmirroring), findsOneWidget);
-      expect(find.byIcon(IconsaxPlusLinear.speedometer), findsOneWidget);
-      expect(bounds, hasLength(13));
-      if (width == 852) {
-        expect(tester.getCenter(find.byIcon(IconsaxPlusBold.pause)).dx, closeTo(width / 2, 1));
-        final rowY = bounds.first.center.dy;
-        expect(bounds.every((button) => (button.center.dy - rowY).abs() < 1), isTrue);
-      }
+      expect(find.byIcon(LucideIcons.pictureInPicture2), findsOneWidget);
+      expect(find.byIcon(LucideIcons.smartphone), findsOneWidget);
+      expect(find.byIcon(LucideIcons.rotateCcw), findsOneWidget);
+      expect(find.byIcon(LucideIcons.pause), findsOneWidget);
+      expect(find.byIcon(LucideIcons.rotateCw), findsOneWidget);
+      expect(find.byIcon(LucideIcons.gauge), findsOneWidget);
+      expect(find.byIcon(LucideIcons.lock), findsOneWidget);
+      expect(find.byIcon(LucideIcons.messageCircleQuestion), findsOneWidget);
+      expect(find.byIcon(LucideIcons.listVideo), findsOneWidget);
+      expect(find.byIcon(LucideIcons.captions), findsOneWidget);
+      expect(find.byIcon(LucideIcons.ellipsis), findsOneWidget);
+
+      expect(tester.getCenter(find.byIcon(LucideIcons.pause)).dx, closeTo(width / 2, 1));
+
+      final utilityIcons = [
+        LucideIcons.gauge,
+        LucideIcons.lock,
+        LucideIcons.messageCircleQuestion,
+        LucideIcons.listVideo,
+        LucideIcons.captions,
+        LucideIcons.ellipsis,
+      ];
+      final bounds = [for (final icon in utilityIcons) tester.getRect(find.byIcon(icon))];
+      final rowY = bounds.first.center.dy;
+      expect(bounds.every((rect) => (rect.center.dy - rowY).abs() < 1), isTrue);
       for (var i = 0; i < bounds.length; i++) {
         expect(bounds[i].left, greaterThanOrEqualTo(59));
         expect(bounds[i].right, lessThanOrEqualTo(width - 59));
