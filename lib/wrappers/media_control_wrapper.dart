@@ -184,6 +184,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
         await (_player as NativePlayer).sendPlaybackDataToNative(context, model, startPosition);
       }
       _isNewPlayback = play;
+      _lastCompleted = false;
       await _player?.loadVideo(model.media?.url ?? "", play, startPosition: startPosition);
       _player?.applySubtitleSettings(ref.read(subtitleSettingsProvider));
 
@@ -283,7 +284,13 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
     final completedEdge = value.completed && !_lastCompleted;
     _lastCompleted = value.completed;
-    if (completedEdge && _isAudioQueueMode) _onAudioTrackCompleted();
+    if (completedEdge) {
+      if (_isAudioQueueMode) {
+        _onAudioTrackCompleted();
+      } else {
+        unawaited(loadNextVideo());
+      }
+    }
 
     final keepForegroundAlive = value.playing || value.buffering || _pendingQueueOps > 0;
 
@@ -481,6 +488,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   Future<void> stop({bool keepMediaSession = false}) async {
     if (_isStopped) return;
     _isStopped = true;
+    _lastCompleted = false;
 
     if (_player is LibMPV) {
       (_player as LibMPV).setMusicPlaybackMode(false);

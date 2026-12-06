@@ -112,6 +112,7 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
   Future<void> onPlaybackStateChanged(PlaybackState state) async {
     lastState = lastState.update(
       playing: state.playing,
+      completed: state.completed,
       position: Duration(milliseconds: state.position),
       buffer: Duration(milliseconds: state.buffered),
       buffering: state.buffering,

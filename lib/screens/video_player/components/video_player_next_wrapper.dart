@@ -49,6 +49,7 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
   void onTimeOut() {
     timerController.cancel();
     if (showOverwrite == true) return;
+    if (ref.read(mediaPlaybackProvider).buffering) return;
     final nextUp = ref.read(playBackModel.select((value) => value?.nextVideo));
     if (nextUp != null) {
       ref.read(playbackModelHelper).loadNewVideo(nextUp);
