@@ -209,6 +209,13 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
                 showAudioSubtitleSyncDialog(context);
               },
             ),
+          SwitchListTile(
+            title: const Text("Stats for nerds"),
+            value: ref.watch(statsOverlayVisibleProvider),
+            onChanged: (value) {
+              ref.read(statsOverlayVisibleProvider.notifier).state = value == true;
+            },
+          ),
           if (!AdaptiveLayout.of(context).isDesktop)
             SpacedListTile(
               title: const Text("Lock controls"),

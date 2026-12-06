@@ -36,6 +36,7 @@ import 'package:fladder/screens/video_player/components/video_player_screenshot_
 import 'package:fladder/screens/video_player/components/video_player_seek_indicator.dart';
 import 'package:fladder/screens/video_player/components/video_player_sleep_timer_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_player_speed_indicator.dart';
+import 'package:fladder/screens/video_player/components/video_player_stats_hud.dart';
 import 'package:fladder/screens/video_player/components/video_player_subtitle_offset_indicator.dart';
 import 'package:fladder/screens/video_player/components/video_player_volume_indicator.dart';
 import 'package:fladder/screens/video_player/components/video_progress_bar.dart';
@@ -350,6 +351,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                   ),
                   // Keep the existing subtitle widget visible while Next-up hides the controls.
                   if (subtitleWidget != null) Positioned.fill(child: subtitleWidget),
+                  const VideoPlayerStatsHud(),
                 ],
               ),
             ),

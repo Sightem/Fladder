@@ -28,6 +28,8 @@ final playbackRateProvider = StateProvider<double>((ref) => 1.0);
 
 final videoPlayerLockedProvider = StateProvider<bool>((ref) => false);
 
+final statsOverlayVisibleProvider = StateProvider<bool>((ref) => false);
+
 class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSettingsModel> {
   VideoPlayerSettingsProviderNotifier(this.ref) : super(_sanitizeCrossfade(VideoPlayerSettingsModel()));
 

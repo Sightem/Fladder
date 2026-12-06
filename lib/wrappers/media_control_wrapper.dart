@@ -693,6 +693,8 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   Future<void> setAudioEnhancement(AudioEnhancementState enhancement) async =>
       _player?.setAudioEnhancement(enhancement);
 
+  Future<PlaybackTelemetry?> getPlaybackTelemetry() async => _player?.getPlaybackTelemetry();
+
   Future<void> setVolume(double volume) async {
     //Do not set volume on Android/iOS since we use the system volume for that.
     if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {

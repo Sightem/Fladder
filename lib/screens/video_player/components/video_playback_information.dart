@@ -7,6 +7,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/providers/session_info_provider.dart';
+import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/util/clipboard_helper.dart';
 import 'package:fladder/util/humanize_duration.dart';
@@ -30,6 +31,7 @@ class _VideoPlaybackInformation extends ConsumerWidget {
     final sessionInfo = ref.watch(sessionInfoProvider);
     final backend = ref.read(videoPlayerProvider.select((value) => value.backend));
     final playbackState = ref.watch(videoPlayerProvider.select((value) => value.lastState));
+    final statsHudVisible = ref.watch(statsOverlayVisibleProvider);
     return Dialog(
       child: Padding(
         padding: const EdgeInsets.all(12.0),
@@ -39,7 +41,20 @@ class _VideoPlaybackInformation extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text("Player info", style: Theme.of(context).textTheme.titleMedium),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  spacing: 12,
+                  children: [
+                    Text("Player info", style: Theme.of(context).textTheme.titleMedium),
+                    FilterChip(
+                      label: const Text("Live HUD"),
+                      selected: statsHudVisible,
+                      onSelected: (value) {
+                        ref.read(statsOverlayVisibleProvider.notifier).state = value;
+                      },
+                    ),
+                  ],
+                ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4).copyWith(top: 4),
                   child: Opacity(

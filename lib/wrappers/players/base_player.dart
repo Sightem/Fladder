@@ -47,6 +47,7 @@ abstract class BasePlayer {
   Future<void> setForceInternalSubtitles(bool force) async {}
   Future<void> setTemporaryFadeMultiplier(double multiplier) async {}
   Future<void> setAudioEnhancement(AudioEnhancementState enhancement) async {}
+  Future<PlaybackTelemetry?> getPlaybackTelemetry() async => null;
   void applySubtitleSettings(SubtitleSettingsModel settings) {}
 
   Uri? isValidUrl(String input) {

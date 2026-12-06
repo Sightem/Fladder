@@ -535,6 +535,66 @@ class LibMPV extends BasePlayer {
     await _applyAudioFilterChain();
   }
 
+  Future<String?> _readNativeProp(dynamic nativePlayer, String property) async {
+    try {
+      final value = await nativePlayer.getProperty(property);
+      if (value == null) return null;
+      final str = value.toString().trim();
+      return str.isEmpty ? null : str;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<PlaybackTelemetry?> getPlaybackTelemetry() async {
+    final platform = _player?.platform;
+    if (platform is! mpv.NativePlayer) return null;
+    final native = platform as dynamic;
+
+    final values = await Future.wait<String?>([
+      _readNativeProp(native, 'video-codec-name'),
+      _readNativeProp(native, 'video-params/w'),
+      _readNativeProp(native, 'video-params/h'),
+      _readNativeProp(native, 'video-params/pixelformat'),
+      _readNativeProp(native, 'video-params/gamma'),
+      _readNativeProp(native, 'video-params/primaries'),
+      _readNativeProp(native, 'hwdec-current'),
+      _readNativeProp(native, 'estimated-vf-fps'),
+      _readNativeProp(native, 'container-fps'),
+      _readNativeProp(native, 'frame-drop-count'),
+      _readNativeProp(native, 'video-bitrate'),
+      _readNativeProp(native, 'audio-codec-name'),
+      _readNativeProp(native, 'audio-params/channel-count'),
+      _readNativeProp(native, 'audio-params/samplerate'),
+      _readNativeProp(native, 'audio-bitrate'),
+      _readNativeProp(native, 'avsync'),
+      _readNativeProp(native, 'demuxer-cache-duration'),
+    ]);
+
+    double? parseDouble(String? v) => v == null ? null : double.tryParse(v);
+    int? parseInt(String? v) => v == null ? null : int.tryParse(v) ?? double.tryParse(v)?.round();
+
+    return PlaybackTelemetry(
+      videoCodec: values[0],
+      videoWidth: parseInt(values[1]),
+      videoHeight: parseInt(values[2]),
+      pixelFormat: values[3],
+      colorGamma: values[4],
+      colorPrimaries: values[5],
+      hwdec: values[6],
+      fps: parseDouble(values[7]) ?? parseDouble(values[8]),
+      droppedFrames: parseInt(values[9]),
+      videoBitrate: parseDouble(values[10]),
+      audioCodec: values[11],
+      audioChannels: parseInt(values[12]),
+      audioSampleRate: parseInt(values[13]),
+      audioBitrate: parseDouble(values[14]),
+      avSyncSeconds: parseDouble(values[15]),
+      cacheSeconds: parseDouble(values[16]),
+    );
+  }
+
   Future<void> setStartPosition(Duration position) async {
     if (_player?.platform is mpv.NativePlayer) {
       await (_player?.platform as dynamic).setProperty(

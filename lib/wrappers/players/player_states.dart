@@ -72,3 +72,65 @@ class PlayerStream {
     buffer.listen((value) => state.update(buffer: value));
   }
 }
+
+class PlaybackTelemetry {
+  final String? videoCodec;
+  final int? videoWidth;
+  final int? videoHeight;
+  final String? pixelFormat;
+  final String? colorGamma;
+  final String? colorPrimaries;
+  final String? hwdec;
+  final double? fps;
+  final int? droppedFrames;
+  final double? videoBitrate;
+  final String? audioCodec;
+  final int? audioChannels;
+  final int? audioSampleRate;
+  final double? audioBitrate;
+  final double? avSyncSeconds;
+  final double? cacheSeconds;
+
+  const PlaybackTelemetry({
+    this.videoCodec,
+    this.videoWidth,
+    this.videoHeight,
+    this.pixelFormat,
+    this.colorGamma,
+    this.colorPrimaries,
+    this.hwdec,
+    this.fps,
+    this.droppedFrames,
+    this.videoBitrate,
+    this.audioCodec,
+    this.audioChannels,
+    this.audioSampleRate,
+    this.audioBitrate,
+    this.avSyncSeconds,
+    this.cacheSeconds,
+  });
+
+  String? get resolutionLabel {
+    if (videoWidth == null || videoHeight == null || videoWidth! <= 0 || videoHeight! <= 0) {
+      return null;
+    }
+    return '${videoWidth}x$videoHeight';
+  }
+
+  String? get hdrLabel {
+    final gamma = (colorGamma ?? '').toLowerCase();
+    if (gamma.contains('pq') || gamma.contains('2084')) return 'HDR10/PQ';
+    if (gamma.contains('hlg')) return 'HLG';
+    if (gamma.contains('dolby') || gamma.contains('dovi')) return 'Dolby Vision';
+    if (gamma.isNotEmpty) return 'SDR';
+    return null;
+  }
+
+  static String? formatBitrate(double? bps) {
+    if (bps == null || !bps.isFinite || bps <= 0) return null;
+    if (bps >= 1000000) {
+      return '${(bps / 1000000).toStringAsFixed(2)} Mbps';
+    }
+    return '${(bps / 1000).toStringAsFixed(0)} kbps';
+  }
+}
