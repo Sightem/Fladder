@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:fladder/providers/seerr_service_provider.dart';
+import 'package:fladder/providers/settings/network_settings_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/seerr/seerr_chopper_service.dart';
 import 'package:fladder/seerr/seerr_json_converter.dart';
 import 'package:fladder/util/fladder_config.dart';
+import 'package:fladder/util/network_http_config.dart';
 import 'package:fladder/util/seerr_http_client.dart'
     if (dart.library.js_interop) 'package:fladder/util/seerr_http_client_web.dart';
 
@@ -57,15 +59,18 @@ class SeerrRequest implements Interceptor {
     if (serverUrl == null || serverUrl.isEmpty) {
       throw const HttpException('Seerr server not configured');
     }
+    NetworkHttpConfig.registerServerUrl(serverUrl);
 
     final apiKey = creds?.apiKey.trim() ?? '';
     final cookie = creds?.sessionCookie.trim() ?? '';
 
     final authHeaders = _authHeaders(apiKey: apiKey, cookie: cookie);
-    final customHeaders = {
-      ...?creds?.customHeaders,
-    };
-    final headers = {...authHeaders, ...customHeaders};
+    final globalHeaders = ref.read(networkSettingsProvider).customHeaders;
+    final combinedCustom = NetworkHttpConfig.mergeHeaders(
+      globalHeaders,
+      creds?.customHeaders ?? const <String, String>{},
+    );
+    final headers = NetworkHttpConfig.mergeHeaders(authHeaders, combinedCustom);
     final apiBaseUri = Uri.parse(serverUrl);
 
     Uri resolvedRequestUri;

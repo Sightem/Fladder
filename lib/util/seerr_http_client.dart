@@ -1,3 +1,5 @@
 import 'package:http/http.dart' as http;
 
-http.Client createSeerrHttpClient() => http.Client();
+import 'package:fladder/util/http_overrides_helper.dart';
+
+http.Client createSeerrHttpClient() => createFladderHttpClient();

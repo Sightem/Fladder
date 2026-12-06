@@ -12,12 +12,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fladder/models/settings/arguments_model.dart';
 import 'package:fladder/providers/crash_log_provider.dart';
+import 'package:fladder/providers/settings/network_settings_provider.dart';
 import 'package:fladder/providers/shared_provider.dart';
 import 'package:fladder/src/video_player_helper.g.dart';
 import 'package:fladder/util/application_info.dart';
 import 'package:fladder/util/custom_cache_manager.dart';
 import 'package:fladder/util/fladder_config.dart';
+import 'package:fladder/util/http_overrides_helper.dart';
 import 'package:fladder/util/low_resource_detection.dart';
+import 'package:fladder/util/network_http_config.dart';
 import 'package:fladder/util/string_extensions.dart';
 import 'package:fladder/util/svg_utils.dart';
 
@@ -57,6 +60,10 @@ Future<AppBootstrapResult> bootstrapApplication(List<String> args) async {
   await SvgUtils.preCacheSVGs();
 
   final sharedPreferences = await SharedPreferences.getInstance();
+  final initialNetworkSettings = NetworkSettingsState.fromSharedPreferences(sharedPreferences);
+  NetworkHttpConfig.customHeaders = initialNetworkSettings.customHeaders;
+  applyTlsTrustOverride(allowSelfSignedCerts: initialNetworkSettings.allowSelfSignedCerts);
+
   final leanBackEnabled = await resolveLeanBackEnabled() || _storedLeanBackMode(sharedPreferences);
   final lowResourceDevice = await resolveLowResourceDevice();
 

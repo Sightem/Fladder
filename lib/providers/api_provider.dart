@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:http/http.dart' as http;
 import 'package:punycoder/punycoder.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -14,6 +13,8 @@ import 'package:fladder/providers/auth_provider.dart';
 import 'package:fladder/providers/connectivity_provider.dart';
 import 'package:fladder/providers/service_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
+import 'package:fladder/util/http_overrides_helper.dart';
+import 'package:fladder/util/network_http_config.dart';
 part 'api_provider.g.dart';
 
 final serverUrlProvider = StateProvider<String?>((ref) {
@@ -32,27 +33,39 @@ final serverUrlProvider = StateProvider<String?>((ref) {
     newUrl = null;
   }
 
-  return normalizeUrl(newUrl ?? "");
+  final resolved = normalizeUrl(newUrl ?? "");
+  NetworkHttpConfig.registerServerUrl(userCredentials?.url);
+  NetworkHttpConfig.registerServerUrl(userCredentials?.localUrl);
+  NetworkHttpConfig.registerServerUrl(tempUrl);
+  NetworkHttpConfig.registerServerUrl(resolved);
+  return resolved;
 });
 
 @Riverpod(keepAlive: true)
 class JellyApi extends _$JellyApi {
   @override
   JellyService build() {
+    final httpClient = createFladderHttpClient();
     final api = JellyfinOpenApi.create(
+      httpClient: httpClient,
       interceptors: [
         JellyRequest(ref),
         JellyResponse(ref),
         HttpLoggingInterceptor(level: Level.basic),
       ],
     );
-    ref.onDispose(api.client.dispose);
+    ref.onDispose(() {
+      api.client.dispose();
+      httpClient.close();
+    });
     return JellyService(ref, api);
   }
 }
 
 JellyfinOpenApi createJellyfinApiForAccount(Ref ref, String baseUrl, Map<String, String> headers) {
+  NetworkHttpConfig.registerServerUrl(baseUrl);
   return JellyfinOpenApi.create(
+    httpClient: createFladderHttpClient(),
     interceptors: [
       _TempJellyRequest(baseUrl: baseUrl, headers: headers),
       JellyResponse(ref),
@@ -96,6 +109,7 @@ class JellyRequest implements Interceptor {
     if (serverUrl == null || serverUrl.isEmpty) {
       throw const HttpException('No server URL provided');
     }
+    NetworkHttpConfig.registerServerUrl(serverUrl);
 
     // Use current logged in user otherwise use the authProvider
     final loginModel = ref.read(userProvider)?.credentials ?? ref.read(authProvider).serverLoginModel?.tempCredentials;
@@ -159,13 +173,17 @@ String normalizeUrl(String url) {
 }
 
 Future<String?> _probeUrl(String baseUrl, String endpoint) async {
+  NetworkHttpConfig.registerServerUrl(baseUrl);
+  final client = createFladderHttpClient(attachCustomHeadersAlways: true);
   try {
-    await http.head(Uri.parse('$baseUrl$endpoint')).timeout(const Duration(seconds: 5));
+    await client.head(Uri.parse('$baseUrl$endpoint')).timeout(const Duration(seconds: 5));
     // Any HTTP response (including 4xx/5xx) means the server is reachable at this URL.
     // This only acts as scheme detection, not as health check.
     return baseUrl;
   } catch (e) {
     log('Probe failed for $baseUrl$endpoint: $e');
+  } finally {
+    client.close();
   }
   return null;
 }

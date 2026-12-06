@@ -11,6 +11,7 @@ import 'package:fladder/models/account_model.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/auth_provider.dart';
 import 'package:fladder/providers/seerr_api_provider.dart';
+import 'package:fladder/providers/settings/network_settings_provider.dart';
 import 'package:fladder/providers/shared_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
@@ -20,6 +21,7 @@ import 'package:fladder/screens/login/login_user_grid.dart';
 import 'package:fladder/screens/login/widgets/advanced_login_options_dialog.dart';
 import 'package:fladder/screens/login/widgets/connect_link_dialog.dart';
 import 'package:fladder/screens/login/widgets/discover_servers_widget.dart';
+import 'package:fladder/screens/settings/widgets/network_security_dialog.dart';
 import 'package:fladder/screens/shared/animated_fade_size.dart';
 import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/screens/shared/outlined_text_field.dart';
@@ -104,6 +106,9 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
     final hasBaseUrl = ref.watch(authProvider.select((value) => value.hasBaseUrl));
     final urlError = ref.watch(authProvider.select((value) => value.errorMessage));
     final hasQuickConnect = ref.watch(authProvider.select((value) => value.serverLoginModel?.hasQuickConnect ?? false));
+    final networkSettings = ref.watch(networkSettingsProvider);
+    final hasNetworkOverrides =
+        networkSettings.allowSelfSignedCerts || networkSettings.customHeaders.isNotEmpty;
 
     ref.listen(
       authProvider.select((value) => value.serverLoginModel),
@@ -150,6 +155,25 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
               AspectRatio(
                 aspectRatio: 1,
                 child: Tooltip(
+                  message: 'Network & Security (TLS / Headers)',
+                  waitDuration: const Duration(seconds: 1),
+                  child: IconButton.filledTonal(
+                    style: hasNetworkOverrides
+                        ? IconButton.styleFrom(
+                            backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                            foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
+                          )
+                        : null,
+                    onPressed: () => showNetworkSecurityDialog(context),
+                    icon: const Icon(
+                      IconsaxPlusLinear.security_user,
+                    ),
+                  ),
+                ),
+              ),
+              AspectRatio(
+                aspectRatio: 1,
+                child: Tooltip(
                   message: context.localized.retrievePublicListOfUsers,
                   waitDuration: const Duration(seconds: 1),
                   child: IconButton.filled(
@@ -166,6 +190,7 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
         if (serverCredentials == null)
           Column(
             mainAxisSize: MainAxisSize.max,
+            spacing: 8,
             children: [
               DiscoverServersWidget(
                 serverCredentials: otherCredentials,
@@ -185,6 +210,15 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
                     const SizedBox(width: 8),
                     const Icon(IconsaxPlusBold.link_square),
                   ],
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => showNetworkSecurityDialog(context),
+                icon: const Icon(IconsaxPlusLinear.security_user, size: 18),
+                label: Text(
+                  hasNetworkOverrides
+                      ? 'Network & Security (Configured)'
+                      : 'Network & Security (TLS / Headers)',
                 ),
               ),
             ],

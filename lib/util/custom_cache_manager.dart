@@ -3,12 +3,19 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+
+import 'package:fladder/util/http_overrides_helper.dart';
 
 class CustomCacheManager {
   static const key = 'customCacheKey';
   static const largeArtKey = 'customCacheKeyLargeArt';
   static const shortLivedKey = 'customCacheKeyShortLived';
+
+  static final http.Client _httpClient = createFladderHttpClient(
+    attachCustomHeadersForRegisteredOrigins: true,
+  );
 
   /// Posters, logos and avatars. Keys embed Jellyfin's image tag, so a changed
   /// image always gets a new key and long retention is safe.
@@ -16,7 +23,7 @@ class CustomCacheManager {
     key,
     stalePeriod: const Duration(days: 60),
     maxNrOfCacheObjects: 5000,
-    fileService: HttpFileService(),
+    fileService: HttpFileService(httpClient: _httpClient),
   );
 
   /// Backdrops, thumbs and original-size images. Kept apart so a few large
@@ -25,7 +32,7 @@ class CustomCacheManager {
     largeArtKey,
     stalePeriod: const Duration(days: 30),
     maxNrOfCacheObjects: 250,
-    fileService: HttpFileService(),
+    fileService: HttpFileService(httpClient: _httpClient),
   );
 
   /// Images whose cache key carries no image tag: chapter images and Seerr
@@ -36,7 +43,7 @@ class CustomCacheManager {
     shortLivedKey,
     stalePeriod: const Duration(days: 14),
     maxNrOfCacheObjects: 1000,
-    fileService: HttpFileService(),
+    fileService: HttpFileService(httpClient: _httpClient),
   );
 
   static CacheManager instance = CacheManager(_posterConfig);

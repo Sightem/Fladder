@@ -7,7 +7,9 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:xid/xid.dart';
 
 import 'package:fladder/providers/arguments_provider.dart';
+import 'package:fladder/providers/settings/network_settings_provider.dart';
 import 'package:fladder/util/application_info.dart';
+import 'package:fladder/util/network_http_config.dart';
 import 'package:fladder/util/string_extensions.dart';
 
 part 'credentials_model.freezed.dart';
@@ -37,11 +39,16 @@ abstract class CredentialsModel with _$CredentialsModel {
           : (leanbackMode ? "${application.platform.name.capitalize()} TV" : application.platform.name.capitalize()),
       _ => !kIsWeb ? application.platform.name.capitalize() : "${application.platform.name.capitalize()} Web",
     };
-    final headers = {
+    final headers = <String, String>{
       'authorization':
-          'MediaBrowser Token="$token", Client="${application.name}", Device="$os", DeviceId="$deviceId", Version="${application.version}"'
+          'MediaBrowser Token="$token", Client="${application.name}", Device="$os", DeviceId="$deviceId", Version="${application.version}"',
     };
-    return headers;
+    final customHeaders = ref.read(networkSettingsProvider).customHeaders;
+    if (customHeaders.isEmpty) return headers;
+    return NetworkHttpConfig.mergeJellyfinAuthHeaders(
+      jellyfinAuthHeaders: headers,
+      customHeaders: customHeaders,
+    );
   }
 
   factory CredentialsModel.fromJson(Map<String, dynamic> json) => _$CredentialsModelFromJson(json);

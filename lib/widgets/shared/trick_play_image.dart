@@ -9,6 +9,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:fladder/models/items/trick_play_model.dart';
+import 'package:fladder/util/http_overrides_helper.dart';
+
+final http.Client _trickPlayHttpClient = createFladderHttpClient(
+  attachCustomHeadersForRegisteredOrigins: true,
+);
 
 class TrickPlayImage extends ConsumerStatefulWidget {
   final TrickPlayModel trickPlay;
@@ -81,7 +86,7 @@ class _TrickPlayImageState extends ConsumerState<TrickPlayImage> {
   }
 
   Future<void> loadNetworkImage(String url) async {
-    final http.Response response = await http.get(Uri.parse(url));
+    final http.Response response = await _trickPlayHttpClient.get(Uri.parse(url));
     if (response.statusCode == 200) {
       await _decodeImage(url, response.bodyBytes);
     } else {

@@ -5,13 +5,14 @@ import 'dart:developer';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/services/local_network_permission.dart';
+import 'package:fladder/util/http_overrides_helper.dart';
+import 'package:fladder/util/network_http_config.dart';
 
 part 'connectivity_provider.g.dart';
 
@@ -223,6 +224,8 @@ class ConnectivityStatus extends _$ConnectivityStatus {
 
 Future<PublicSystemInfo?> fetchSystemInfoDynamic(String baseUrl) async {
   if (baseUrl.isEmpty) return null;
+  NetworkHttpConfig.registerServerUrl(baseUrl);
+  final client = createFladderHttpClient(attachCustomHeadersAlways: true);
   try {
     final uri = buildServerUriFromBase(baseUrl, pathSegments: const ['System', 'Info', 'Public']);
     if (uri == null) return null;
@@ -230,7 +233,7 @@ Future<PublicSystemInfo?> fetchSystemInfoDynamic(String baseUrl) async {
     // 5s rather than 2s: this now guards the remote URL too, and a cold server
     // or a slow link routinely needs more than two seconds. Timing out here
     // is what commits offline, so the budget has to be generous.
-    final response = await http.get(uri).timeout(const Duration(seconds: 5));
+    final response = await client.get(uri).timeout(const Duration(seconds: 5));
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return PublicSystemInfo.fromJson(jsonDecode(response.body));
@@ -239,5 +242,7 @@ Future<PublicSystemInfo?> fetchSystemInfoDynamic(String baseUrl) async {
   } catch (e) {
     log(e.toString());
     return null;
+  } finally {
+    client.close();
   }
 }

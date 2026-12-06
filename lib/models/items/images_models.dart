@@ -14,6 +14,7 @@ import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
 import 'package:fladder/providers/image_provider.dart';
 import 'package:fladder/util/custom_cache_manager.dart';
 import 'package:fladder/util/image_sizing.dart';
+import 'package:fladder/util/network_http_config.dart';
 
 const _defaultBackDrop = Size(2000, 2000);
 const _defaultThumb = Size(1200, 1200);
@@ -380,7 +381,11 @@ class ImageData {
   ImageProvider get nonCachedImageProvider {
     if (path.startsWith("http")) {
       final separator = path.contains('?') ? '&' : '?';
-      return NetworkImage('$path${separator}nocache=${DateTime.now().microsecondsSinceEpoch}');
+      final headers = NetworkHttpConfig.headersForUri(Uri.tryParse(path));
+      return NetworkImage(
+        '$path${separator}nocache=${DateTime.now().microsecondsSinceEpoch}',
+        headers: headers.isEmpty ? null : headers,
+      );
     } else {
       return Image.file(
         key: Key(key),
