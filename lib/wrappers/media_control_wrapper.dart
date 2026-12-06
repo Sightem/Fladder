@@ -31,6 +31,7 @@ import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/subtitle_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/sleep_timer_provider.dart';
+import 'package:fladder/providers/video_picture_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/providers/window_title_provider.dart';
 import 'package:fladder/src/video_player_helper.g.dart' hide PlaybackState;
@@ -193,6 +194,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
       lowResourceMode: ref.read(lowResourceModeProvider),
     );
     await newPlayer.setAudioEnhancement(ref.read(audioEnhancementProvider));
+    await newPlayer.setVideoPictureSettings(ref.read(videoPictureProvider));
     _initPlayer();
     _subscribePlayerState();
   }
@@ -700,6 +702,9 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     await _player?.setAudioOnlyMode(enabled);
     await reassertWakelock();
   }
+
+  Future<void> setVideoPictureSettings(VideoPictureSettings settings) async =>
+      _player?.setVideoPictureSettings(settings);
 
   Future<PlaybackTelemetry?> getPlaybackTelemetry() async => _player?.getPlaybackTelemetry();
 

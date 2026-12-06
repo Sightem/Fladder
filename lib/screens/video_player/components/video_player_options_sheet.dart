@@ -20,12 +20,14 @@ import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/sleep_timer_provider.dart';
 import 'package:fladder/providers/smart_rewind_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
+import 'package:fladder/providers/video_picture_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/collections/add_to_collection.dart';
 import 'package:fladder/screens/metadata/info_screen.dart';
 import 'package:fladder/screens/playlists/add_to_playlists.dart';
 import 'package:fladder/screens/video_player/components/video_player_audio_enhancement_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_player_chapters.dart';
+import 'package:fladder/screens/video_player/components/video_player_picture_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_player_quality_controls.dart';
 import 'package:fladder/screens/video_player/components/video_player_queue.dart';
 import 'package:fladder/screens/video_player/components/video_player_sleep_timer_dialog.dart';
@@ -211,6 +213,15 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
               showSleepTimerDialog(context);
             },
           ),
+          if (isLibMpv)
+            SpacedListTile(
+              title: const Text("Picture & filters"),
+              content: Text(ref.watch(videoPictureProvider).summaryLabel),
+              onTap: () {
+                Navigator.of(context).pop();
+                showVideoPictureDialog(context);
+              },
+            ),
           if (isLibMpv)
             SpacedListTile(
               title: const Text("Audio enhancement"),

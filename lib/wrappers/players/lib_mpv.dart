@@ -21,6 +21,7 @@ import 'package:fladder/models/settings/subtitle_settings_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/audio_enhancement_provider.dart';
 import 'package:fladder/providers/settings/subtitle_settings_provider.dart';
+import 'package:fladder/providers/video_picture_provider.dart';
 import 'package:fladder/screens/video_player/video_player.dart' as video_screen;
 import 'package:fladder/util/subtitle_position_calculator.dart';
 import 'package:fladder/wrappers/players/base_player.dart';
@@ -548,6 +549,27 @@ class LibMPV extends BasePlayer {
     try {
       await (platform as dynamic).setProperty('vid', enabled ? 'no' : 'auto');
     } catch (_) {}
+  }
+
+  @override
+  Future<void> setVideoPictureSettings(VideoPictureSettings settings) async {
+    final platform = _player?.platform;
+    if (platform is! mpv.NativePlayer) return;
+    final native = platform as dynamic;
+    final props = <String, String>{
+      'brightness': '${settings.brightness}',
+      'contrast': '${settings.contrast}',
+      'saturation': '${settings.saturation}',
+      'gamma': '${settings.gamma}',
+      'hue': '${settings.hue}',
+      'deband': settings.deband ? 'yes' : 'no',
+      'deinterlace': settings.deinterlace ? 'yes' : 'auto',
+    };
+    for (final entry in props.entries) {
+      try {
+        await native.setProperty(entry.key, entry.value);
+      } catch (_) {}
+    }
   }
 
   Future<String?> _readNativeProp(dynamic nativePlayer, String property) async {
