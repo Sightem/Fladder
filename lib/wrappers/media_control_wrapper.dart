@@ -23,6 +23,7 @@ import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/playback/playback_queue_state.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/api_provider.dart';
+import 'package:fladder/providers/audio_enhancement_provider.dart';
 import 'package:fladder/providers/audio_lyrics_provider.dart';
 import 'package:fladder/providers/live_tv_provider.dart';
 import 'package:fladder/providers/low_resource_provider.dart';
@@ -191,6 +192,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
       ref.read(videoPlayerSettingsProvider),
       lowResourceMode: ref.read(lowResourceModeProvider),
     );
+    await newPlayer.setAudioEnhancement(ref.read(audioEnhancementProvider));
     _initPlayer();
     _subscribePlayerState();
   }
@@ -687,6 +689,9 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   Future<void> setTemporaryFadeMultiplier(double multiplier) async =>
       _player?.setTemporaryFadeMultiplier(multiplier);
+
+  Future<void> setAudioEnhancement(AudioEnhancementState enhancement) async =>
+      _player?.setAudioEnhancement(enhancement);
 
   Future<void> setVolume(double volume) async {
     //Do not set volume on Android/iOS since we use the system volume for that.

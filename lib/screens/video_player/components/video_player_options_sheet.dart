@@ -14,6 +14,7 @@ import 'package:fladder/models/playback/offline_playback_model.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/playback/transcode_playback_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
+import 'package:fladder/providers/audio_enhancement_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/sleep_timer_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
@@ -21,6 +22,7 @@ import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/collections/add_to_collection.dart';
 import 'package:fladder/screens/metadata/info_screen.dart';
 import 'package:fladder/screens/playlists/add_to_playlists.dart';
+import 'package:fladder/screens/video_player/components/video_player_audio_enhancement_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_player_chapters.dart';
 import 'package:fladder/screens/video_player/components/video_player_quality_controls.dart';
 import 'package:fladder/screens/video_player/components/video_player_queue.dart';
@@ -72,6 +74,7 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
     final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
     final chapters = ref.watch(playBackModel.select((value) => value?.chapters)) ?? [];
     final sleepTimer = ref.watch(sleepTimerProvider);
+    final audioEnhancement = ref.watch(audioEnhancementProvider);
     final isLibMpv = ref.watch(videoPlayerProvider.select((value) => value.backend)) == PlayerOptions.libMPV;
     final audioDelay = ref.watch(audioDelayOffsetProvider);
     final subOffset = ref.watch(subtitleTimingOffsetProvider);
@@ -188,6 +191,15 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
               showSleepTimerDialog(context);
             },
           ),
+          if (isLibMpv)
+            SpacedListTile(
+              title: const Text("Audio enhancement"),
+              content: Text(audioEnhancement.summaryLabel),
+              onTap: () {
+                Navigator.of(context).pop();
+                showAudioEnhancementDialog(context);
+              },
+            ),
           if (isLibMpv)
             SpacedListTile(
               title: const Text("Audio & subtitle sync"),

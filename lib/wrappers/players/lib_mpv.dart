@@ -19,6 +19,7 @@ import 'package:fladder/models/items/media_streams_model.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/settings/subtitle_settings_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
+import 'package:fladder/providers/audio_enhancement_provider.dart';
 import 'package:fladder/providers/settings/subtitle_settings_provider.dart';
 import 'package:fladder/screens/video_player/video_player.dart' as video_screen;
 import 'package:fladder/util/subtitle_position_calculator.dart';
@@ -39,6 +40,8 @@ class LibMPV extends BasePlayer {
   Stream<PlayerState> get stateStream => _stateController.stream;
 
   bool _replayGainFallbackLogged = false;
+  String _replayGainAf = '';
+  AudioEnhancementState _audioEnhancement = const AudioEnhancementState();
   VideoPlayerSettingsModel _settings = VideoPlayerSettingsModel();
   bool _lowResourceMode = false;
 
@@ -474,11 +477,8 @@ class LibMPV extends BasePlayer {
     final nativePlayer = player!.platform as dynamic;
 
     if (!_settings.enableReplayGain) {
-      try {
-        await nativePlayer.setProperty('af', '');
-      } catch (_) {
-        // Best effort clear.
-      }
+      _replayGainAf = '';
+      await _applyAudioFilterChain(targetPlayer: player);
       return;
     }
 
@@ -490,21 +490,49 @@ class LibMPV extends BasePlayer {
       await nativePlayer.setProperty('replaygain-clip', 'yes');
       await nativePlayer.setProperty('replaygain-fallback', '$replayGainFallbackDb');
       await nativePlayer.setProperty('replaygain-preamp', '$replayGainOffsetDb');
-      await nativePlayer.setProperty('af', '');
+      _replayGainAf = '';
       _replayGainFallbackLogged = false;
+      await _applyAudioFilterChain(targetPlayer: player);
     } catch (error, stackTrace) {
       if (!_replayGainFallbackLogged) {
         log('ReplayGain unsupported by current mpv backend, falling back to loudnorm. $error\n$stackTrace');
       }
       _replayGainFallbackLogged = true;
 
-      try {
-        final gainFilter = ',volume=${replayGainFallbackDb}dB';
-        await nativePlayer.setProperty('af', 'format=stereo,loudnorm$gainFilter');
-      } catch (fallbackError, fallbackStackTrace) {
-        log('Unable to set loudnorm fallback filter. $fallbackError\n$fallbackStackTrace');
-      }
+      final gainFilter = ',volume=${replayGainFallbackDb}dB';
+      _replayGainAf = 'format=stereo,loudnorm$gainFilter';
+      await _applyAudioFilterChain(targetPlayer: player);
     }
+  }
+
+  Future<void> _applyAudioFilterChain({mpv.Player? targetPlayer}) async {
+    final player = targetPlayer ?? _player;
+    if (player?.platform is! mpv.NativePlayer) return;
+    final nativePlayer = player!.platform as dynamic;
+
+    final parts = <String>[
+      if (_replayGainAf.isNotEmpty) _replayGainAf,
+      if (_audioEnhancement.mpvFilterChain.isNotEmpty) _audioEnhancement.mpvFilterChain,
+    ];
+    final chain = parts.join(',');
+    try {
+      await nativePlayer.setProperty('af', chain);
+    } catch (error, stackTrace) {
+      log('Unable to set audio filter chain "$chain", trying fallback. $error\n$stackTrace');
+      final fallbackParts = <String>[
+        if (_replayGainAf.isNotEmpty) _replayGainAf,
+        if (_audioEnhancement.mpvFallbackFilterChain.isNotEmpty) _audioEnhancement.mpvFallbackFilterChain,
+      ];
+      try {
+        await nativePlayer.setProperty('af', fallbackParts.join(','));
+      } catch (_) {}
+    }
+  }
+
+  @override
+  Future<void> setAudioEnhancement(AudioEnhancementState enhancement) async {
+    _audioEnhancement = enhancement;
+    await _applyAudioFilterChain();
   }
 
   Future<void> setStartPosition(Duration position) async {
