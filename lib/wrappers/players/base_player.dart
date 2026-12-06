@@ -51,6 +51,7 @@ abstract class BasePlayer {
   Future<void> setAudioEnhancement(AudioEnhancementState enhancement) async {}
   Future<void> setAudioOnlyMode(bool enabled) async {}
   Future<void> setVideoPictureSettings(VideoPictureSettings settings) async {}
+  Future<void> setAbLoop(Duration? start, Duration? end) async {}
   Future<PlaybackTelemetry?> getPlaybackTelemetry() async => null;
   void applySubtitleSettings(SubtitleSettingsModel settings) {}
 

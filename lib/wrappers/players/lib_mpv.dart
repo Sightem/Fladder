@@ -375,6 +375,7 @@ class LibMPV extends BasePlayer {
     if (_audioOnlyMode) {
       await setAudioOnlyMode(false);
     }
+    await setAbLoop(null, null);
 
     await _player?.setVolume(_preferredVolume);
     await setStartPosition(startPosition);
@@ -570,6 +571,17 @@ class LibMPV extends BasePlayer {
         await native.setProperty(entry.key, entry.value);
       } catch (_) {}
     }
+  }
+
+  @override
+  Future<void> setAbLoop(Duration? start, Duration? end) async {
+    final platform = _player?.platform;
+    if (platform is! mpv.NativePlayer) return;
+    final native = platform as dynamic;
+    try {
+      await native.setProperty('ab-loop-a', start != null ? '${start.inMilliseconds / 1000}' : 'no');
+      await native.setProperty('ab-loop-b', end != null ? '${end.inMilliseconds / 1000}' : 'no');
+    } catch (_) {}
   }
 
   Future<String?> _readNativeProp(dynamic nativePlayer, String property) async {
@@ -838,6 +850,7 @@ class LibMPV extends BasePlayer {
     if (_audioOnlyMode) {
       unawaited(setAudioOnlyMode(false));
     }
+    unawaited(setAbLoop(null, null));
     unawaited(_audioSession?.setActive(false));
     return _player?.stop();
   }

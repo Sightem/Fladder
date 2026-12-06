@@ -706,6 +706,8 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   Future<void> setVideoPictureSettings(VideoPictureSettings settings) async =>
       _player?.setVideoPictureSettings(settings);
 
+  Future<void> setAbLoop(Duration? start, Duration? end) async => _player?.setAbLoop(start, end);
+
   Future<PlaybackTelemetry?> getPlaybackTelemetry() async => _player?.getPlaybackTelemetry();
 
   Future<void> setVolume(double volume) async {

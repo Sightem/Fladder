@@ -17,6 +17,7 @@ import 'package:fladder/providers/low_resource_provider.dart';
 import 'package:fladder/providers/series_track_memory_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
+import 'package:fladder/providers/video_bookmarks_provider.dart';
 import 'package:fladder/wrappers/media_control_wrapper.dart';
 
 final mediaPlaybackProvider = StateProvider<MediaPlaybackModel>((ref) => MediaPlaybackModel());
@@ -164,6 +165,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     ref.read(audioDelayOffsetProvider.notifier).state = Duration.zero;
     ref.read(secondarySubtitleProvider.notifier).state = null;
     ref.read(audioOnlyModeProvider.notifier).state = false;
+    ref.read(abLoopProvider.notifier).clear();
 
     final useMinimizedPlayer =
         model.item.type == FladderItemType.audio || model.mediaStreams?.videoStreams.isEmpty == true;

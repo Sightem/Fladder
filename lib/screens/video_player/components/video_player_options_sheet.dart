@@ -20,12 +20,14 @@ import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/sleep_timer_provider.dart';
 import 'package:fladder/providers/smart_rewind_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
+import 'package:fladder/providers/video_bookmarks_provider.dart';
 import 'package:fladder/providers/video_picture_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/collections/add_to_collection.dart';
 import 'package:fladder/screens/metadata/info_screen.dart';
 import 'package:fladder/screens/playlists/add_to_playlists.dart';
 import 'package:fladder/screens/video_player/components/video_player_audio_enhancement_dialog.dart';
+import 'package:fladder/screens/video_player/components/video_player_bookmarks_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_player_chapters.dart';
 import 'package:fladder/screens/video_player/components/video_player_picture_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_player_quality_controls.dart';
@@ -203,6 +205,20 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
             onTap: () {
               Navigator.of(context).pop();
               ref.read(smartRewindProvider.notifier).trigger();
+            },
+          ),
+          SpacedListTile(
+            title: const Text("Bookmarks & A-B loop"),
+            content: Text(() {
+              final count = ref.watch(videoBookmarksProvider)[currentItem?.id]?.length ?? 0;
+              final loopActive = ref.watch(abLoopProvider).isActive;
+              if (loopActive && count > 0) return 'A-B • $count';
+              if (loopActive) return 'A-B';
+              return count > 0 ? '$count' : 'None';
+            }()),
+            onTap: () {
+              Navigator.of(context).pop();
+              showVideoBookmarksDialog(context);
             },
           ),
           SpacedListTile(
