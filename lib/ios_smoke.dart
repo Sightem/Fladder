@@ -36,6 +36,9 @@ Future<void> main() async {
       if (op == 'start') {
         final ok = await pip.enter();
         File('$dir/manual').writeAsStringSync('$ok');
+      } else if (op == 'arm') {
+        final armed = await pip.enable(aspectWidth: 16, aspectHeight: 9, autoEnter: true);
+        File('$dir/armed').writeAsStringSync('$armed');
       } else if (op == 'stop') {
         await pip.disable();
       }

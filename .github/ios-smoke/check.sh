@@ -45,6 +45,18 @@ if grep -q 'supported=true' "$data/ready"; then
   returned_pid="$(xcrun simctl launch "$id" "$app" | awk '{print $NF}')"
   [[ "$returned_pid" == "$original_pid" ]]
   echo stop > "$data/command"
+  for i in {1..12}; do grep -q 'state false' "$data/events" && break; sleep 1; done
+  grep -q 'state false' "$data/events"
+  echo arm > "$data/command"
+  for i in {1..12}; do [[ -f "$data/armed" ]] && break; sleep 1; done
+  grep -q true "$data/armed"
+  moving_video 'inline before automatic PiP'
+  xcrun simctl launch "$id" com.apple.Preferences
+  moving_video 'automatic PiP over Settings'
+  [[ "$(grep -c 'state true' "$data/events")" -ge 2 ]]
+  returned_pid="$(xcrun simctl launch "$id" "$app" | awk '{print $NF}')"
+  [[ "$returned_pid" == "$original_pid" ]]
+  echo stop > "$data/command"
   sleep 2
 else
   echo "AVKit reported PiP unavailable on this simulator"

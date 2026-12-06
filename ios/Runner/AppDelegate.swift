@@ -10,15 +10,6 @@ import workmanager_apple
   ) -> Bool {
     UNUserNotificationCenter.current().delegate = self
 
-    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) {
-      granted, error in
-      if granted {
-        print("Notification permission granted for debug handler")
-      } else if let error = error {
-        print("Error requesting notification permission: \(error)")
-      }
-    }
-
     WorkmanagerDebug.setCurrent(NotificationDebugHandler())
 
     WorkmanagerPlugin.registerBGProcessingTask(

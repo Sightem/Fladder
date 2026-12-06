@@ -15,6 +15,7 @@ import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/playback/transcode_playback_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/audio_enhancement_provider.dart';
+import 'package:fladder/providers/pip_provider.dart';
 import 'package:fladder/providers/series_track_memory_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/sleep_timer_provider.dart';
@@ -49,6 +50,17 @@ import 'package:fladder/widgets/shared/fladder_slider.dart';
 import 'package:fladder/widgets/shared/item_actions.dart';
 import 'package:fladder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:fladder/widgets/shared/spaced_list_tile.dart';
+import 'package:fladder/wrappers/pip_manager.dart';
+
+Future<bool> enterPlayerPip(BuildContext context, WidgetRef ref) async {
+  final started = await ref.read(pipManagerProvider).enter();
+  if (!started && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.localized.pictureInPictureNotSupported)),
+    );
+  }
+  return started;
+}
 
 Future<void> showVideoPlayerOptions(BuildContext context, Function() minimizePlayer) {
   return showBottomSheetPill(
@@ -125,6 +137,16 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
           const SizedBox(height: 12),
           const Divider(height: 1),
           const SizedBox(height: 12),
+          if (pipPlatformSupported && MediaQuery.orientationOf(context) == Orientation.portrait &&
+              AdaptiveLayout.layoutOf(context) == ViewSize.phone)
+            ListTile(
+              leading: const Icon(IconsaxPlusLinear.screenmirroring),
+              title: Text(context.localized.pictureInPictureTitle),
+              onTap: () async {
+                final started = await enterPlayerPip(context, ref);
+                if (started && context.mounted) Navigator.of(context).pop();
+              },
+            ),
           if (!AdaptiveLayout.of(context).isDesktop)
             ListTile(
               title: Row(

@@ -13,7 +13,7 @@ bool get pipPlatformSupported {
 abstract class PipClient {
   Future<bool> isSupported();
   Future<bool> isAutoEnterSupported();
-  Future<void> setup({
+  Future<bool> setup({
     required double aspectWidth,
     required double aspectHeight,
     required bool autoEnterEnabled,
@@ -54,12 +54,12 @@ class _AndroidPipClient implements PipClient {
   Future<bool> isAutoEnterSupported() => _pip.isAutoEnterSupported();
 
   @override
-  Future<void> setup({
+  Future<bool> setup({
     required double aspectWidth,
     required double aspectHeight,
     required bool autoEnterEnabled,
   }) async {
-    await _pip.setup(PipOptions(
+    return _pip.setup(PipOptions(
       autoEnterEnabled: autoEnterEnabled,
       aspectRatioX: aspectWidth.toInt(),
       aspectRatioY: aspectHeight.toInt(),
@@ -167,16 +167,16 @@ class _IosPipClient implements PipClient {
   }
 
   @override
-  Future<void> setup({
+  Future<bool> setup({
     required double aspectWidth,
     required double aspectHeight,
     required bool autoEnterEnabled,
   }) async {
-    await _channel.invokeMethod<bool>('setup', <String, Object>{
+    return await _channel.invokeMethod<bool>('setup', <String, Object>{
       'aspectWidth': aspectWidth,
       'aspectHeight': aspectHeight,
       'autoEnterEnabled': autoEnterEnabled,
-    });
+    }) ?? false;
   }
 
   @override
@@ -278,12 +278,11 @@ class PipManager {
   }) async {
     if (!await _ensureSupported()) return false;
     final autoEnterAllowed = autoEnter && await _client.isAutoEnterSupported();
-    await _client.setup(
+    return _client.setup(
       aspectWidth: aspectWidth,
       aspectHeight: aspectHeight,
       autoEnterEnabled: autoEnterAllowed,
     );
-    return true;
   }
 
   Future<void> disable() async {

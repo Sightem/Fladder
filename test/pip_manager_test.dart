@@ -6,6 +6,7 @@ class _FakePipClient implements PipClient {
   bool supported = true;
   bool autoEnterSupported = true;
   bool startResult = true;
+  bool setupResult = true;
 
   final List<PipOptionsSnapshot> setupCalls = [];
   final List<PlaybackStateSnapshot> playbackStateCalls = [];
@@ -30,12 +31,13 @@ class _FakePipClient implements PipClient {
   Future<bool> isAutoEnterSupported() async => autoEnterSupported;
 
   @override
-  Future<void> setup({
+  Future<bool> setup({
     required double aspectWidth,
     required double aspectHeight,
     required bool autoEnterEnabled,
   }) async {
     setupCalls.add(PipOptionsSnapshot(aspectWidth, aspectHeight, autoEnterEnabled));
+    return setupResult;
   }
 
   @override
@@ -142,6 +144,11 @@ void main() {
 
       expect(result, isFalse);
       expect(fake.setupCalls, isEmpty);
+    });
+
+    test('enable reports a native setup failure even when the device supports PiP', () async {
+      final manager = PipManager(client: _FakePipClient()..setupResult = false);
+      expect(await manager.enable(aspectWidth: 16, aspectHeight: 9, autoEnter: true), isFalse);
     });
 
     test('enter calls start and returns its result', () async {

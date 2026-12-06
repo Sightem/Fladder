@@ -125,8 +125,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   Widget build(BuildContext context) {
     final isInPip = ref.watch(pipStateProvider).asData?.value ?? false;
     final player = ref.watch(videoPlayerProvider);
-    if (isInPip) {
-      // Keep only the subtitle widget so it's captured in the PiP frame.
+    if (isInPip && defaultTargetPlatform == TargetPlatform.android) {
+      // Android captures the Flutter surface. iOS displays video in a separate system window.
       final pipSubtitleWidget = player.subtitleWidget(false, controlsKey: _bottomControlsKey);
       return Stack(
         children: [
@@ -264,6 +264,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                                   child: initInputDevice == InputDevice.touch &&
                                           ref.watch(videoPlayerSettingsProvider.select((v) => v.enableEdgeGestures))
                                       ? GestureDetector(
+                                          dragStartBehavior: DragStartBehavior.down,
                                           onVerticalDragStart: _handleVerticalDragStart,
                                           onVerticalDragUpdate: _handleVerticalDragUpdate,
                                           onVerticalDragEnd: _handleVerticalDragEnd,
@@ -583,14 +584,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                                 AdaptiveLayout.layoutOf(context) >= ViewSize.tablet))
                           IconButton(
                             tooltip: context.localized.pictureInPictureTitle,
-                            onPressed: () async {
-                              final ok = await ref.read(pipManagerProvider).enter();
-                              if (!ok && context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(context.localized.pictureInPictureNotSupported)),
-                                );
-                              }
-                            },
+                            onPressed: () => enterPlayerPip(context, ref),
                             icon: const Icon(IconsaxPlusLinear.screenmirroring),
                           ),
                         if (AdaptiveLayout.layoutOf(context) == ViewSize.tablet) ...[
@@ -666,7 +660,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                               icon: const Icon(IconsaxPlusLinear.close_square),
                             ),
                           ),
-                        const Spacer(),
+                        if (!isPhone) const Spacer(),
                         if (!AdaptiveLayout.of(context).isDesktop && !kIsWeb)
                           Tooltip(
                             message: "Rotate screen",
@@ -1201,15 +1195,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
       return;
     }
 
-    // Check if it's in the edge zones (15% width)
-    final bool isLeft = x < size.width * 0.15;
-    final bool isRight = x > size.width * 0.85;
-
-    if (!isLeft && !isRight) {
-      _vDragSide = null;
-      return;
-    }
-
+    // Only the two edge strips participate in vertical drags.
+    final isLeft = x < size.width / 2;
     final isBrightness = settings.reverseEdgeGestures ? !isLeft : isLeft;
     final generation = ++_vDragGeneration;
 
