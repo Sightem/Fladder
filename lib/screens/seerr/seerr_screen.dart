@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
+import 'package:fladder/models/seerr/seerr_extended_models.dart';
 import 'package:fladder/providers/seerr_dashboard_provider.dart';
 import 'package:fladder/providers/seerr_extended_provider.dart';
 import 'package:fladder/providers/seerr_user_provider.dart';
@@ -14,6 +15,7 @@ import 'package:fladder/screens/seerr/widgets/seerr_issues_sheet.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_poster_row.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_request_banner_row.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_request_popup.dart';
+import 'package:fladder/screens/seerr/widgets/seerr_requests_sheet.dart';
 import 'package:fladder/screens/shared/nested_scaffold.dart';
 import 'package:fladder/screens/shared/nested_sliver_appbar.dart';
 import 'package:fladder/seerr/seerr_models.dart';
@@ -64,6 +66,7 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
         seerrUser.hasPermission(SeerrPermission.manageIssues) ||
         seerrUser.hasPermission(SeerrPermission.createIssues);
     final openIssuesCount = summaryState.issueCount?.open ?? 0;
+    final pendingRequestsCount = summaryState.requestCount?.pending ?? 0;
     final backgroundImages = [
       ...dashboardState.recentlyAdded,
       ...dashboardState.recentRequests,
@@ -102,6 +105,42 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
                           avatar: const Icon(IconsaxPlusLinear.search_normal, size: 18),
                           label: Text(context.localized.search),
                           onPressed: () => context.pushRoute(SeerrSearchRoute(mode: SeerrSearchMode.search)),
+                        ),
+                        ActionChip(
+                          avatar: const Icon(IconsaxPlusLinear.clock, size: 18),
+                          label: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: [
+                              const Text('Requests'),
+                              if (pendingRequestsCount > 0)
+                                Badge(
+                                  label: Text(pendingRequestsCount.toString()),
+                                ),
+                            ],
+                          ),
+                          onPressed: () async {
+                            final mutated = await showSeerrRequestsDashboardSheet(
+                              context: context,
+                              initialTab: SeerrRequestFilterTab.all,
+                            );
+                            if (mutated && mounted) {
+                              await _refreshAll();
+                            }
+                          },
+                        ),
+                        ActionChip(
+                          avatar: const Icon(IconsaxPlusLinear.user, size: 18),
+                          label: const Text('My Requests'),
+                          onPressed: () async {
+                            final mutated = await showSeerrRequestsDashboardSheet(
+                              context: context,
+                              initialTab: SeerrRequestFilterTab.mine,
+                            );
+                            if (mutated && mounted) {
+                              await _refreshAll();
+                            }
+                          },
                         ),
                         if (canViewIssues)
                           ActionChip(

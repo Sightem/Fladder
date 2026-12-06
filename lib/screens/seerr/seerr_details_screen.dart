@@ -247,12 +247,35 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                 FocusButton(
                                   autoFocus: false,
                                   onTap: () async {
+                                    final extendedApi = ref.read(seerrExtendedApiProvider);
                                     await showSeerrRequestsSheet(
                                       context: context,
                                       poster: currentPoster,
                                       requests: requests,
-                                      onApprove: notifier.approveRequest,
-                                      onDecline: notifier.declineRequest,
+                                      onApprove: (int requestId) async {
+                                        await extendedApi.approveRequest(requestId);
+                                        if (!context.mounted) return;
+                                        await notifier.fetch();
+                                        await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
+                                      },
+                                      onDecline: (int requestId) async {
+                                        await extendedApi.declineRequest(requestId);
+                                        if (!context.mounted) return;
+                                        await notifier.fetch();
+                                        await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
+                                      },
+                                      onRetry: (int requestId) async {
+                                        await extendedApi.retryRequest(requestId);
+                                        if (!context.mounted) return;
+                                        await notifier.fetch();
+                                        await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
+                                      },
+                                      onDelete: (int requestId) async {
+                                        await extendedApi.deleteRequest(requestId);
+                                        if (!context.mounted) return;
+                                        await notifier.fetch();
+                                        await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
+                                      },
                                     );
                                   },
                                   borderRadius: radius,

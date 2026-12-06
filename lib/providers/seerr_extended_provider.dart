@@ -411,3 +411,317 @@ class SeerrIssuesNotifier extends StateNotifier<SeerrIssuesState> {
     state = state.copyWith(busyIssueIds: next);
   }
 }
+
+class SeerrRequestsDashboardState {
+  final SeerrRequestFilterTab filterTab;
+  final List<SeerrMediaRequest> requests;
+  final Map<String, SeerrDashboardPosterModel> mediaCache;
+  final bool isLoading;
+  final bool isLoadingMore;
+  final Set<int> busyRequestIds;
+  final int currentSkip;
+  final int totalResults;
+  final bool hasMore;
+  final String? errorMessage;
+
+  const SeerrRequestsDashboardState({
+    this.filterTab = SeerrRequestFilterTab.all,
+    this.requests = const [],
+    this.mediaCache = const {},
+    this.isLoading = false,
+    this.isLoadingMore = false,
+    this.busyRequestIds = const {},
+    this.currentSkip = 0,
+    this.totalResults = 0,
+    this.hasMore = false,
+    this.errorMessage,
+  });
+
+  SeerrRequestsDashboardState copyWith({
+    SeerrRequestFilterTab? filterTab,
+    List<SeerrMediaRequest>? requests,
+    Map<String, SeerrDashboardPosterModel>? mediaCache,
+    bool? isLoading,
+    bool? isLoadingMore,
+    Set<int>? busyRequestIds,
+    int? currentSkip,
+    int? totalResults,
+    bool? hasMore,
+    String? errorMessage,
+    bool clearError = false,
+  }) {
+    return SeerrRequestsDashboardState(
+      filterTab: filterTab ?? this.filterTab,
+      requests: requests ?? this.requests,
+      mediaCache: mediaCache ?? this.mediaCache,
+      isLoading: isLoading ?? this.isLoading,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      busyRequestIds: busyRequestIds ?? this.busyRequestIds,
+      currentSkip: currentSkip ?? this.currentSkip,
+      totalResults: totalResults ?? this.totalResults,
+      hasMore: hasMore ?? this.hasMore,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+    );
+  }
+}
+
+final seerrRequestsDashboardProvider = StateNotifierProvider.autoDispose
+    .family<SeerrRequestsDashboardNotifier, SeerrRequestsDashboardState, SeerrRequestFilterTab>(
+  (Ref ref, SeerrRequestFilterTab initialTab) {
+    final api = ref.watch(seerrExtendedApiProvider);
+    final notifier = SeerrRequestsDashboardNotifier(ref, api, initialTab);
+    notifier.load();
+    return notifier;
+  },
+);
+
+class SeerrRequestsDashboardNotifier extends StateNotifier<SeerrRequestsDashboardState> {
+  SeerrRequestsDashboardNotifier(
+    this.ref,
+    this._api,
+    SeerrRequestFilterTab initialTab,
+  ) : super(SeerrRequestsDashboardState(filterTab: initialTab));
+
+  final Ref ref;
+  final SeerrExtendedApi _api;
+
+  static const int _pageSize = 20;
+
+  String? mediaCacheKey(SeerrMedia? media) {
+    final tmdbId = media?.tmdbId;
+    if (media == null || tmdbId == null) return null;
+    final rawType = media.mediaType?.toLowerCase();
+    final isTv = rawType == 'tv' || rawType == 'tvshow' || (rawType == null && media.tvdbId != null);
+    return '${isTv ? 'tv' : 'movie'}_$tmdbId';
+  }
+
+  Future<int?> _resolveCurrentUserId() async {
+    final existing = ref.read(seerrUserProvider)?.id;
+    if (existing != null) return existing;
+    final refreshed = await ref.read(seerrUserProvider.notifier).refreshUser();
+    return refreshed?.id;
+  }
+
+  Future<void> load() async {
+    if (mounted) {
+      state = state.copyWith(isLoading: true, clearError: true);
+    }
+
+    try {
+      int? requestedBy;
+      if (state.filterTab == SeerrRequestFilterTab.mine) {
+        requestedBy = await _resolveCurrentUserId();
+        if (!mounted) return;
+        if (requestedBy == null) {
+          state = state.copyWith(
+            isLoading: false,
+            errorMessage: 'Unable to determine current Seerr user.',
+          );
+          return;
+        }
+      }
+
+      final response = await _api.getRequests(
+        take: _pageSize,
+        skip: 0,
+        filter: state.filterTab.apiFilter,
+        sort: 'added',
+        sortDirection: 'desc',
+        requestedBy: requestedBy,
+      );
+      if (!mounted) return;
+
+      final results = response.results ?? const <SeerrMediaRequest>[];
+      final total = response.pageInfo?.results ?? results.length;
+      final hasMore = results.isNotEmpty && results.length < total;
+
+      state = state.copyWith(
+        requests: results,
+        currentSkip: results.length,
+        totalResults: total,
+        hasMore: hasMore,
+        isLoading: false,
+      );
+
+      await _resolvePostersForRequests(results);
+    } catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e.toString(),
+      );
+    }
+  }
+
+  Future<void> loadMore() async {
+    if (state.isLoading || state.isLoadingMore || !state.hasMore) return;
+    if (mounted) state = state.copyWith(isLoadingMore: true, clearError: true);
+
+    try {
+      int? requestedBy;
+      if (state.filterTab == SeerrRequestFilterTab.mine) {
+        requestedBy = await _resolveCurrentUserId();
+        if (!mounted) return;
+      }
+
+      final response = await _api.getRequests(
+        take: _pageSize,
+        skip: state.currentSkip,
+        filter: state.filterTab.apiFilter,
+        sort: 'added',
+        sortDirection: 'desc',
+        requestedBy: requestedBy,
+      );
+      if (!mounted) return;
+
+      final newItems = response.results ?? const <SeerrMediaRequest>[];
+      final combined = <SeerrMediaRequest>[...state.requests, ...newItems];
+      final total = response.pageInfo?.results ?? combined.length;
+      final hasMore = newItems.isNotEmpty && combined.length < total;
+
+      state = state.copyWith(
+        requests: combined,
+        currentSkip: combined.length,
+        totalResults: total,
+        hasMore: hasMore,
+        isLoadingMore: false,
+      );
+
+      await _resolvePostersForRequests(newItems);
+    } catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        isLoadingMore: false,
+        errorMessage: e.toString(),
+      );
+    }
+  }
+
+  Future<void> setFilterTab(SeerrRequestFilterTab tab) async {
+    if (state.filterTab == tab) return;
+    state = state.copyWith(filterTab: tab);
+    await load();
+  }
+
+  Future<void> _resolvePostersForRequests(List<SeerrMediaRequest> requests) async {
+    final pendingMedia = <String, SeerrMedia>{};
+    for (final request in requests) {
+      final media = request.media;
+      final key = mediaCacheKey(media);
+      if (key == null || media == null) continue;
+      if (state.mediaCache.containsKey(key) || pendingMedia.containsKey(key)) continue;
+      pendingMedia[key] = media;
+    }
+    if (pendingMedia.isEmpty) return;
+
+    final entries = await Future.wait(
+      pendingMedia.entries.map((MapEntry<String, SeerrMedia> entry) async {
+        final poster = await _api.resolveMediaPoster(entry.value);
+        return MapEntry<String, SeerrDashboardPosterModel?>(entry.key, poster);
+      }),
+    );
+
+    if (!mounted) return;
+
+    final updatedCache = Map<String, SeerrDashboardPosterModel>.from(state.mediaCache);
+    for (final entry in entries) {
+      if (entry.value != null) {
+        updatedCache[entry.key] = entry.value!;
+      }
+    }
+    state = state.copyWith(mediaCache: updatedCache);
+  }
+
+  Future<void> approveRequest(int requestId) async {
+    await _runAction(
+      requestId,
+      () => _api.approveRequest(requestId),
+      removeIfNotPending: state.filterTab == SeerrRequestFilterTab.pending,
+    );
+  }
+
+  Future<void> declineRequest(int requestId) async {
+    await _runAction(
+      requestId,
+      () => _api.declineRequest(requestId),
+      removeIfNotPending: state.filterTab == SeerrRequestFilterTab.pending ||
+          state.filterTab == SeerrRequestFilterTab.approved,
+    );
+  }
+
+  Future<void> retryRequest(int requestId) async {
+    await _runAction(
+      requestId,
+      () => _api.retryRequest(requestId),
+      removeIfNotPending: false,
+    );
+  }
+
+  Future<void> deleteRequest(int requestId) async {
+    _setBusy(requestId, true);
+    try {
+      await _api.deleteRequest(requestId);
+      if (!mounted) return;
+      state = state.copyWith(
+        requests: state.requests.where((SeerrMediaRequest r) => r.id != requestId).toList(growable: false),
+        totalResults: state.totalResults > 0 ? state.totalResults - 1 : 0,
+      );
+      await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
+    } finally {
+      _setBusy(requestId, false);
+    }
+  }
+
+  Future<void> _runAction(
+    int requestId,
+    Future<SeerrMediaRequest> Function() action, {
+    required bool removeIfNotPending,
+  }) async {
+    _setBusy(requestId, true);
+    try {
+      final updated = await action();
+      if (!mounted) return;
+
+      if (removeIfNotPending && updated.requestStatus != SeerrRequestStatus.pending) {
+        state = state.copyWith(
+          requests: state.requests.where((SeerrMediaRequest r) => r.id != requestId).toList(growable: false),
+          totalResults: state.totalResults > 0 ? state.totalResults - 1 : 0,
+        );
+      } else {
+        final nextRequests = state.requests.map((SeerrMediaRequest existing) {
+          if (existing.id != requestId) return existing;
+          return SeerrMediaRequest(
+            id: updated.id ?? existing.id,
+            status: updated.status ?? existing.status,
+            media: updated.media ?? existing.media,
+            createdAt: updated.createdAt ?? existing.createdAt,
+            updatedAt: updated.updatedAt ?? existing.updatedAt,
+            requestedBy: updated.requestedBy ?? existing.requestedBy,
+            modifiedBy: updated.modifiedBy ?? existing.modifiedBy,
+            is4k: updated.is4k ?? existing.is4k,
+            seasons: updated.seasons ?? existing.seasons,
+            serverId: updated.serverId ?? existing.serverId,
+            profileId: updated.profileId ?? existing.profileId,
+            rootFolder: updated.rootFolder ?? existing.rootFolder,
+          );
+        }).toList(growable: false);
+        state = state.copyWith(requests: nextRequests);
+      }
+
+      await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
+    } finally {
+      _setBusy(requestId, false);
+    }
+  }
+
+  void _setBusy(int requestId, bool busy) {
+    if (!mounted) return;
+    final next = Set<int>.from(state.busyRequestIds);
+    if (busy) {
+      next.add(requestId);
+    } else {
+      next.remove(requestId);
+    }
+    state = state.copyWith(busyRequestIds: next);
+  }
+}
