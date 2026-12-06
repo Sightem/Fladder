@@ -60,6 +60,7 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(() {
       ref.read(videoPlayerLockedProvider.notifier).state = false;
+      ref.read(playerOrientationOverrideProvider.notifier).state = null;
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.fullScreen));
       final orientations = ref.read(videoPlayerSettingsProvider.select((value) => value.allowedOrientations));
       SystemChrome.setPreferredOrientations(

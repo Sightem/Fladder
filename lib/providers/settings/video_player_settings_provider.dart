@@ -30,6 +30,8 @@ final videoPlayerLockedProvider = StateProvider<bool>((ref) => false);
 
 final statsOverlayVisibleProvider = StateProvider<bool>((ref) => false);
 
+final playerOrientationOverrideProvider = StateProvider<Orientation?>((ref) => null);
+
 class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSettingsModel> {
   VideoPlayerSettingsProviderNotifier(this.ref) : super(_sanitizeCrossfade(VideoPlayerSettingsModel()));
 

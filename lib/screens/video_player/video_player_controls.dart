@@ -668,6 +668,25 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                             ),
                           ),
                         const Spacer(),
+                        if (!AdaptiveLayout.of(context).isDesktop && !kIsWeb)
+                          Tooltip(
+                            message: "Rotate screen",
+                            child: IconButton(
+                              onPressed: () {
+                                resetTimer();
+                                final current = MediaQuery.orientationOf(context);
+                                final target =
+                                    current == Orientation.portrait ? Orientation.landscape : Orientation.portrait;
+                                ref.read(playerOrientationOverrideProvider.notifier).state = target;
+                                SystemChrome.setPreferredOrientations(
+                                  target == Orientation.landscape
+                                      ? const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
+                                      : const [DeviceOrientation.portraitUp],
+                                );
+                              },
+                              icon: const Icon(Icons.screen_rotation_rounded),
+                            ),
+                          ),
                         if (AdaptiveLayout.viewSizeOf(context) >= ViewSize.tablet &&
                             ref.read(videoPlayerProvider).hasPlayer) ...{
                           if (bitRateOptions?.isNotEmpty == true)
@@ -1065,6 +1084,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     timer.cancel();
     _unlockHintTimer.cancel();
     ref.read(videoPlayerLockedProvider.notifier).state = false;
+    ref.read(playerOrientationOverrideProvider.notifier).state = null;
     ref.read(smartRewindProvider.notifier).clear();
   }
 
