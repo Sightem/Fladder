@@ -15,6 +15,7 @@ import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/playback/transcode_playback_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/audio_enhancement_provider.dart';
+import 'package:fladder/providers/series_track_memory_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/sleep_timer_provider.dart';
 import 'package:fladder/providers/smart_rewind_provider.dart';
@@ -567,6 +568,8 @@ Future<void> showSubSelection(BuildContext context) {
                       ? Opacity(opacity: 0.6, child: Text(subModel.language.capitalize()))
                       : null,
                   onTap: () async {
+                    ref.read(smartRewindProvider.notifier).clear();
+                    ref.read(seriesTrackMemoryProvider.notifier).recordSubtitle(playbackModel.item, subModel);
                     final newModel = await playbackModel.setSubtitle(subModel, player);
                     ref.read(playBackModel.notifier).update((state) => newModel);
                     if (newModel != null) {
@@ -608,6 +611,7 @@ Future<void> showAudioSelection(BuildContext context) {
                         ? Opacity(opacity: 0.6, child: Text(audioStream.language.capitalize()))
                         : null,
                     onTap: () async {
+                      ref.read(seriesTrackMemoryProvider.notifier).recordAudio(playbackModel.item, audioStream);
                       final newModel = await playbackModel.setAudio(audioStream, player);
                       ref.read(playBackModel.notifier).update((state) => newModel);
                       if (newModel != null) {

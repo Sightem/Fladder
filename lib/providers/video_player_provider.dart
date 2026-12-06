@@ -11,8 +11,10 @@ import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/media_playback_model.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/playback/playback_queue_state.dart';
+import 'package:fladder/models/playback/transcode_playback_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/low_resource_provider.dart';
+import 'package:fladder/providers/series_track_memory_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/wrappers/media_control_wrapper.dart';
@@ -192,8 +194,30 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       await state.loadVideo(model, effectiveStartPosition, true);
       await state.setVolume(ref.read(videoPlayerSettingsProvider).volume);
 
-      await state.setAudioTrack(null, model);
-      await state.setSubtitleTrack(null, model);
+      final seriesPref = ref.read(seriesTrackMemoryProvider.notifier).preferenceFor(model.item);
+      final canSwitchTracksInline = newPlaybackModel is! TranscodePlaybackModel;
+      final preferredAudio = canSwitchTracksInline ? seriesPref?.matchAudio(model.audioStreams ?? const []) : null;
+      final preferredSub = canSwitchTracksInline ? seriesPref?.matchSubtitle(model.subStreams ?? const []) : null;
+
+      if (preferredAudio != null) {
+        final updated = await newPlaybackModel?.setAudio(preferredAudio, state);
+        if (updated != null) {
+          newPlaybackModel = updated;
+          ref.read(playBackModel.notifier).update((_) => newPlaybackModel);
+        }
+      } else {
+        await state.setAudioTrack(null, model);
+      }
+
+      if (preferredSub != null) {
+        final updated = await newPlaybackModel?.setSubtitle(preferredSub, state);
+        if (updated != null) {
+          newPlaybackModel = updated;
+          ref.read(playBackModel.notifier).update((_) => newPlaybackModel);
+        }
+      } else {
+        await state.setSubtitleTrack(null, model);
+      }
 
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(
             state: useMinimizedPlayer ? VideoPlayerState.minimized : VideoPlayerState.fullScreen,
