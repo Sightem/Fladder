@@ -174,18 +174,28 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                                       : _handleDoubleTapSeek,
                                   onLongPressStart: initInputDevice == InputDevice.touch ? _handleLongPressStart : null,
                                   onLongPressEnd: initInputDevice == InputDevice.touch ? _handleLongPressEnd : null,
-                                  onVerticalDragStart:
-                                      initInputDevice == InputDevice.touch ? _handleVerticalDragStart : null,
-                                  onVerticalDragUpdate:
-                                      initInputDevice == InputDevice.touch ? _handleVerticalDragUpdate : null,
-                                  onVerticalDragEnd:
-                                      initInputDevice == InputDevice.touch ? _handleVerticalDragEnd : null,
                                   //better play/pause handling on Desktop (works with dragging on click)
                                   onHorizontalDragDown:
                                       initInputDevice == InputDevice.pointer ? (details) => player.playOrPause() : null,
                                 ),
                               ),
                             ),
+                            if (initInputDevice == InputDevice.touch)
+                              Positioned.fill(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.deferToChild,
+                                  onVerticalDragStart: _handleVerticalDragStart,
+                                  onVerticalDragUpdate: _handleVerticalDragUpdate,
+                                  onVerticalDragEnd: _handleVerticalDragEnd,
+                                  child: Row(
+                                    children: [
+                                      Expanded(flex: 15, child: Container(color: Colors.transparent)),
+                                      const Spacer(flex: 70),
+                                      Expanded(flex: 15, child: Container(color: Colors.transparent)),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             if (AdaptiveLayout.of(context).isDesktop)
                               Consumer(builder: (context, ref, child) {
                                 final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
@@ -1017,6 +1027,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     if (!settings.enableEdgeGestures) return;
 
     final size = MediaQuery.sizeOf(context);
+    final x = details.localPosition.dx;
     final y = details.localPosition.dy;
     // Safety margin of 10% top/bottom to avoid accidental system gestures (notification tray, home bar)
     if (y < size.height * 0.1 || y > size.height * 0.9) {
@@ -1024,7 +1035,15 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
       return;
     }
 
-    final isLeft = details.localPosition.dx < size.width / 2;
+    // Check if it's in the edge zones (15% width)
+    final bool isLeft = x < size.width * 0.15;
+    final bool isRight = x > size.width * 0.85;
+
+    if (!isLeft && !isRight) {
+      _vDragSide = null;
+      return;
+    }
+
     final isBrightness = settings.reverseEdgeGestures ? !isLeft : isLeft;
 
     _vDragSide = isBrightness ? 'brightness' : 'volume';
