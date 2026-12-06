@@ -12,6 +12,7 @@ import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
 import 'package:fladder/screens/details_screens/components/media_stream_information.dart';
 import 'package:fladder/screens/details_screens/components/overview_header.dart';
+import 'package:fladder/screens/details_screens/components/theme_song_scope.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_poster_row.dart';
 import 'package:fladder/screens/shared/detail_scaffold.dart';
 import 'package:fladder/screens/shared/media/components/media_play_button.dart';
@@ -57,8 +58,10 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
 
     final currentEpisode = details?.nextUp;
 
-    return DetailScaffold(
-      label: details?.name ?? "",
+    return ThemeSongScope(
+      itemId: widget.item.id,
+      child: DetailScaffold(
+        label: details?.name ?? "",
       item: details,
       actions: (context) {
         if (details == null) return null;
@@ -304,6 +307,7 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
                 )
             ].addPadding(const EdgeInsets.symmetric(vertical: 16))
           : [],
+      ),
     );
   }
 }

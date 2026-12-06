@@ -9,6 +9,7 @@ import 'package:fladder/models/items/season_model.dart';
 import 'package:fladder/providers/items/season_details_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/screens/details_screens/components/overview_header.dart';
+import 'package:fladder/screens/details_screens/components/theme_song_scope.dart';
 import 'package:fladder/screens/shared/detail_scaffold.dart';
 import 'package:fladder/screens/shared/media/episode_details_list.dart';
 import 'package:fladder/screens/shared/media/expanding_text.dart';
@@ -42,9 +43,14 @@ class _SeasonDetailScreenState extends ConsumerState<SeasonDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final details = ref.watch(providerId);
+    final item = widget.item;
+    final fallbackSeriesId = details?.seriesId ?? (item is SeasonModel ? item.seriesId : item.parentId);
 
-    return DetailScaffold(
-      label: details?.localizedName(context.localized) ?? "",
+    return ThemeSongScope(
+      itemId: widget.item.id,
+      fallbackSeriesId: fallbackSeriesId,
+      child: DetailScaffold(
+        label: details?.localizedName(context.localized) ?? "",
       windowTitle: details?.windowTitle(context.localized),
       item: details,
       actions: (context) {
@@ -207,6 +213,7 @@ class _SeasonDetailScreenState extends ConsumerState<SeasonDetailScreen> {
                 )
             ].addPadding(const EdgeInsets.symmetric(vertical: 16))
           : [],
+      ),
     );
   }
 }

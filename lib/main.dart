@@ -14,6 +14,7 @@ import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/network_settings_provider.dart';
 import 'package:fladder/providers/shared_provider.dart';
 import 'package:fladder/providers/sync_provider.dart';
+import 'package:fladder/providers/theme_song_provider.dart';
 import 'package:fladder/routes/auto_router.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/application_info.dart';
@@ -133,7 +134,10 @@ class _FladderApp extends ConsumerWidget {
           ),
           themeMode: themeMode,
           routerConfig: autoRouter.config(
-            navigatorObservers: () => [PopupBackGestureObserver()],
+            navigatorObservers: () => [
+              PopupBackGestureObserver(),
+              themeSongRouteObserver,
+            ],
             deepLinkBuilder: (deepLink) => deepLinkBuilder(deepLink.uri),
           ),
         ),

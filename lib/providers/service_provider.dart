@@ -889,6 +889,21 @@ class JellyService {
     return api.itemsItemIdSpecialFeaturesGet(itemId: itemId, userId: account?.id);
   }
 
+  Future<Response<ThemeMediaResult>> itemsItemIdThemeSongsGet({
+    required String itemId,
+    bool inheritFromParent = true,
+  }) async {
+    final isOffline = ref.read(offlineStateProvider);
+    if (isOffline) {
+      return Response<ThemeMediaResult>(http.Response("", 400), null);
+    }
+    return api.itemsItemIdThemeSongsGet(
+      itemId: itemId,
+      userId: account?.id,
+      inheritFromParent: inheritFromParent,
+    );
+  }
+
   Future<Response<BaseItemDtoQueryResult>> itemsItemIdSimilarGet({
     String? itemId,
     int? limit,

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fladder/l10n/generated/app_localizations.dart';
 import 'package:fladder/models/settings/client_settings_model.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
+import 'package:fladder/providers/theme_song_provider.dart';
 import 'package:fladder/screens/settings/settings_list_tile.dart';
 import 'package:fladder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:fladder/screens/settings/widgets/settings_list_group.dart';
@@ -21,6 +22,8 @@ List<Widget> buildClientSettingsVisual(
   TextEditingController libraryPageSizeController,
 ) {
   final clientSettings = ref.watch(clientSettingsProvider);
+  final themeSongsEnabled = ref.watch(themeSongsEnabledProvider);
+  final themeSongVolume = ref.watch(themeSongVolumeProvider);
   Locale currentLocale = WidgetsBinding.instance.platformDispatcher.locale;
   return settingsListGroup(
     context,
@@ -190,6 +193,37 @@ List<Widget> buildClientSettingsVisual(
           ),
         ],
       ),
+      SettingsListTile(
+        label: const Text('Show theme songs'),
+        subLabel: const Text('Quietly play show theme music when opening series and season pages'),
+        onTap: () => ref.read(themeSongsEnabledProvider.notifier).setEnabled(!themeSongsEnabled),
+        trailing: Switch(
+          value: themeSongsEnabled,
+          onChanged: (value) => ref.read(themeSongsEnabledProvider.notifier).setEnabled(value),
+        ),
+      ),
+      if (themeSongsEnabled)
+        Column(
+          children: <Widget>[
+            SettingsListTile(
+              label: const Text('Theme song volume'),
+              trailing: Text(
+                '${(themeSongVolume * 100).round()}%',
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: FladderSlider(
+                min: ThemeSongVolumeNotifier.minVolume,
+                max: ThemeSongVolumeNotifier.maxVolume,
+                value: themeSongVolume,
+                divisions: 19,
+                onChanged: (value) => ref.read(themeSongVolumeProvider.notifier).setVolume(value),
+              ),
+            ),
+          ],
+        ),
     ],
   );
 }
