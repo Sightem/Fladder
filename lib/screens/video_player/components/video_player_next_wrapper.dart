@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
-import 'package:screen_brightness/screen_brightness.dart';
+import 'package:fladder/util/screen_brightness_helper.dart';
 
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/items/movie_model.dart';
@@ -139,7 +139,7 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
 
   Future<void> clearOverlaySettings() async {
     if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.pointer) {
-      ScreenBrightness().resetApplicationScreenBrightness();
+      resetAppScreenBrightness();
     } else {
       fullScreenHelper.closeFullScreen(ref);
     }

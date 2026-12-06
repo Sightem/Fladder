@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:screen_brightness/screen_brightness.dart';
+import 'package:fladder/util/screen_brightness_helper.dart';
 
 import 'package:fladder/providers/shared_provider.dart';
 import 'package:fladder/util/debouncer.dart';
@@ -122,19 +122,20 @@ class BookViewerSettingsNotifier extends StateNotifier<BookViewerSettingsModel> 
   }
 
   void setScreenBrightness(double? value) async {
+    if (!canControlScreenBrightness) return;
     state = state.copyWith(
       screenBrightness: () => value,
     );
     if (state.screenBrightness != null) {
-      ScreenBrightness().setApplicationScreenBrightness(state.screenBrightness!);
+      await setAppScreenBrightness(state.screenBrightness!);
     } else {
-      ScreenBrightness().resetApplicationScreenBrightness();
+      await resetAppScreenBrightness();
     }
   }
 
   void setSavedBrightness() {
     if (state.screenBrightness != null) {
-      ScreenBrightness().setApplicationScreenBrightness(state.screenBrightness!);
+      setAppScreenBrightness(state.screenBrightness!);
     }
   }
 

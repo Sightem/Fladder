@@ -5,7 +5,7 @@ import 'package:extended_image/extended_image.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:screen_brightness/screen_brightness.dart';
+import 'package:fladder/util/screen_brightness_helper.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'package:fladder/models/book_model.dart';
@@ -83,7 +83,7 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
   @override
   void dispose() {
     WakelockPlus.disable();
-    ScreenBrightness().resetApplicationScreenBrightness();
+    resetAppScreenBrightness();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge, overlays: []);
     SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,

@@ -9,7 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:async/async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
-import 'package:screen_brightness/screen_brightness.dart';
+import 'package:fladder/util/screen_brightness_helper.dart';
 import 'package:volume_controller/volume_controller.dart';
 
 import 'package:fladder/models/item_base_model.dart';
@@ -909,7 +909,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   Future<void> clearOverlaySettings() async {
     toggleOverlay(value: true);
     if (initInputDevice != InputDevice.pointer) {
-      ScreenBrightness().resetApplicationScreenBrightness();
+      resetAppScreenBrightness();
     } else {
       disableFullScreen();
     }

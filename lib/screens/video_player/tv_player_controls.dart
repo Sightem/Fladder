@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:async/async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
-import 'package:screen_brightness/screen_brightness.dart';
+import 'package:fladder/util/screen_brightness_helper.dart';
 
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/items/media_segments_model.dart';
@@ -645,7 +645,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   Future<void> clearOverlaySettings() async {
     toggleOverlay(value: true);
     if (initInputDevice != InputDevice.pointer) {
-      ScreenBrightness().resetApplicationScreenBrightness();
+      resetAppScreenBrightness();
     } else {
       disableFullScreen();
     }
