@@ -26,16 +26,6 @@ public class VideoOutput: NSObject {
   // Will be called on the main thread
   public typealias TextureUpdateCallback = (Int64, CGSize) -> Void
 
-  private static let isSimulator: Bool = {
-    let isSim: Bool
-    #if targetEnvironment(simulator)
-      isSim = true
-    #else
-      isSim = false
-    #endif
-    return isSim
-  }()
-
   private let handle: OpaquePointer
   private let enableHardwareAcceleration: Bool
   private let registry: FlutterTextureRegistry
@@ -52,8 +42,6 @@ public class VideoOutput: NSObject {
     private weak var pipManager: IosPipManager?
     private var isPipActive: Bool = false
     private var isAppBackgrounded: Bool = false
-    private var isBackgroundSuspended: Bool = false
-    private var usingSoftwareFallback: Bool = false
     private var lastPipPreviewPushTime: CFAbsoluteTime = 0
     private var lastPipPreviewSize: CGSize = .zero
     private var pipPreferredRenderSize: CGSize = .zero
@@ -73,7 +61,9 @@ public class VideoOutput: NSObject {
       self.handle = handle!
       width = configuration.width
       height = configuration.height
-      enableHardwareAcceleration = configuration.enableHardwareAcceleration
+      // Keep a single libmpv render context that can feed PiP while iOS suspends OpenGL.
+      // VideoToolbox decoding is configured independently by the player.
+      enableHardwareAcceleration = false
       self.registry = registry
       self.pipManager = pipManager
       self.textureUpdateCallback = textureUpdateCallback
@@ -144,20 +134,7 @@ public class VideoOutput: NSObject {
   }
 
   private func _init() {
-    let useHardwareAcceleration =
-      VideoOutput.isSimulator ? false : enableHardwareAcceleration
-
-    NSLog(
-      "VideoOutput: enableHardwareAcceleration: \(useHardwareAcceleration)"
-    )
-
-    if VideoOutput.isSimulator {
-      NSLog(
-        "VideoOutput: warning: hardware rendering is disabled in the iOS simulator, due to an incompatibility with OpenGL ES"
-      )
-    }
-
-    if useHardwareAcceleration {
+    if enableHardwareAcceleration {
       texture = SafeResizableTexture(
         TextureHW(
           handle: handle,
@@ -171,9 +148,6 @@ public class VideoOutput: NSObject {
         )
       )
     } else {
-      #if os(iOS)
-        usingSoftwareFallback = true
-      #endif
       texture = SafeResizableTexture(
         TextureSW(
           handle: handle,
@@ -225,10 +199,8 @@ public class VideoOutput: NSObject {
 
   #if os(iOS)
     public func pipWillStart() {
-      worker.enqueueSync {
+      worker.enqueue {
         self.isPipActive = true
-        self.isBackgroundSuspended = false
-        self.switchToSoftwareIfNeeded()
         self._updateCallback()
       }
     }
@@ -236,12 +208,7 @@ public class VideoOutput: NSObject {
     public func pipDidStop() {
       worker.enqueue {
         self.isPipActive = false
-        if self.isAppBackgrounded {
-          self.isBackgroundSuspended = true
-        } else {
-          self.switchToHardwareIfNeeded()
-          self._updateCallback()
-        }
+        self._updateCallback()
       }
     }
 
@@ -251,91 +218,24 @@ public class VideoOutput: NSObject {
       }
     }
 
-    public func requestCurrentPixelBuffer() -> CVPixelBuffer? {
-      guard !disposed, let tex = texture else { return nil }
-      return tex.copyPixelBuffer()?.takeRetainedValue()
+    public func requestPipFrame() {
+      worker.enqueue {
+        self.lastPipPreviewPushTime = 0
+        self._updateCallback()
+      }
     }
 
     @objc private func handleDidEnterBackground() {
-      worker.enqueueSync {
+      worker.enqueue {
         self.isAppBackgrounded = true
-        if self.isPipActive || (self.pipManager?.isArmed == true) {
-          self.switchToSoftwareIfNeeded()
-        }
-        if !self.isPipActive {
-          self.isBackgroundSuspended = true
-          if let hw = self.texture?.currentChild as? TextureHW {
-            hw.finishGL()
-          }
-        }
       }
     }
 
     @objc private func handleDidBecomeActive() {
       worker.enqueue {
         self.isAppBackgrounded = false
-        self.isBackgroundSuspended = false
-        if !self.isPipActive {
-          self.switchToHardwareIfNeeded()
-        }
         self._updateCallback()
       }
-    }
-
-    // Must run on `worker` thread.
-    // Frees TextureHW's mpv_render_context completely BEFORE creating TextureSW,
-    // because libmpv allows only a single render context per mpv_handle.
-    private func switchToSoftwareIfNeeded() {
-      guard !disposed, let safeTexture = texture else { return }
-      if usingSoftwareFallback { return }
-
-      var hadHW = false
-      if let hw = safeTexture.currentChild as? TextureHW {
-        hw.finishGL()
-        hadHW = true
-      }
-
-      if !hadHW {
-        usingSoftwareFallback = true
-        return
-      }
-
-      NSLog("VideoOutput: switching to TextureSW for iOS PiP")
-      safeTexture.clearChild()
-      mpv_set_property_string(handle, "hwdec", "auto-copy")
-
-      let sw = TextureSW(
-        handle: handle,
-        updateCallback: { [weak self]() in
-          guard let that = self else { return }
-          that.updateCallback()
-        }
-      )
-      safeTexture.replaceChild(sw)
-      usingSoftwareFallback = true
-      currentSize = .zero
-    }
-
-    // Must run on `worker` thread.
-    private func switchToHardwareIfNeeded() {
-      guard !disposed, !isAppBackgrounded, let safeTexture = texture else { return }
-      guard enableHardwareAcceleration && !VideoOutput.isSimulator else { return }
-      guard usingSoftwareFallback else { return }
-
-      NSLog("VideoOutput: restoring TextureHW after iOS PiP")
-      safeTexture.clearChild()
-      mpv_set_property_string(handle, "hwdec", "auto")
-
-      let hw = TextureHW(
-        handle: handle,
-        updateCallback: { [weak self]() in
-          guard let that = self else { return }
-          that.updateCallback()
-        }
-      )
-      safeTexture.replaceChild(hw)
-      usingSoftwareFallback = false
-      currentSize = .zero
     }
 
     private func computePipRenderSize(for sourceSize: CGSize) -> CGSize {
@@ -366,7 +266,7 @@ public class VideoOutput: NSObject {
     }
 
     #if os(iOS)
-      if isBackgroundSuspended || (isAppBackgrounded && !isPipActive) {
+      if isAppBackgrounded && !isPipActive {
         return
       }
     #endif

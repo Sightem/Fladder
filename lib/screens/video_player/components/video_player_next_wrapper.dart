@@ -308,7 +308,7 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
                             ),
                             child: widget.video,
                           ),
-                          widget.controlsBuilder(show),
+                          Positioned.fill(child: widget.controlsBuilder(show)),
                         ],
                       ),
                     ),

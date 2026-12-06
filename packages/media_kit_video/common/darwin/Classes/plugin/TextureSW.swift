@@ -50,17 +50,14 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
   }
 
   private func initMPV() {
-    let api = UnsafeMutableRawPointer(
-      mutating: (MPV_RENDER_API_TYPE_SW as NSString).utf8String
-    )
-    var params: [mpv_render_param] = [
-      mpv_render_param(type: MPV_RENDER_PARAM_API_TYPE, data: api),
-      mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
-    ]
-
-    MPVHelpers.checkError(
-      mpv_render_context_create(&renderContext, handle, &params)
-    )
+    let status = MPV_RENDER_API_TYPE_SW.withCString { api in
+      var params = [
+        mpv_render_param(type: MPV_RENDER_PARAM_API_TYPE, data: UnsafeMutableRawPointer(mutating: api)),
+        mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
+      ]
+      return mpv_render_context_create(&renderContext, handle, &params)
+    }
+    MPVHelpers.checkError(status)
 
     mpv_render_context_set_update_callback(
       renderContext,
@@ -110,47 +107,39 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
     guard let renderContext = renderContext else {
       return
     }
-    let textureContext = textureContexts.nextAvailable()
-    if textureContext == nil {
+    guard let frame = textureContexts.nextAvailable() else { return }
+    let buffer = frame.pixelBuffer
+    guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else {
+      textureContexts.recycle(frame)
+      return
+    }
+    defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+    guard let base = CVPixelBufferGetBaseAddress(buffer) else {
+      textureContexts.recycle(frame)
       return
     }
 
-    CVPixelBufferLockBaseAddress(
-      textureContext!.pixelBuffer,
-      CVPixelBufferLockFlags(rawValue: 0)
-    )
-    defer {
-      CVPixelBufferUnlockBaseAddress(
-        textureContext!.pixelBuffer,
-        CVPixelBufferLockFlags(rawValue: 0)
-      )
+    var dimensions = (Int32(size.width), Int32(size.height))
+    var stride = CVPixelBufferGetBytesPerRow(buffer)
+    let status = withUnsafeMutablePointer(to: &dimensions) { sizePtr in
+      withUnsafeMutablePointer(to: &stride) { stridePtr in
+        "bgra".withCString { format in
+          var params = [
+            mpv_render_param(type: MPV_RENDER_PARAM_SW_SIZE, data: UnsafeMutableRawPointer(sizePtr)),
+            mpv_render_param(type: MPV_RENDER_PARAM_SW_FORMAT, data: UnsafeMutableRawPointer(mutating: format)),
+            mpv_render_param(type: MPV_RENDER_PARAM_SW_STRIDE, data: UnsafeMutableRawPointer(stridePtr)),
+            mpv_render_param(type: MPV_RENDER_PARAM_SW_POINTER, data: base),
+            mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
+          ]
+          return mpv_render_context_render(renderContext, &params)
+        }
+      }
     }
 
-    var ssize: [Int32] = [Int32(size.width), Int32(size.height)]
-    let format: String = "bgra"
-    var pitch: Int = CVPixelBufferGetBytesPerRow(textureContext!.pixelBuffer)
-    let buffer = CVPixelBufferGetBaseAddress(textureContext!.pixelBuffer)
-
-    // pointers
-    let ssizePtr = ssize.withUnsafeMutableBytes {
-      $0.baseAddress?.assumingMemoryBound(to: Int32.self)
+    if status >= 0 {
+      textureContexts.pushAsReady(frame)
+    } else {
+      textureContexts.recycle(frame)
     }
-    let formatPtr = UnsafeMutablePointer(
-      mutating: (format as NSString).utf8String
-    )
-    let pitchPtr = withUnsafeMutablePointer(to: &pitch) { $0 }
-    let bufferPtr = buffer!.assumingMemoryBound(to: UInt8.self)
-
-    var params: [mpv_render_param] = [
-      mpv_render_param(type: MPV_RENDER_PARAM_SW_SIZE, data: ssizePtr),
-      mpv_render_param(type: MPV_RENDER_PARAM_SW_FORMAT, data: formatPtr),
-      mpv_render_param(type: MPV_RENDER_PARAM_SW_STRIDE, data: pitchPtr),
-      mpv_render_param(type: MPV_RENDER_PARAM_SW_POINTER, data: bufferPtr),
-      mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
-    ]
-
-    mpv_render_context_render(renderContext, &params)
-
-    textureContexts.pushAsReady(textureContext!)
   }
 }

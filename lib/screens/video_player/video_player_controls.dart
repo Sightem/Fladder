@@ -125,8 +125,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   Widget build(BuildContext context) {
     final isInPip = ref.watch(pipStateProvider).asData?.value ?? false;
     final player = ref.watch(videoPlayerProvider);
-    if (isInPip) {
-      // Keep only the subtitle widget so it's captured in the PiP frame.
+    if (isInPip && defaultTargetPlatform == TargetPlatform.android) {
+      // Android captures the Flutter surface. iOS displays video in a separate system window.
       final pipSubtitleWidget = player.subtitleWidget(false, controlsKey: _bottomControlsKey);
       return Stack(
         children: [
@@ -261,26 +261,26 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                                   //better play/pause handling on Desktop (works with dragging on click)
                                   onHorizontalDragDown:
                                       initInputDevice == InputDevice.pointer ? (details) => player.playOrPause() : null,
+                                  child: initInputDevice == InputDevice.touch &&
+                                          ref.watch(videoPlayerSettingsProvider.select((v) => v.enableEdgeGestures))
+                                      ? GestureDetector(
+                                          dragStartBehavior: DragStartBehavior.down,
+                                          onVerticalDragStart: _handleVerticalDragStart,
+                                          onVerticalDragUpdate: _handleVerticalDragUpdate,
+                                          onVerticalDragEnd: _handleVerticalDragEnd,
+                                          onVerticalDragCancel: _handleVerticalDragCancel,
+                                          child: Row(
+                                            children: [
+                                              Expanded(flex: 15, child: Container(color: Colors.transparent)),
+                                              const Spacer(flex: 70),
+                                              Expanded(flex: 15, child: Container(color: Colors.transparent)),
+                                            ],
+                                          ),
+                                        )
+                                      : null,
                                 ),
                               ),
                             ),
-                            if (initInputDevice == InputDevice.touch)
-                              Positioned.fill(
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.deferToChild,
-                                  onVerticalDragStart: _handleVerticalDragStart,
-                                  onVerticalDragUpdate: _handleVerticalDragUpdate,
-                                  onVerticalDragEnd: _handleVerticalDragEnd,
-                                  onVerticalDragCancel: _handleVerticalDragCancel,
-                                  child: Row(
-                                    children: [
-                                      Expanded(flex: 15, child: Container(color: Colors.transparent)),
-                                      const Spacer(flex: 70),
-                                      Expanded(flex: 15, child: Container(color: Colors.transparent)),
-                                    ],
-                                  ),
-                                ),
-                              ),
                             if (AdaptiveLayout.of(context).isDesktop)
                               Consumer(builder: (context, ref, child) {
                                 final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
@@ -357,7 +357,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                     ),
                   ),
                   // Keep the existing subtitle widget visible while Next-up hides the controls.
-                  if (subtitleWidget != null) Positioned.fill(child: subtitleWidget),
+                  if (subtitleWidget != null) Positioned.fill(child: IgnorePointer(child: subtitleWidget)),
                   const VideoPlayerStatsHud(),
                 ],
               ),
@@ -584,14 +584,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                                 AdaptiveLayout.layoutOf(context) >= ViewSize.tablet))
                           IconButton(
                             tooltip: context.localized.pictureInPictureTitle,
-                            onPressed: () async {
-                              final ok = await ref.read(pipManagerProvider).enter();
-                              if (!ok && context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(context.localized.pictureInPictureNotSupported)),
-                                );
-                              }
-                            },
+                            onPressed: () => enterPlayerPip(context, ref),
                             icon: const Icon(IconsaxPlusLinear.screenmirroring),
                           ),
                         if (AdaptiveLayout.layoutOf(context) == ViewSize.tablet) ...[
@@ -667,7 +660,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                               icon: const Icon(IconsaxPlusLinear.close_square),
                             ),
                           ),
-                        const Spacer(),
+                        if (!isPhone) const Spacer(),
                         if (!AdaptiveLayout.of(context).isDesktop && !kIsWeb)
                           Tooltip(
                             message: "Rotate screen",
@@ -1194,23 +1187,16 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     if (!settings.enableEdgeGestures) return;
 
     final size = MediaQuery.sizeOf(context);
-    final x = details.localPosition.dx;
-    final y = details.localPosition.dy;
+    final x = details.globalPosition.dx;
+    final y = details.globalPosition.dy;
     // Safety margin of 10% top/bottom to avoid accidental system gestures (notification tray, home bar)
     if (y < size.height * 0.1 || y > size.height * 0.9) {
       _vDragSide = null;
       return;
     }
 
-    // Check if it's in the edge zones (15% width)
-    final bool isLeft = x < size.width * 0.15;
-    final bool isRight = x > size.width * 0.85;
-
-    if (!isLeft && !isRight) {
-      _vDragSide = null;
-      return;
-    }
-
+    // Only the two edge strips participate in vertical drags.
+    final isLeft = x < size.width / 2;
     final isBrightness = settings.reverseEdgeGestures ? !isLeft : isLeft;
     final generation = ++_vDragGeneration;
 

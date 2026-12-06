@@ -114,15 +114,6 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
     mpv_render_context_free(ctx)
   }
 
-  public func finishGL() {
-    EAGLContext.setCurrent(context)
-    defer {
-      OpenGLESHelpers.checkError("finishGL")
-      EAGLContext.setCurrent(nil)
-    }
-    glFinish()
-  }
-
   public func resize(_ size: CGSize) {
     if size.width == 0 || size.height == 0 {
       return
