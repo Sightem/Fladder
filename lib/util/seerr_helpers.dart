@@ -72,6 +72,18 @@ class SeerrHelpers {
   }
 
   /// Extracts `name=value` cookies from a single or comma-joined `Set-Cookie` header.
+  static const Set<String> _cookieAttributeNames = <String>{
+    'path',
+    'domain',
+    'expires',
+    'max-age',
+    'samesite',
+    'priority',
+    'partitioned',
+    'secure',
+    'httponly',
+  };
+
   static String? extractSessionCookie(String? setCookieHeader) {
     if (setCookieHeader == null || setCookieHeader.trim().isEmpty) return null;
 
@@ -80,6 +92,8 @@ class SeerrHelpers {
       final pair = rawEntry.split(';').first.trim();
       final eqIndex = pair.indexOf('=');
       if (eqIndex <= 0) continue;
+      final name = pair.substring(0, eqIndex).trim().toLowerCase();
+      if (_cookieAttributeNames.contains(name)) continue;
       final value = pair.substring(eqIndex + 1).trim();
       if (value.isEmpty) continue;
       cookies.add(pair);
