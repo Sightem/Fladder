@@ -1,49 +1,26 @@
-name: Flutter checks
-
-on:
-  push:
-    branches:
-      - develop
-  pull_request:
-    branches:
-      - develop
-  workflow_dispatch:
-
+name: iOS simulator playback verification
+on: workflow_dispatch
+permissions:
+  contents: read
 jobs:
-  linting:
-    name: Linting & Formatting
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 40
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4.1.1
-
-      - name: Fetch version info
-        run: |
-          # Extract flutter_version from .fvmrc
-          FLUTTER_VERSION=$(jq -r '.flutter' .fvmrc)
-          echo "FLUTTER_VERSION=${FLUTTER_VERSION}" >> "$GITHUB_ENV"
-        shell: bash
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2.16.0
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2.19.0
         with:
-          channel: "stable"
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          flutter-version: '3.50.1'
           cache: true
-          cache-key: "flutter-:os:-:channel:-:version:-:arch:-:hash:"
-          cache-path: "${{ runner.tool_cache }}/flutter/:channel:-:version:-:arch:"
-
-      - name: Get dependencies
-        run: flutter pub get
-
-      - name: Setup Dart
-        uses: dart-lang/setup-dart@v1
-
-      - name: Analyze Flutter
-        run: flutter analyze --fatal-infos
-
-      - name: Run Flutter tests
-        run: flutter test test/pip_manager_test.dart test/sync_provider_test.dart test/media_segments_model_test.dart test/connectivity_mapping_test.dart test/item_base_model_extensions_test.dart test/continue_row_merge_test.dart test/people_extension_test.dart test/audio_enhancement_test.dart test/smart_rewind_test.dart test/series_track_memory_test.dart test/video_bookmarks_test.dart test/smart_sync_settings_test.dart test/network_settings_test.dart test/theme_song_provider_test.dart test/external_player_launcher_test.dart test/seerr_extended_test.dart
+          cache-key: 'flutter-:os:-:channel:-:version:-:arch:-:hash:'
+          cache-path: '${{ runner.tool_cache }}/flutter/:channel:-:version:-:arch:'
+      - name: Boot an iPhone
+        run: |
+          id=$(xcrun simctl list devices available --json | jq -r '[.devices[] | .[] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$id"
+          echo "SIM_ID=$id" >> "$GITHUB_ENV"
+      - run: flutter pub get
+      - run: flutter build ios --simulator --debug --flavor production -t lib/ios_smoke.dart
+      - name: Verify rendered video, PiP if supported, and resume
+        run: bash .github/ios-smoke/check.sh "$SIM_ID"

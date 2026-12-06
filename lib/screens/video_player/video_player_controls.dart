@@ -261,26 +261,25 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                                   //better play/pause handling on Desktop (works with dragging on click)
                                   onHorizontalDragDown:
                                       initInputDevice == InputDevice.pointer ? (details) => player.playOrPause() : null,
+                                  child: initInputDevice == InputDevice.touch &&
+                                          ref.watch(videoPlayerSettingsProvider.select((v) => v.enableEdgeGestures))
+                                      ? GestureDetector(
+                                          onVerticalDragStart: _handleVerticalDragStart,
+                                          onVerticalDragUpdate: _handleVerticalDragUpdate,
+                                          onVerticalDragEnd: _handleVerticalDragEnd,
+                                          onVerticalDragCancel: _handleVerticalDragCancel,
+                                          child: Row(
+                                            children: [
+                                              Expanded(flex: 15, child: Container(color: Colors.transparent)),
+                                              const Spacer(flex: 70),
+                                              Expanded(flex: 15, child: Container(color: Colors.transparent)),
+                                            ],
+                                          ),
+                                        )
+                                      : null,
                                 ),
                               ),
                             ),
-                            if (initInputDevice == InputDevice.touch)
-                              Positioned.fill(
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.deferToChild,
-                                  onVerticalDragStart: _handleVerticalDragStart,
-                                  onVerticalDragUpdate: _handleVerticalDragUpdate,
-                                  onVerticalDragEnd: _handleVerticalDragEnd,
-                                  onVerticalDragCancel: _handleVerticalDragCancel,
-                                  child: Row(
-                                    children: [
-                                      Expanded(flex: 15, child: Container(color: Colors.transparent)),
-                                      const Spacer(flex: 70),
-                                      Expanded(flex: 15, child: Container(color: Colors.transparent)),
-                                    ],
-                                  ),
-                                ),
-                              ),
                             if (AdaptiveLayout.of(context).isDesktop)
                               Consumer(builder: (context, ref, child) {
                                 final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
@@ -357,7 +356,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                     ),
                   ),
                   // Keep the existing subtitle widget visible while Next-up hides the controls.
-                  if (subtitleWidget != null) Positioned.fill(child: subtitleWidget),
+                  if (subtitleWidget != null) Positioned.fill(child: IgnorePointer(child: subtitleWidget)),
                   const VideoPlayerStatsHud(),
                 ],
               ),
@@ -1194,8 +1193,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     if (!settings.enableEdgeGestures) return;
 
     final size = MediaQuery.sizeOf(context);
-    final x = details.localPosition.dx;
-    final y = details.localPosition.dy;
+    final x = details.globalPosition.dx;
+    final y = details.globalPosition.dy;
     // Safety margin of 10% top/bottom to avoid accidental system gestures (notification tray, home bar)
     if (y < size.height * 0.1 || y > size.height * 0.9) {
       _vDragSide = null;

@@ -20,6 +20,8 @@ import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/settings/subtitle_settings_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/audio_enhancement_provider.dart';
+import 'package:fladder/providers/pip_provider.dart';
+import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/settings/subtitle_settings_provider.dart';
 import 'package:fladder/providers/video_picture_provider.dart';
 import 'package:fladder/screens/video_player/video_player.dart' as video_screen;
@@ -121,6 +123,7 @@ class LibMPV extends BasePlayer {
       player,
       configuration: VideoControllerConfiguration(
         enableHardwareAcceleration: settings.hardwareAccel,
+        hwdec: !kIsWeb && Platform.isIOS ? (settings.hardwareAccel ? 'videotoolbox-copy' : 'no') : null,
       ),
     );
     _setupPlayerStreams(player);
@@ -861,21 +864,28 @@ class LibMPV extends BasePlayer {
   }
 
   @override
-  Widget? videoWidget(
-    Key key,
-    BoxFit fit,
-  ) =>
-      _controller == null
-          ? null
-          : Video(
-              key: key,
-              controller: _controller!,
-              wakelock: false,
-              fill: Colors.transparent,
-              fit: fit,
-              subtitleViewConfiguration: const SubtitleViewConfiguration(visible: false),
-              controls: NoVideoControls,
-            );
+  Widget? videoWidget(Key key, BoxFit fit) {
+    final controller = _controller;
+    if (controller == null) return null;
+
+    Widget video({bool pauseInBackground = true}) => Video(
+          key: key,
+          controller: controller,
+          wakelock: false,
+          fill: Colors.transparent,
+          fit: fit,
+          pauseUponEnteringBackgroundMode: pauseInBackground,
+          subtitleViewConfiguration: const SubtitleViewConfiguration(visible: false),
+          controls: NoVideoControls,
+        );
+
+    if (kIsWeb || !Platform.isIOS) return video();
+    return Consumer(builder: (context, ref, _) {
+      final autoPip = ref.watch(videoPlayerSettingsProvider.select((v) => v.enablePictureInPicture));
+      final inPip = ref.watch(pipStateProvider).asData?.value ?? false;
+      return video(pauseInBackground: !autoPip && !inPip);
+    });
+  }
 
   @override
   Widget? subtitles(

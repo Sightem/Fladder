@@ -23,7 +23,7 @@ public class MediaKitVideoPlugin: NSObject, FlutterPlugin {
       binaryMessenger: binaryMessenger
     )
     let instance = MediaKitVideoPlugin(
-      binaryMessenger: binaryMessenger,
+      registrar: registrar,
       registry: registry,
       channel: channel,
       utils: utils
@@ -39,14 +39,14 @@ public class MediaKitVideoPlugin: NSObject, FlutterPlugin {
   #endif
 
   init(
-    binaryMessenger: FlutterBinaryMessenger,
+    registrar: FlutterPluginRegistrar,
     registry: FlutterTextureRegistry,
     channel: FlutterMethodChannel,
     utils: UtilsProtocol?
   ) {
     self.channel = channel
     #if os(iOS)
-      self.pipManager = IosPipManager(binaryMessenger: binaryMessenger)
+      self.pipManager = IosPipManager(registrar: registrar)
       self.videoOutputManager = VideoOutputManager(
         registry: registry,
         pipManager: self.pipManager

@@ -9,7 +9,7 @@ public protocol IosPipFrameSource: AnyObject {
   func pipWillStart()
   func pipDidStop()
   func pipDidChangeRenderSize(_ size: CGSize)
-  func pipRequestCurrentPixelBuffer() -> CVPixelBuffer?
+  func pipRequestFrame()
 }
 
 public final class IosPipManager: NSObject {
@@ -40,15 +40,15 @@ public final class IosPipManager: NSObject {
     return false
   }
 
-  public init(binaryMessenger: FlutterBinaryMessenger) {
+  public init(registrar: FlutterPluginRegistrar) {
     channel = FlutterMethodChannel(
       name: IosPipManager.CHANNEL_NAME,
-      binaryMessenger: binaryMessenger
+      binaryMessenger: registrar.messenger()
     )
     super.init()
 
     if #available(iOS 15.0, *) {
-      impl = IosPipControllerImpl(channel: channel)
+      impl = IosPipControllerImpl(channel: channel) { registrar.viewController?.viewIfLoaded?.window }
     }
 
     channel.setMethodCallHandler { [weak self] call, result in
@@ -84,15 +84,9 @@ public final class IosPipManager: NSObject {
 
     case "setup":
       let args = call.arguments as? [String: Any]
-      let aspectWidth = (args?["aspectWidth"] as? NSNumber)?.doubleValue ?? 16.0
-      let aspectHeight = (args?["aspectHeight"] as? NSNumber)?.doubleValue ?? 9.0
       let autoEnterEnabled = (args?["autoEnterEnabled"] as? NSNumber)?.boolValue ?? false
       DispatchQueue.main.async {
-        let ok = controller.setup(
-          aspectWidth: aspectWidth,
-          aspectHeight: aspectHeight,
-          autoEnterEnabled: autoEnterEnabled
-        )
+        let ok = controller.setup(autoEnterEnabled: autoEnterEnabled)
         result(ok)
       }
 
@@ -174,6 +168,7 @@ private final class IosPipControllerImpl: NSObject,
   AVPictureInPictureSampleBufferPlaybackDelegate
 {
   private let channel: FlutterMethodChannel
+  private let sourceWindow: () -> UIWindow?
   weak var frameSource: IosPipFrameSource?
 
   private var pipView: PipSampleBufferView?
@@ -191,8 +186,6 @@ private final class IosPipControllerImpl: NSObject,
   private var positionSeconds: Double = 0.0
   private var durationSeconds: Double = 0.0
   private var playbackRate: Double = 1.0
-  private var lastAspectWidth: Double = 16.0
-  private var lastAspectHeight: Double = 9.0
   private var restoreUserInterfaceTriggered: Bool = false
   private var stoppedProgrammatically: Bool = false
 
@@ -242,8 +235,9 @@ private final class IosPipControllerImpl: NSObject,
     stateLock.unlock()
   }
 
-  init(channel: FlutterMethodChannel) {
+  init(channel: FlutterMethodChannel, sourceWindow: @escaping () -> UIWindow?) {
     self.channel = channel
+    self.sourceWindow = sourceWindow
     super.init()
     NotificationCenter.default.addObserver(
       self,
@@ -268,17 +262,11 @@ private final class IosPipControllerImpl: NSObject,
     DispatchQueue.main.async { [weak self] in
       guard let self = self, let displayLayer = self.pipView?.displayLayer else { return }
       if displayLayer.status == .failed {
-        let source = self.frameSource
-        self.frameQueue.async { [weak self] in
-          guard let self = self else { return }
+        self.frameQueue.async {
           displayLayer.flush()
           self.hasEnqueuedFrame = false
-          if let buf = source?.pipRequestCurrentPixelBuffer() {
-            let width = CVPixelBufferGetWidth(buf)
-            let height = CVPixelBufferGetHeight(buf)
-            if width > 0, height > 0, let dst = self.copyToPooledPixelBuffer(buf, width: width, height: height) {
-              self.enqueueCopiedPixelBuffer(dst, width: width, height: height, to: displayLayer)
-            }
+          DispatchQueue.main.async {
+            self.frameSource?.pipRequestFrame()
           }
         }
       }
@@ -291,18 +279,6 @@ private final class IosPipControllerImpl: NSObject,
 
   func isAutoEnterSupported() -> Bool {
     return AVPictureInPictureController.isPictureInPictureSupported()
-  }
-
-  private static func activeKeyWindow() -> UIWindow? {
-    let scenes = UIApplication.shared.connectedScenes
-      .compactMap { $0 as? UIWindowScene }
-    if let foreground = scenes.first(where: { $0.activationState == .foregroundActive }) {
-      return foreground.windows.first(where: { $0.isKeyWindow }) ?? foreground.windows.first
-    }
-    if let foregroundInactive = scenes.first(where: { $0.activationState == .foregroundInactive }) {
-      return foregroundInactive.windows.first(where: { $0.isKeyWindow }) ?? foregroundInactive.windows.first
-    }
-    return scenes.first?.windows.first(where: { $0.isKeyWindow }) ?? scenes.first?.windows.first
   }
 
   private func configureAudioSessionForPlayback() {
@@ -319,7 +295,7 @@ private final class IosPipControllerImpl: NSObject,
 
   @discardableResult
   private func ensurePipViewAttached() -> PipSampleBufferView? {
-    guard let window = IosPipControllerImpl.activeKeyWindow() else {
+    guard let window = sourceWindow() else {
       NSLog("[IosPipController] No active UIWindow found")
       return nil
     }
@@ -364,14 +340,9 @@ private final class IosPipControllerImpl: NSObject,
     }
   }
 
-  func setup(aspectWidth: Double, aspectHeight: Double, autoEnterEnabled: Bool) -> Bool {
+  func setup(autoEnterEnabled: Bool) -> Bool {
     guard isSupported() else {
       return false
-    }
-
-    if aspectWidth > 0 && aspectHeight > 0 {
-      lastAspectWidth = aspectWidth
-      lastAspectHeight = aspectHeight
     }
 
     configureAudioSessionForPlayback()
@@ -393,11 +364,7 @@ private final class IosPipControllerImpl: NSObject,
     pipController?.canStartPictureInPictureAutomaticallyFromInline = autoEnterEnabled
     setArmed(true)
 
-    if let currentBuffer = frameSource?.pipRequestCurrentPixelBuffer() {
-      enqueuePixelBuffer(currentBuffer)
-    } else if !hasEnqueuedFrame {
-      enqueuePlaceholderFrame(aspectWidth: lastAspectWidth, aspectHeight: lastAspectHeight)
-    }
+    frameSource?.pipRequestFrame()
 
     pipController?.invalidatePlaybackState()
     return true
@@ -420,7 +387,7 @@ private final class IosPipControllerImpl: NSObject,
     configureAudioSessionForPlayback()
 
     if pipController == nil {
-      guard setup(aspectWidth: lastAspectWidth, aspectHeight: lastAspectHeight, autoEnterEnabled: false) else {
+      guard setup(autoEnterEnabled: false) else {
         completion(false)
         return
       }
@@ -433,66 +400,45 @@ private final class IosPipControllerImpl: NSObject,
       return
     }
 
-    if let currentBuffer = frameSource?.pipRequestCurrentPixelBuffer() {
-      enqueuePixelBuffer(currentBuffer)
-    } else if !hasEnqueuedFrame {
-      enqueuePlaceholderFrame(aspectWidth: lastAspectWidth, aspectHeight: lastAspectHeight)
-    }
+    frameSource?.pipRequestFrame()
 
     if controller.isPictureInPictureActive {
       completion(true)
       return
     }
 
-    if controller.isPictureInPicturePossible {
-      controller.startPictureInPicture()
-      completion(true)
+    guard pendingStartCompletion == nil else {
+      completion(false)
       return
     }
-
-    cancelPendingStart(result: false)
     pendingStartCompletion = completion
-
-    possibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] ctrl, _ in
+    possibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] ctrl, _ in
       DispatchQueue.main.async {
-        guard let self = self else { return }
-        if ctrl.isPictureInPicturePossible {
-          self.cancelPendingStart(result: nil)
+        guard let self = self, self.pipController === ctrl, self.possibleObservation != nil,
+              ctrl.isPictureInPicturePossible else { return }
+        self.possibleObservation?.invalidate()
+        self.possibleObservation = nil
+        if !self.isActive {
           ctrl.startPictureInPicture()
-          let cb = self.pendingStartCompletion
-          self.pendingStartCompletion = nil
-          cb?(true)
         }
       }
     }
 
-    let timeoutWork = DispatchWorkItem { [weak self] in
-      guard let self = self else { return }
-      self.possibleObservation?.invalidate()
-      self.possibleObservation = nil
-      self.pendingStartTimeout = nil
-      let cb = self.pendingStartCompletion
-      self.pendingStartCompletion = nil
-      if let ctrl = self.pipController, ctrl.isPictureInPicturePossible {
-        ctrl.startPictureInPicture()
-        cb?(true)
-      } else {
-        cb?(false)
-      }
+    let timeout = DispatchWorkItem { [weak self] in
+      self?.cancelPendingStart(result: false)
     }
-    pendingStartTimeout = timeoutWork
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: timeoutWork)
+    pendingStartTimeout = timeout
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: timeout)
   }
 
-  private func cancelPendingStart(result: Bool?) {
+  private func cancelPendingStart(result: Bool) {
     possibleObservation?.invalidate()
     possibleObservation = nil
     pendingStartTimeout?.cancel()
     pendingStartTimeout = nil
-    if let res = result, let cb = pendingStartCompletion {
-      pendingStartCompletion = nil
-      cb(res)
-    }
+    let completion = pendingStartCompletion
+    pendingStartCompletion = nil
+    completion?(result)
   }
 
   func stop() {
@@ -560,6 +506,7 @@ private final class IosPipControllerImpl: NSObject,
   }
 
   private func teardownControllerAndView() {
+    cancelPendingStart(result: false)
     pipController?.delegate = nil
     pipController?.canStartPictureInPictureAutomaticallyFromInline = false
     pipController = nil
@@ -594,31 +541,6 @@ private final class IosPipControllerImpl: NSObject,
         return
       }
       self.enqueueCopiedPixelBuffer(dstBuffer, width: width, height: height, to: displayLayer)
-    }
-  }
-
-  private func enqueuePlaceholderFrame(aspectWidth: Double, aspectHeight: Double) {
-    guard let displayLayer = pipView?.displayLayer else { return }
-    let ratio = (aspectWidth > 0 && aspectHeight > 0) ? (aspectWidth / aspectHeight) : (16.0 / 9.0)
-    let targetWidth = 480
-    let targetHeight = max(2, Int((Double(targetWidth) / ratio).rounded()) & ~1)
-
-    frameQueue.sync {
-      guard let dstBuffer = self.allocatePooledPixelBuffer(width: targetWidth, height: targetHeight) else {
-        return
-      }
-      CVPixelBufferLockBaseAddress(dstBuffer, [])
-      if let base = CVPixelBufferGetBaseAddress(dstBuffer) {
-        let bytesPerRow = CVPixelBufferGetBytesPerRow(dstBuffer)
-        let totalPixels = (bytesPerRow / 4) * targetHeight
-        let ptr = base.assumingMemoryBound(to: UInt32.self)
-        // Opaque black in 32BGRA (little-endian: B=0, G=0, R=0, A=255 -> 0xFF000000)
-        for i in 0..<totalPixels {
-          ptr[i] = 0xFF000000
-        }
-      }
-      CVPixelBufferUnlockBaseAddress(dstBuffer, [])
-      self.enqueueCopiedPixelBuffer(dstBuffer, width: targetWidth, height: targetHeight, to: displayLayer)
     }
   }
 
@@ -796,6 +718,7 @@ private final class IosPipControllerImpl: NSObject,
   ) {
     setActive(true)
     pipController?.invalidatePlaybackState()
+    cancelPendingStart(result: true)
     notifyStateChanged("started", error: nil)
   }
 
@@ -806,6 +729,7 @@ private final class IosPipControllerImpl: NSObject,
     NSLog("[IosPipController] Failed to start PiP: \(error)")
     setActive(false)
     frameSource?.pipDidStop()
+    cancelPendingStart(result: false)
     notifyStateChanged("failed", error: error.localizedDescription)
   }
 

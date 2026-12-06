@@ -107,8 +107,8 @@ public class VideoOutputManager: NSObject {
       activeOutput?.pipDidChangeRenderSize(size)
     }
 
-    public func pipRequestCurrentPixelBuffer() -> CVPixelBuffer? {
-      return activeOutput?.requestCurrentPixelBuffer()
+    public func pipRequestFrame() {
+      activeOutput?.requestPipFrame()
     }
   }
 #endif

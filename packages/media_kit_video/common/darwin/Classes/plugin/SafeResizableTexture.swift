@@ -21,21 +21,9 @@ public class SafeResizableTexture:
     self.child = child
   }
 
-  public var currentChild: ResizableTextureProtocol? {
-    return locked {
-      return child
-    }
-  }
-
   public func clearChild() {
     locked {
       self.child = nil
-    }
-  }
-
-  public func replaceChild(_ newChild: ResizableTextureProtocol) {
-    locked {
-      self.child = newChild
     }
   }
 

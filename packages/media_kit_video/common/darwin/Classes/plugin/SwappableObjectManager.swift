@@ -56,6 +56,12 @@ public class SwappableObjectManager<T> {
     return object
   }
 
+  public func recycle(_ object: T) {
+    lock.lock()
+    defer { lock.unlock() }
+    available.append(object)
+  }
+
   public func pushAsReady(_ object: T) {
     lock.lock()
     defer {
