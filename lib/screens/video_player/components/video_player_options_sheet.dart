@@ -229,6 +229,17 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
                 showAudioSubtitleSyncDialog(context);
               },
             ),
+          if (isLibMpv)
+            SwitchListTile(
+              title: const Text("Audio-only mode"),
+              subtitle: const Text("Disables video decoding to save battery"),
+              value: ref.watch(audioOnlyModeProvider),
+              onChanged: (value) {
+                final enabled = value == true;
+                ref.read(audioOnlyModeProvider.notifier).state = enabled;
+                ref.read(videoPlayerProvider).setAudioOnlyMode(enabled);
+              },
+            ),
           SwitchListTile(
             title: const Text("Stats for nerds"),
             value: ref.watch(statsOverlayVisibleProvider),

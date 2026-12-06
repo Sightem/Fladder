@@ -33,6 +33,7 @@ class LibMPV extends BasePlayer {
   Duration _audioDelay = Duration.zero;
   bool _forceInternalSubtitles = false;
   bool _secondarySubActive = false;
+  bool _audioOnlyMode = false;
   String _currentSubCodec = '';
   final ValueNotifier<bool> _internalSubtitleRenderer = ValueNotifier(false);
 
@@ -370,6 +371,9 @@ class LibMPV extends BasePlayer {
     if (_secondarySubActive) {
       await _clearSecondarySubtitle();
     }
+    if (_audioOnlyMode) {
+      await setAudioOnlyMode(false);
+    }
 
     await _player?.setVolume(_preferredVolume);
     await setStartPosition(startPosition);
@@ -534,6 +538,16 @@ class LibMPV extends BasePlayer {
   Future<void> setAudioEnhancement(AudioEnhancementState enhancement) async {
     _audioEnhancement = enhancement;
     await _applyAudioFilterChain();
+  }
+
+  @override
+  Future<void> setAudioOnlyMode(bool enabled) async {
+    _audioOnlyMode = enabled;
+    final platform = _player?.platform;
+    if (platform is! mpv.NativePlayer) return;
+    try {
+      await (platform as dynamic).setProperty('vid', enabled ? 'no' : 'auto');
+    } catch (_) {}
   }
 
   Future<String?> _readNativeProp(dynamic nativePlayer, String property) async {
@@ -798,6 +812,9 @@ class LibMPV extends BasePlayer {
     }
     if (_secondarySubActive) {
       unawaited(_clearSecondarySubtitle());
+    }
+    if (_audioOnlyMode) {
+      unawaited(setAudioOnlyMode(false));
     }
     unawaited(_audioSession?.setActive(false));
     return _player?.stop();

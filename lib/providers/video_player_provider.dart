@@ -163,6 +163,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     ref.read(subtitleTimingOffsetProvider.notifier).state = Duration.zero;
     ref.read(audioDelayOffsetProvider.notifier).state = Duration.zero;
     ref.read(secondarySubtitleProvider.notifier).state = null;
+    ref.read(audioOnlyModeProvider.notifier).state = false;
 
     final useMinimizedPlayer =
         model.item.type == FladderItemType.audio || model.mediaStreams?.videoStreams.isEmpty == true;

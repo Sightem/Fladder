@@ -35,6 +35,8 @@ final playerOrientationOverrideProvider = StateProvider<Orientation?>((ref) => n
 
 final secondarySubtitleProvider = StateProvider<SubStreamModel?>((ref) => null);
 
+final audioOnlyModeProvider = StateProvider<bool>((ref) => false);
+
 class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSettingsModel> {
   VideoPlayerSettingsProviderNotifier(this.ref) : super(_sanitizeCrossfade(VideoPlayerSettingsModel()));
 

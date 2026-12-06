@@ -101,18 +101,41 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     );
 
     final playerState = ref.watch(mediaPlaybackProvider.select((v) => v.state));
+    final audioOnly = ref.watch(audioOnlyModeProvider);
 
     final player = playerState == VideoPlayerState.disposed
         ? const SizedBox.shrink()
-        : Padding(
-            padding: fillScreen ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right),
-            child: playerController.videoWidget(
-              const Key("VideoPlayer"),
-              fillScreen
-                  ? (MediaQuery.of(context).orientation == Orientation.portrait ? videoFit : BoxFit.cover)
-                  : videoFit,
-            ),
-          );
+        : audioOnly
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 12,
+                  children: [
+                    Icon(
+                      Icons.headphones_rounded,
+                      size: 64,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    Text(
+                      'Audio-only mode',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    Text(
+                      'Video decoding paused — screen can lock safely',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70),
+                    ),
+                  ],
+                ),
+              )
+            : Padding(
+                padding: fillScreen ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right),
+                child: playerController.videoWidget(
+                  const Key("VideoPlayer"),
+                  fillScreen
+                      ? (MediaQuery.of(context).orientation == Orientation.portrait ? videoFit : BoxFit.cover)
+                      : videoFit,
+                ),
+              );
 
     return BackIntentDpad(
       child: Material(

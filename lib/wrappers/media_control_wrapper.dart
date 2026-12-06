@@ -381,7 +381,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   bool _shouldKeepScreenOn(bool playing) {
     final item = ref.read(playBackModel.select((value) => value?.item));
-    return playing && item is! AudioModel;
+    return playing && item is! AudioModel && !ref.read(audioOnlyModeProvider);
   }
 
   /// [force] re-applies even when the cached state already matches, since
@@ -695,6 +695,11 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   Future<void> setAudioEnhancement(AudioEnhancementState enhancement) async =>
       _player?.setAudioEnhancement(enhancement);
+
+  Future<void> setAudioOnlyMode(bool enabled) async {
+    await _player?.setAudioOnlyMode(enabled);
+    await reassertWakelock();
+  }
 
   Future<PlaybackTelemetry?> getPlaybackTelemetry() async => _player?.getPlaybackTelemetry();
 
