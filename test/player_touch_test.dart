@@ -13,17 +13,36 @@ import 'package:fladder/providers/connectivity_provider.dart';
 import 'package:fladder/providers/pip_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/video_player/components/video_player_next_wrapper.dart';
+import 'package:fladder/screens/video_player/components/video_progress_bar.dart';
 import 'package:fladder/screens/video_player/video_player_controls.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:fladder/util/bitrate_helper.dart';
 import 'package:fladder/util/poster_defaults.dart';
 import 'package:fladder/wrappers/media_control_wrapper.dart';
+import 'package:fladder/wrappers/players/player_states.dart';
 
 const videoKey = Key('video');
 
 class _LoadedPlayer extends MediaControlsWrapper {
   _LoadedPlayer({required super.ref});
+
+  final seeks = <Duration>[];
+
+  @override
+  final PlayerState lastState = PlayerState(playing: true);
+
+  @override
+  Future<void> pause() async => lastState.playing = false;
+
+  @override
+  Future<void> play() async => lastState.playing = true;
+
+  @override
+  Future<void> seek(Duration position) {
+    seeks.add(position);
+    return super.seek(position);
+  }
 
   @override
   bool get hasPlayer => true;
@@ -145,6 +164,33 @@ void main() {
       await tester.tap(find.text('Tap to unlock').hitTestable());
       await tester.pumpAndSettle();
       expect(lock, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }
+  for (final size in const [Size(390, 844), Size(844, 390)]) {
+    testWidgets('scrubbing seeks on release and preserves playback at $size', (tester) async {
+      await pumpPlayer(tester, size);
+      final scope = ProviderScope.containerOf(tester.element(find.byType(DesktopControls)));
+      final player = scope.read(videoPlayerProvider) as _LoadedPlayer;
+      final bar = tester.getRect(find.byType(VideoProgressBar));
+      Offset at(double fraction) => Offset(bar.left + bar.width * fraction, bar.center.dy);
+
+      for (final playing in [true, false]) {
+        player.lastState.playing = playing;
+        player.seeks.clear();
+        final gesture = await tester.startGesture(at(playing ? 0.1 : 0.9));
+        await gesture.moveTo(at(0.5));
+        await tester.pump();
+        await gesture.moveTo(at(playing ? 0.75 : 0.25));
+        await tester.pump();
+        expect(player.seeks, isEmpty);
+        expect(player.lastState.playing, isFalse);
+        await gesture.up();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(player.seeks, hasLength(1));
+        expect(player.seeks.single.inMilliseconds, closeTo(playing ? 225000 : 75000, 1));
+        expect(player.lastState.playing, playing);
+      }
       await tester.pumpWidget(const SizedBox());
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }

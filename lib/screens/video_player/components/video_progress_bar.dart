@@ -15,8 +15,6 @@ import 'package:fladder/widgets/shared/fladder_slider.dart';
 import 'package:fladder/widgets/shared/trick_play_image.dart';
 
 class VideoProgressBar extends ConsumerStatefulWidget {
-  final Function(bool value) wasPlayingChanged;
-  final bool wasPlaying;
   final VoidCallback timerReset;
   final Duration duration;
   final Duration position;
@@ -24,8 +22,6 @@ class VideoProgressBar extends ConsumerStatefulWidget {
   final Duration buffer;
   final Function(Duration duration) onPositionChanged;
   const VideoProgressBar({
-    required this.wasPlayingChanged,
-    required this.wasPlaying,
     required this.timerReset,
     required this.onPositionChanged,
     required this.duration,
@@ -42,6 +38,7 @@ class VideoProgressBar extends ConsumerStatefulWidget {
 class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
   bool onHoverStart = false;
   bool onDragStart = false;
+  bool _resumeAfterDrag = false;
   double _chapterPosition = 0.0;
   double imageBottomOffset = 0.0;
   double chapterCardWidth = 250;
@@ -112,12 +109,11 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
                             0,
                             widget.duration.inMilliseconds.toDouble(),
                           ),
-                      onChangeEnd: (e) async {
+                      onChangeEnd: (e) {
                         currentDuration = Duration(milliseconds: e.toInt());
-                        widget.onPositionChanged.call(Duration(milliseconds: e.toInt()));
-                        await Future.delayed(const Duration(milliseconds: 250));
-                        if (!mounted) return;
-                        if (widget.wasPlaying) {
+                        widget.onPositionChanged(currentDuration);
+                        if (_resumeAfterDrag) {
+                          _resumeAfterDrag = false;
                           player.play();
                         }
                         widget.timerReset.call();
@@ -129,8 +125,8 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
                         setState(() {
                           onHoverStart = true;
                         });
-                        widget.wasPlayingChanged.call(player.lastState?.playing ?? false);
-                        player.pause();
+                        _resumeAfterDrag = player.lastState?.playing ?? false;
+                        if (_resumeAfterDrag) player.pause();
                       },
                       onChanged: (e) {
                         currentDuration = Duration(milliseconds: e.toInt());

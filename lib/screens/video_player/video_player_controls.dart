@@ -86,7 +86,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
 
   final fadeDuration = const Duration(milliseconds: 350);
   bool showOverlay = true;
-  bool wasPlaying = false;
   SystemUiMode? _currentSystemUiMode;
 
   bool _speedBoostActive = false;
@@ -760,15 +759,12 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                           child: SizedBox(
                             height: 28,
                             child: VideoProgressBar(
-                              wasPlayingChanged: (value) => wasPlaying = value,
-                              wasPlaying: wasPlaying,
                               duration: mediaPlayback.duration,
                               position: mediaPlayback.position,
                               buffer: mediaPlayback.buffer,
                               buffering: mediaPlayback.buffering,
                               timerReset: () => timer.reset(),
-                              onPositionChanged: (position) =>
-                                  ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position)),
+                              onPositionChanged: (position) => ref.read(videoPlayerProvider).seek(position),
                             ),
                           ),
                         ),
@@ -1289,8 +1285,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
             SizedBox(
               height: 25,
               child: VideoProgressBar(
-                wasPlayingChanged: (value) => wasPlaying = value,
-                wasPlaying: wasPlaying,
                 duration: mediaPlayback.duration,
                 position: mediaPlayback.position,
                 buffer: mediaPlayback.buffer,

@@ -61,7 +61,6 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
 
   final fadeDuration = const Duration(milliseconds: 350);
   bool showOverlay = true;
-  bool wasPlaying = false;
   SystemUiMode? _currentSystemUiMode;
 
   late final double topPadding = MediaQuery.of(context).viewPadding.top;
@@ -421,8 +420,6 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
             SizedBox(
               height: 25,
               child: VideoProgressBar(
-                wasPlayingChanged: (value) => wasPlaying = value,
-                wasPlaying: wasPlaying,
                 duration: displayDuration,
                 position: displayPosition,
                 buffer: mediaPlayback.buffer,
