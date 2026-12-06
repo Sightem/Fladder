@@ -182,8 +182,9 @@ dependency_overrides:
       path: libs/android/media_kit_libs_android_video
   media_kit_libs_ios_video:
     git:
-      url: https://github.com/DonutWare/media-kit.git
-      ref: main
+      # libmpv-darwin v0.7.3 includes the FFmpeg PGS subtitle decoder.
+      url: https://github.com/media-kit/media-kit.git
+      ref: 16ea5564266ae7e6a53df62c6cff4ba69e9288d9
       path: libs/ios/media_kit_libs_ios_video
   media_kit_libs_macos_video:
     git:

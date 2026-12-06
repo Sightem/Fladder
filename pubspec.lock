@@ -1379,9 +1379,9 @@ packages:
     dependency: "direct overridden"
     description:
       path: "libs/ios/media_kit_libs_ios_video"
-      ref: main
-      resolved-ref: "05033ed3c7c538b58dfbbd4c29d6dc0479ce7dec"
-      url: "https://github.com/DonutWare/media-kit.git"
+      ref: "16ea5564266ae7e6a53df62c6cff4ba69e9288d9"
+      resolved-ref: "16ea5564266ae7e6a53df62c6cff4ba69e9288d9"
+      url: "https://github.com/media-kit/media-kit.git"
     source: git
     version: "1.1.5"
   media_kit_libs_linux:

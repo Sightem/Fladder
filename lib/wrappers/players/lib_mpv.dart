@@ -130,8 +130,8 @@ class LibMPV extends BasePlayer {
 
     if (player.platform is mpv.NativePlayer) {
       final nativePlayer = player.platform as dynamic;
-      await nativePlayer.observeProperty('sid', (String _) async {
-        final String codec = await nativePlayer.getProperty('current-tracks/sub/codec');
+      await nativePlayer.observeProperty('current-tracks/sub/codec', (String codec) async {
+        if (!identical(player, _player)) return;
         _currentSubCodec = codec;
         await _syncSubtitleRendererVisibility();
       });
@@ -901,24 +901,23 @@ class LibMPV extends BasePlayer {
             )
           : null;
 
-  static bool _needsInternalRenderer(String codec) {
+  @visibleForTesting
+  static bool needsNativeSubtitles(String codec, {required bool useLibass}) {
     final value = codec.toLowerCase();
-    return const ['ass', 'ssa', 'pgs', 'dvd', 'vobsub', 'dvb', 'xsub'].any(value.contains);
+    // Bitmap tracks have no text cues for the Flutter subtitle overlay.
+    return const ['pgs', 'dvd', 'vobsub', 'dvb', 'xsub'].any(value.contains) ||
+        (useLibass && (value == 'ass' || value == 'ssa'));
   }
 
   Future<void> _syncSubtitleRendererVisibility() async {
-    _internalSubtitleRenderer.value =
-        _forceInternalSubtitles || _secondarySubActive || _needsInternalRenderer(_currentSubCodec);
     final platform = _player?.platform;
     if (platform is! mpv.NativePlayer) return;
-    if (_settings.useLibass || _forceInternalSubtitles || _secondarySubActive) {
-      try {
-        await (platform as dynamic).setProperty(
-          'sub-visibility',
-          _internalSubtitleRenderer.value ? 'yes' : 'no',
-        );
-      } catch (_) {}
-    }
+    _internalSubtitleRenderer.value = _forceInternalSubtitles ||
+        _secondarySubActive ||
+        needsNativeSubtitles(_currentSubCodec, useLibass: _settings.useLibass);
+    try {
+      await (platform as dynamic).setProperty('sub-visibility', _internalSubtitleRenderer.value ? 'yes' : 'no');
+    } catch (_) {}
   }
 
   Future<void> _clearSecondarySubtitle() async {
@@ -1085,9 +1084,7 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
 
     final text = _cachedSubtitleText;
 
-    final isLibassEnabled = widget.controller.player.platform?.configuration.libass ?? false;
-
-    if (text.isEmpty || (isLibassEnabled && widget.internalRenderer.value)) {
+    if (text.isEmpty || widget.internalRenderer.value) {
       return const SizedBox.shrink();
     }
 
