@@ -7,13 +7,16 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/items/series_model.dart';
+import 'package:fladder/providers/connectivity_provider.dart' show offlineStateProvider;
 import 'package:fladder/providers/items/series_details_provider.dart';
+import 'package:fladder/providers/seerr_user_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
 import 'package:fladder/screens/details_screens/components/media_stream_information.dart';
 import 'package:fladder/screens/details_screens/components/overview_header.dart';
 import 'package:fladder/screens/details_screens/components/theme_song_scope.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_poster_row.dart';
+import 'package:fladder/screens/seerr/widgets/seerr_report_issue_dialog.dart';
 import 'package:fladder/screens/shared/detail_scaffold.dart';
 import 'package:fladder/screens/shared/media/components/media_play_button.dart';
 import 'package:fladder/screens/shared/media/episode_posters.dart';
@@ -24,6 +27,7 @@ import 'package:fladder/screens/shared/media/person_list_.dart';
 import 'package:fladder/screens/shared/media/poster_row.dart';
 import 'package:fladder/screens/shared/media/season_row.dart';
 import 'package:fladder/screens/shared/media/special_features_row.dart';
+import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:fladder/util/item_base_model/play_item_helpers.dart';
@@ -31,6 +35,7 @@ import 'package:fladder/util/list_padding.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/people_extension.dart';
 import 'package:fladder/util/router_extension.dart';
+import 'package:fladder/util/seerr_helpers.dart';
 import 'package:fladder/util/smart_sync_helper.dart';
 import 'package:fladder/util/widget_extensions.dart';
 import 'package:fladder/widgets/shared/ensure_visible.dart';
@@ -53,6 +58,37 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final details = ref.watch(providerId);
+    final seerrCreds = ref.watch(userProvider.select((u) => u?.seerrCredentials));
+    final seerrConfigured = SeerrHelpers.isConfigured(seerrCreds);
+    final isOffline = ref.watch(offlineStateProvider);
+    final seerrUser = seerrConfigured ? ref.watch(seerrUserProvider) : null;
+    final canReportIssue = seerrConfigured &&
+        !isOffline &&
+        details != null &&
+        (details.tmdbId != null || details.tvdbId != null) &&
+        seerrUser != null &&
+        (seerrUser.hasPermission(SeerrPermission.createIssues) ||
+            seerrUser.hasPermission(SeerrPermission.manageIssues));
+
+    List<ItemAction> extraActions(BuildContext actionContext) {
+      if (!canReportIssue || details == null) return const <ItemAction>[];
+      final target = details;
+      return <ItemAction>[
+        ItemActionButton(
+          icon: const Icon(IconsaxPlusLinear.warning_2),
+          label: const Text('Report Seerr issue'),
+          action: () => showSeerrReportIssueDialog(
+            context: actionContext,
+            title: target.name,
+            mediaType: SeerrMediaType.tvshow,
+            tmdbId: target.tmdbId,
+            tvdbId: target.tvdbId,
+            availableSeasons: target.seasons?.map((s) => s.season).toList(),
+          ),
+        ),
+      ];
+    }
+
     final wrapAlignment =
         AdaptiveLayout.viewSizeOf(context) != ViewSize.phone ? WrapAlignment.start : WrapAlignment.center;
 
@@ -80,6 +116,7 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
           },
           otherActions: [
             ?downloadNextAction,
+            ...extraActions(context),
           ],
           onDeleteSuccesFully: (item) {
             if (context.mounted) {
@@ -139,6 +176,23 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
                       selectedIcon: IconsaxPlusBold.tick_circle,
                       icon: IconsaxPlusLinear.tick_circle,
                     ),
+                    if (canReportIssue)
+                      Tooltip(
+                        message: 'Report Seerr issue',
+                        child: SelectableIconButton(
+                          refreshOnEnd: false,
+                          onPressed: () => showSeerrReportIssueDialog(
+                            context: detailsContext,
+                            title: details.name,
+                            mediaType: SeerrMediaType.tvshow,
+                            tmdbId: details.tmdbId,
+                            tvdbId: details.tvdbId,
+                            availableSeasons: details.seasons?.map((s) => s.season).toList(),
+                          ),
+                          selected: false,
+                          icon: IconsaxPlusLinear.warning_2,
+                        ),
+                      ),
                     SelectableIconButton(
                       onPressed: () {
                         final downloadNextAction = buildSmartDownloadNextAction(
@@ -162,6 +216,7 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
                                   },
                                   otherActions: [
                                     ?downloadNextAction,
+                                    ...extraActions(detailsContext),
                                   ],
                                 )
                                 .listTileItems(context, useIcons: true),

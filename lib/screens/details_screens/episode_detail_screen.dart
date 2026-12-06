@@ -7,11 +7,14 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:intl/intl.dart';
 
 import 'package:fladder/models/item_base_model.dart';
+import 'package:fladder/providers/connectivity_provider.dart' show offlineStateProvider;
 import 'package:fladder/providers/items/episode_details_provider.dart';
+import 'package:fladder/providers/seerr_user_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
 import 'package:fladder/screens/details_screens/components/media_stream_information.dart';
 import 'package:fladder/screens/details_screens/components/overview_header.dart';
+import 'package:fladder/screens/seerr/widgets/seerr_report_issue_dialog.dart';
 import 'package:fladder/screens/shared/detail_scaffold.dart';
 import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/screens/shared/media/chapter_row.dart';
@@ -21,6 +24,7 @@ import 'package:fladder/screens/shared/media/expanding_text.dart';
 import 'package:fladder/screens/shared/media/external_urls.dart';
 import 'package:fladder/screens/shared/media/people_row.dart';
 import 'package:fladder/screens/shared/media/person_list_.dart';
+import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:fladder/util/item_base_model/play_item_helpers.dart';
@@ -28,6 +32,7 @@ import 'package:fladder/util/list_padding.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/people_extension.dart';
 import 'package:fladder/util/router_extension.dart';
+import 'package:fladder/util/seerr_helpers.dart';
 import 'package:fladder/util/widget_extensions.dart';
 import 'package:fladder/widgets/shared/item_actions.dart';
 import 'package:fladder/widgets/shared/modal_bottom_sheet.dart';
@@ -50,6 +55,43 @@ class _ItemDetailScreenState extends ConsumerState<EpisodeDetailScreen> {
     final details = ref.watch(providerInstance);
     final seasonDetails = details.series;
     final episodeDetails = details.episode;
+    final seerrCreds = ref.watch(userProvider.select((u) => u?.seerrCredentials));
+    final seerrConfigured = SeerrHelpers.isConfigured(seerrCreds);
+    final isOffline = ref.watch(offlineStateProvider);
+    final seerrUser = seerrConfigured ? ref.watch(seerrUserProvider) : null;
+    final canReportIssue = seerrConfigured &&
+        !isOffline &&
+        seasonDetails != null &&
+        episodeDetails != null &&
+        (seasonDetails.tmdbId != null || seasonDetails.tvdbId != null) &&
+        seerrUser != null &&
+        (seerrUser.hasPermission(SeerrPermission.createIssues) ||
+            seerrUser.hasPermission(SeerrPermission.manageIssues));
+
+    List<ItemAction> extraActions(BuildContext actionContext) {
+      if (!canReportIssue || seasonDetails == null || episodeDetails == null) {
+        return const <ItemAction>[];
+      }
+      final targetSeries = seasonDetails;
+      final targetEpisode = episodeDetails;
+      return <ItemAction>[
+        ItemActionButton(
+          icon: const Icon(IconsaxPlusLinear.warning_2),
+          label: const Text('Report Seerr issue'),
+          action: () => showSeerrReportIssueDialog(
+            context: actionContext,
+            title: targetSeries.name,
+            mediaType: SeerrMediaType.tvshow,
+            tmdbId: targetSeries.tmdbId,
+            tvdbId: targetSeries.tvdbId,
+            initialSeason: targetEpisode.season,
+            initialEpisode: targetEpisode.episode,
+            availableSeasons: details.episodes.map((e) => e.season).toSet().toList(),
+          ),
+        ),
+      ];
+    }
+
     final wrapAlignment =
         AdaptiveLayout.viewSizeOf(context) != ViewSize.phone ? WrapAlignment.start : WrapAlignment.center;
 
@@ -62,6 +104,7 @@ class _ItemDetailScreenState extends ConsumerState<EpisodeDetailScreen> {
       actions: (context) => details.episode?.generateActions(
         context,
         ref,
+        otherActions: extraActions(context),
         exclude: {
           if (details.series == null) ItemActions.openShow,
           ItemActions.details,
@@ -127,6 +170,25 @@ class _ItemDetailScreenState extends ConsumerState<EpisodeDetailScreen> {
                       selectedIcon: IconsaxPlusBold.tick_circle,
                       icon: IconsaxPlusLinear.tick_circle,
                     ),
+                    if (canReportIssue)
+                      Tooltip(
+                        message: 'Report Seerr issue',
+                        child: SelectableIconButton(
+                          refreshOnEnd: false,
+                          onPressed: () => showSeerrReportIssueDialog(
+                            context: detailsContext,
+                            title: seasonDetails.name,
+                            mediaType: SeerrMediaType.tvshow,
+                            tmdbId: seasonDetails.tmdbId,
+                            tvdbId: seasonDetails.tvdbId,
+                            initialSeason: episodeDetails.season,
+                            initialEpisode: episodeDetails.episode,
+                            availableSeasons: details.episodes.map((e) => e.season).toSet().toList(),
+                          ),
+                          selected: false,
+                          icon: IconsaxPlusLinear.warning_2,
+                        ),
+                      ),
                     SelectableIconButton(
                       refreshOnEnd: false,
                       onPressed: () async {
@@ -136,7 +198,11 @@ class _ItemDetailScreenState extends ConsumerState<EpisodeDetailScreen> {
                             controller: scrollController,
                             shrinkWrap: true,
                             children: episodeDetails
-                                .generateActions(detailsContext, ref)
+                                .generateActions(
+                                  detailsContext,
+                                  ref,
+                                  otherActions: extraActions(detailsContext),
+                                )
                                 .listTileItems(context, useIcons: true),
                           ),
                         );

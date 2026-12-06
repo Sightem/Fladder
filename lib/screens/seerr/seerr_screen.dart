@@ -2,12 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/providers/seerr_dashboard_provider.dart';
+import 'package:fladder/providers/seerr_extended_provider.dart';
 import 'package:fladder/providers/seerr_user_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
 import 'package:fladder/screens/home_screen.dart';
+import 'package:fladder/screens/seerr/widgets/seerr_issues_sheet.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_poster_row.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_request_banner_row.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_request_popup.dart';
@@ -33,20 +36,34 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(seerrDashboardProvider.notifier).fetchDashboard();
+      _refreshAll();
     });
+  }
+
+  Future<void> _refreshAll() async {
+    await Future.wait([
+      ref.read(seerrDashboardProvider.notifier).fetchDashboard(),
+      ref.read(seerrDashboardSummaryProvider.notifier).refresh(),
+    ]);
   }
 
   Future<void> openRequest(BuildContext context, SeerrDashboardPosterModel poster) async {
     await openSeerrRequestPopup(context, poster);
-    await ref.read(seerrDashboardProvider.notifier).fetchDashboard();
+    await _refreshAll();
   }
 
   @override
   Widget build(BuildContext context) {
     final padding = AdaptiveLayout.adaptivePadding(context);
     final dashboardState = ref.watch(seerrDashboardProvider);
-    final canViewRecent = ref.watch(seerrUserProvider.select((state) => state?.canViewRecent ?? false));
+    final summaryState = ref.watch(seerrDashboardSummaryProvider);
+    final seerrUser = ref.watch(seerrUserProvider);
+    final canViewRecent = seerrUser?.canViewRecent ?? false;
+    final canViewIssues = seerrUser == null ||
+        seerrUser.hasPermission(SeerrPermission.viewIssues) ||
+        seerrUser.hasPermission(SeerrPermission.manageIssues) ||
+        seerrUser.hasPermission(SeerrPermission.createIssues);
+    final openIssuesCount = summaryState.issueCount?.open ?? 0;
     final backgroundImages = [
       ...dashboardState.recentlyAdded,
       ...dashboardState.recentRequests,
@@ -64,7 +81,7 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
           images: backgroundImages,
         ),
         body: PullToRefresh(
-          onRefresh: () => ref.read(seerrDashboardProvider.notifier).fetchDashboard(),
+          onRefresh: _refreshAll,
           child: (context) => CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             controller: AdaptiveLayout.scrollOf(context, HomeTabs.seerr),
@@ -73,6 +90,45 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
                 NestedSliverAppBar(parent: context)
               else
                 const DefaultSliverTopBadding(),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: padding.copyWith(top: 4, bottom: 12),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        ActionChip(
+                          avatar: const Icon(IconsaxPlusLinear.search_normal, size: 18),
+                          label: Text(context.localized.search),
+                          onPressed: () => context.pushRoute(SeerrSearchRoute(mode: SeerrSearchMode.search)),
+                        ),
+                        if (canViewIssues)
+                          ActionChip(
+                            avatar: const Icon(IconsaxPlusLinear.warning_2, size: 18),
+                            label: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 6,
+                              children: [
+                                const Text('Issues'),
+                                if (openIssuesCount > 0)
+                                  Badge(
+                                    label: Text(openIssuesCount.toString()),
+                                  ),
+                              ],
+                            ),
+                            onPressed: () async {
+                              await showSeerrIssuesSheet(context: context);
+                              if (mounted) {
+                                await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
+                              }
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
               if (canViewRecent && dashboardState.recentlyAdded.isNotEmpty)
                 SliverToBoxAdapter(
                   child: SeerrPosterRow(

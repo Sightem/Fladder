@@ -9,11 +9,14 @@ import 'package:fladder/models/items/images_models.dart';
 import 'package:fladder/models/items/item_shared_models.dart';
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/providers/seerr/seerr_details_provider.dart';
+import 'package:fladder/providers/seerr_extended_provider.dart';
 import 'package:fladder/screens/details_screens/components/overview_header.dart';
 import 'package:fladder/screens/seerr/seerr_media_management.dart';
 import 'package:fladder/screens/seerr/widgets/download_status_label.dart';
 import 'package:fladder/screens/seerr/widgets/season_download_progress_widget.dart';
+import 'package:fladder/screens/seerr/widgets/seerr_issues_sheet.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_poster_row.dart';
+import 'package:fladder/screens/seerr/widgets/seerr_report_issue_dialog.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_request_popup.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_requests_sheet.dart';
 import 'package:fladder/screens/shared/detail_scaffold.dart';
@@ -75,6 +78,13 @@ class SeerrDetailsScreen extends ConsumerWidget {
     final canManageRequest = state.currentUser?.canManageRequests ?? false;
     final hasUsersRequests = requests.any((request) => request.requestedBy?.id == state.currentUser?.id);
     final hasVisibleRequests = (canManageRequest || hasUsersRequests) && requests.isNotEmpty;
+    final seerrMediaId = currentPoster?.mediaInfo?.id;
+    final canCreateIssues = (state.currentUser?.hasPermission(SeerrPermission.createIssues) ?? false) ||
+        (state.currentUser?.hasPermission(SeerrPermission.manageIssues) ?? false);
+    final canViewIssues = canCreateIssues || (state.currentUser?.hasPermission(SeerrPermission.viewIssues) ?? false);
+    final canReportIssue = seerrMediaId != null && canCreateIssues;
+    final canBrowseItemIssues = seerrMediaId != null && canViewIssues;
+    final hasCenterButtons = hasVisibleRequests || state.hasTrailerAction || canReportIssue || canBrowseItemIssues;
 
     final canRequestMore = hasKnownStatus
         ? switch (currentPoster?.type) {
@@ -224,7 +234,7 @@ class SeerrDetailsScreen extends ConsumerWidget {
                     );
                   },
                 ),
-                centerButtons: (hasVisibleRequests || state.hasTrailerAction)
+                centerButtons: hasCenterButtons
                     ? Builder(
                         builder: (context) {
                           return Wrap(
@@ -314,6 +324,98 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                             color: theme.colorScheme.onTertiaryContainer,
                                           ),
                                         ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (canReportIssue)
+                                FocusButton(
+                                  autoFocus: false,
+                                  onTap: () async {
+                                    final seasonNumbers = (currentPoster.seasons ?? const <SeerrSeason>[])
+                                        .map((SeerrSeason s) => s.seasonNumber)
+                                        .whereType<int>()
+                                        .toList();
+                                    final reported = await showSeerrReportIssueDialog(
+                                      context: context,
+                                      title: currentPoster.title,
+                                      mediaType: currentPoster.type,
+                                      tmdbId: currentPoster.tmdbId,
+                                      seerrMediaId: seerrMediaId,
+                                      availableSeasons: seasonNumbers,
+                                    );
+                                    if (reported && context.mounted) {
+                                      await notifier.fetch();
+                                      await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
+                                    }
+                                  },
+                                  borderRadius: radius,
+                                  onFocusChanged: (value) {
+                                    if (value) {
+                                      context.ensureVisible(
+                                        alignment: 1.0,
+                                      );
+                                    }
+                                  },
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: theme.colorScheme.tertiaryContainer,
+                                      borderRadius: radius,
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        spacing: 8,
+                                        children: [
+                                          Icon(
+                                            IconsaxPlusLinear.warning_2,
+                                            color: theme.colorScheme.onTertiaryContainer,
+                                          ),
+                                          Text(
+                                            'Report Issue',
+                                            style: theme.textTheme.titleMedium?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                              color: theme.colorScheme.onTertiaryContainer,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (canBrowseItemIssues)
+                                FocusButton(
+                                  autoFocus: false,
+                                  onTap: () async {
+                                    await showSeerrIssuesSheet(
+                                      context: context,
+                                      filterMediaId: seerrMediaId,
+                                      filterTmdbId: currentPoster.tmdbId,
+                                      filterTitle: currentPoster.title,
+                                    );
+                                  },
+                                  borderRadius: radius,
+                                  onFocusChanged: (value) {
+                                    if (value) {
+                                      context.ensureVisible(
+                                        alignment: 1.0,
+                                      );
+                                    }
+                                  },
+                                  child: Tooltip(
+                                    message: 'View issues',
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.tertiaryContainer,
+                                        borderRadius: radius,
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(10.0),
+                                        child: Icon(
+                                          IconsaxPlusLinear.danger,
+                                          color: theme.colorScheme.onTertiaryContainer,
+                                        ),
                                       ),
                                     ),
                                   ),
