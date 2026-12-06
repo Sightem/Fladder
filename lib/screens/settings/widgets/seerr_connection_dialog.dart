@@ -3,12 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
-import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/seerr_api_provider.dart';
 import 'package:fladder/providers/seerr_dashboard_provider.dart';
+import 'package:fladder/providers/seerr_extended_provider.dart';
 import 'package:fladder/providers/seerr_user_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
+import 'package:fladder/screens/seerr/widgets/seerr_user_label.dart';
 import 'package:fladder/screens/settings/widgets/settings_message_box.dart';
 import 'package:fladder/screens/shared/adaptive_dialog.dart';
 import 'package:fladder/screens/shared/animated_fade_size.dart';
@@ -18,6 +19,7 @@ import 'package:fladder/screens/shared/outlined_text_field.dart';
 import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/util/fladder_config.dart';
 import 'package:fladder/util/localization_helper.dart';
+import 'package:fladder/util/seerr_helpers.dart';
 
 final _stackTracePattern = RegExp(r'\n#\d');
 String _sanitizeErrorMessage(Object error) {
@@ -139,6 +141,7 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
     final hasSessionCookie = creds?.sessionCookie.isNotEmpty == true;
 
     if (!hasApiKey && !hasSessionCookie) {
+      ref.read(seerrUserProvider.notifier).clearUser();
       if (!mounted) return;
       setState(() {
         seerrUser = null;
@@ -157,10 +160,18 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
       final user = await ref.read(seerrUserProvider.notifier).refreshUser();
       if (!mounted) return;
 
+      if (user == null) {
+        ref.read(seerrUserProvider.notifier).clearUser();
+      } else {
+        await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
+        if (!mounted) return;
+      }
+
       seerrUser = user;
       error = user == null ? context.localized.seerrUserFetchFailed : null;
     } catch (e) {
       if (!mounted) return;
+      ref.read(seerrUserProvider.notifier).clearUser();
       seerrUser = null;
       error = e.toString();
     } finally {
@@ -225,10 +236,13 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
     await _refreshSession();
 
     if (mounted) {
-      FladderSnack.show(context.localized.seerrApiKeySaved, context: context);
-    }
-
-    if (mounted) {
+      if (apiKey.isEmpty) {
+        FladderSnack.show('API key cleared', context: context);
+      } else if (seerrUser != null) {
+        FladderSnack.show(context.localized.seerrApiKeySaved, context: context);
+      } else if (error != null) {
+        FladderSnack.show(error!, context: context);
+      }
       setState(() {
         processing = false;
       });
@@ -248,7 +262,7 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
       ref.read(userProvider.notifier).setSeerrSessionCookie(cookie);
       ref.read(userProvider.notifier).setSeerrApiKey('');
       await _refreshSession();
-      if (mounted) {
+      if (mounted && seerrUser != null) {
         FladderSnack.show(context.localized.seerrLoggedIn, context: context);
       }
     } catch (e) {
@@ -279,7 +293,7 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
       ref.read(userProvider.notifier).setSeerrSessionCookie(cookie);
       ref.read(userProvider.notifier).setSeerrApiKey('');
       await _refreshSession();
-      if (mounted) {
+      if (mounted && seerrUser != null) {
         FladderSnack.show(context.localized.seerrLoggedIn, context: context);
       }
     } catch (e) {
@@ -319,6 +333,9 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
       }
     } finally {
       ref.read(userProvider.notifier).logoutSeerr();
+      ref.read(seerrUserProvider.notifier).clearUser();
+      ref.read(seerrDashboardProvider.notifier).clear();
+      ref.read(seerrDashboardSummaryProvider.notifier).clear();
       await _refreshSession();
       if (mounted) {
         setState(() {
@@ -372,10 +389,29 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
     );
   }
 
+  List<String> _permissionLabels(SeerrUserModel? user) {
+    if (user == null) return const <String>[];
+    if (user.isAdmin) return const <String>['Admin'];
+    return <String>[
+      if (user.hasPermission(SeerrPermission.autoApprove) ||
+          user.hasPermission(SeerrPermission.autoApproveMovie) ||
+          user.hasPermission(SeerrPermission.autoApproveTv))
+        'Auto-Approve',
+      if (user.hasPermission(SeerrPermission.request4k) ||
+          user.hasPermission(SeerrPermission.request4kMovie) ||
+          user.hasPermission(SeerrPermission.request4kTv))
+        '4K',
+      if (user.canManageRequests) 'Manage Requests',
+      if (user.hasPermission(SeerrPermission.manageIssues)) 'Manage Issues',
+      if (user.hasPermission(SeerrPermission.createIssues)) 'Report Issues',
+    ];
+  }
+
   Widget _loggedInContent() {
-    final serverUrl = ref.read(userProvider)?.seerrCredentials?.serverUrl ?? '';
-    final displayName =
-        seerrUser?.displayName ?? seerrUser?.username ?? seerrUser?.email ?? context.localized.seerrUnknownUser;
+    final creds = ref.read(userProvider)?.seerrCredentials;
+    final serverUrl = SeerrHelpers.effectiveServerUrl(creds);
+    final secondaryText = seerrUser?.email ?? seerrUser?.username ?? '';
+    final permissionTags = _permissionLabels(seerrUser);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -384,27 +420,48 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
         if (error != null) _errorBanner(),
         if (warning != null) SettingsMessageBox(warning!, messageType: MessageType.warning),
         if (serverUrl.isNotEmpty)
-          Flexible(
-            child: Text(
-              context.localized.seerrConnectedToServer(serverUrl),
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
+          Text(
+            context.localized.seerrConnectedToServer(serverUrl),
+            style: Theme.of(context).textTheme.bodyMedium,
           ),
         Row(
-          spacing: 8,
+          spacing: 10,
           children: [
-            seerrUser?.avatar != null && seerrUser!.avatar!.isNotEmpty
-                ? CircleAvatar(backgroundImage: NetworkImage(seerrUser!.avatar!))
-                : CircleAvatar(child: Icon(FladderItemType.person.icon)),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(displayName),
-                Text(seerrUser?.email ?? seerrUser?.username ?? ''),
-              ],
-            )
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  SeerrUserLabel(user: seerrUser),
+                  if (secondaryText.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 36),
+                      child: Text(
+                        secondaryText,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
+        if (permissionTags.isNotEmpty)
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: permissionTags
+                .map(
+                  (String tag) => Chip(
+                    label: Text(tag),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                )
+                .toList(),
+          ),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
@@ -643,7 +700,11 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
                 child: CircularProgressIndicator(strokeCap: StrokeCap.round),
               )
             else
-              AnimatedFadeSize(child: seerrUser != null ? _loggedInContent() : _authContent()),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: AnimatedFadeSize(child: seerrUser != null ? _loggedInContent() : _authContent()),
+                ),
+              ),
           ],
         ),
       ),

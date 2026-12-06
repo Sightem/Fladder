@@ -106,18 +106,15 @@ class SeerrSeasonsSection extends ConsumerWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Flexible(child: Text("${context.localized.season(1)} $seasonNumber")),
+                                Text("${context.localized.season(1)} $seasonNumber"),
                                 if (season.episodeCount != null)
-                                  Expanded(
-                                    child: Text(
-                                      '${season.episodeCount} ${context.localized.episode(season.episodeCount ?? 0)}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                            color:
-                                                Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                                          ),
-                                    ),
+                                  Text(
+                                    '${season.episodeCount} ${context.localized.episode(season.episodeCount ?? 0)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                          color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                                        ),
                                   ),
                               ],
                             ),

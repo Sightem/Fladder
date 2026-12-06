@@ -174,9 +174,15 @@ class SeerrPosterCard extends ConsumerWidget {
                         padding: const EdgeInsets.all(3.0),
                         child: Icon(
                           switch (poster.mediaStatus) {
-                            SeerrMediaStatus.available => IconsaxPlusLinear.import_3,
-                            _ => Icons.remove_rounded,
+                            SeerrMediaStatus.available => IconsaxPlusBold.tick_circle,
+                            SeerrMediaStatus.partiallyAvailable => IconsaxPlusBold.tick_circle,
+                            SeerrMediaStatus.processing => IconsaxPlusBold.clock,
+                            SeerrMediaStatus.pending => IconsaxPlusLinear.timer_1,
+                            SeerrMediaStatus.blacklisted => IconsaxPlusBold.forbidden_2,
+                            SeerrMediaStatus.deleted => IconsaxPlusBold.trash,
+                            SeerrMediaStatus.unknown => IconsaxPlusLinear.clock,
                           },
+                          color: Colors.white,
                           size: 18,
                         ),
                       ),

@@ -20,6 +20,7 @@ import 'package:fladder/providers/service_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/util/item_base_model/item_base_model_extensions.dart';
+import 'package:fladder/util/seerr_helpers.dart';
 
 final seriesDetailsProvider =
     StateNotifierProvider.autoDispose.family<SeriesDetailViewNotifier, SeriesModel?, String>((ref, id) {
@@ -117,7 +118,7 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
       String? seerrUrl;
 
       final seerrCreds = ref.read(userProvider)?.seerrCredentials;
-      if (seerrCreds?.isConfigured == true) {
+      if (SeerrHelpers.isConfigured(seerrCreds)) {
         final tmdbId = newState.tmdbId;
         if (tmdbId != null) {
           final seerr = ref.read(seerrApiProvider);
@@ -128,9 +129,8 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
             mediaType: SeerrMediaType.tvshow,
           );
           final status = seerrPoster?.mediaInfo?.mediaStatus;
-          if (status != SeerrMediaStatus.unknown) {
-            final seerrServerUrl = ref.read(userProvider.select((value) => value?.seerrCredentials?.serverUrl));
-            seerrUrl = '${seerrServerUrl}tv/$tmdbId';
+          if (status != null && status != SeerrMediaStatus.unknown) {
+            seerrUrl = SeerrHelpers.buildWebUrl(seerrCreds, 'tv/$tmdbId');
           }
         }
       }
@@ -139,7 +139,7 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
         related: related.body,
         seerrRelated: seerrRelated,
         seerrRecommended: seerrRecommended,
-        overview: state?.overview.copyWith(
+        overview: newState.overview.copyWith(
           seerrUrl: seerrUrl,
         ),
       );

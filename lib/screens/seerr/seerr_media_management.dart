@@ -13,6 +13,7 @@ import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/list_padding.dart';
 import 'package:fladder/util/localization_helper.dart';
+import 'package:fladder/util/seerr_helpers.dart';
 import 'package:fladder/widgets/shared/item_actions.dart';
 import 'package:fladder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:fladder/widgets/shared/modal_side_sheet.dart';
@@ -94,12 +95,16 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
         label: Text(context.localized.openInSeerr),
         backgroundColor: Colors.deepPurpleAccent.shade700,
         action: () {
-          final seerrUrl = ref.read(userProvider.select((value) => value?.seerrCredentials?.serverUrl));
-          if (isTvSeries) {
-            launchUrl(context, '$seerrUrl/tv/${widget.poster.tmdbId}');
-          } else {
-            launchUrl(context, '$seerrUrl/movie/${widget.poster.tmdbId}');
+          final creds = ref.read(userProvider.select((value) => value?.seerrCredentials));
+          final webUrl = SeerrHelpers.buildWebUrl(
+            creds,
+            isTvSeries ? 'tv/${widget.poster.tmdbId}' : 'movie/${widget.poster.tmdbId}',
+          );
+          if (webUrl == null) {
+            FladderSnack.show(context.localized.seerrNotConfigured, context: context);
+            return;
           }
+          launchUrl(context, webUrl);
         },
       ),
       if (itemModel != null)

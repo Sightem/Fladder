@@ -58,7 +58,7 @@ class SeerrDashboardSummaryNotifier extends StateNotifier<SeerrDashboardSummaryS
   final Ref ref;
   final SeerrExtendedApi _api;
 
-  Future<void> refresh({bool includeWatchlist = false}) async {
+  Future<void> refresh({bool includeWatchlist = true}) async {
     final creds = ref.read(userProvider)?.seerrCredentials;
     if (!SeerrHelpers.isConfigured(creds)) {
       if (mounted) state = const SeerrDashboardSummaryState();
@@ -72,6 +72,7 @@ class SeerrDashboardSummaryNotifier extends StateNotifier<SeerrDashboardSummaryS
         user.hasPermission(SeerrPermission.viewIssues) ||
         user.hasPermission(SeerrPermission.manageIssues) ||
         user.hasPermission(SeerrPermission.createIssues);
+    final canViewWatchlist = user == null || user.hasPermission(SeerrPermission.watchlistView);
 
     SeerrIssueCount? issueCount = state.issueCount;
     SeerrRequestCount? requestCount = state.requestCount;
@@ -85,7 +86,7 @@ class SeerrDashboardSummaryNotifier extends StateNotifier<SeerrDashboardSummaryS
       _api.getRequestCount().then((SeerrRequestCount count) {
         requestCount = count;
       }).catchError((Object _) {}),
-      if (includeWatchlist)
+      if (includeWatchlist && canViewWatchlist)
         _api.getWatchlist().then((List<SeerrDashboardPosterModel> items) {
           watchlist = items;
         }).catchError((Object _) {}),
@@ -100,6 +101,39 @@ class SeerrDashboardSummaryNotifier extends StateNotifier<SeerrDashboardSummaryS
       watchlist: watchlist,
       isLoading: false,
     );
+  }
+
+  bool isInWatchlist(int tmdbId, SeerrMediaType mediaType) {
+    return state.watchlist.any(
+      (SeerrDashboardPosterModel item) => item.tmdbId == tmdbId && item.type == mediaType,
+    );
+  }
+
+  Future<bool> toggleWatchlist(SeerrDashboardPosterModel poster) async {
+    final currentlySaved = isInWatchlist(poster.tmdbId, poster.type);
+    if (currentlySaved) {
+      await _api.removeFromWatchlist(poster.tmdbId);
+      if (mounted) {
+        state = state.copyWith(
+          watchlist: state.watchlist
+              .where((SeerrDashboardPosterModel item) => !(item.tmdbId == poster.tmdbId && item.type == poster.type))
+              .toList(growable: false),
+        );
+      }
+      return false;
+    } else {
+      await _api.addToWatchlist(
+        tmdbId: poster.tmdbId,
+        mediaType: poster.type,
+        title: poster.title,
+      );
+      if (mounted) {
+        state = state.copyWith(
+          watchlist: <SeerrDashboardPosterModel>[poster, ...state.watchlist],
+        );
+      }
+      return true;
+    }
   }
 
   void clear() {

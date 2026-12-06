@@ -7,6 +7,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/providers/seerr/seerr_request_provider.dart';
+import 'package:fladder/providers/seerr_extended_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/screens/seerr/widgets/request_configuration_section.dart';
 import 'package:fladder/screens/seerr/widgets/request_popup_widgets.dart';
@@ -21,6 +22,7 @@ import 'package:fladder/util/fladder_image.dart';
 import 'package:fladder/util/focus_provider.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/refresh_state.dart';
+import 'package:fladder/util/seerr_helpers.dart';
 import 'package:fladder/widgets/shared/filled_button_await.dart';
 import 'package:fladder/widgets/shared/pull_to_refresh.dart';
 
@@ -74,12 +76,38 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
   }
 
   Future<void> openSeerrLink(BuildContext context, SeerrDashboardPosterModel model) async {
-    final seerrUrl = ref.read(userProvider)?.seerrCredentials?.serverUrl;
-    if (seerrUrl != null && seerrUrl.isNotEmpty) {
-      final mediaType = model.type == SeerrMediaType.movie ? 'movie' : 'tv';
-      final url = '$seerrUrl/$mediaType/${model.tmdbId}';
-      launchUrl(context, url);
+    final mediaType = model.type == SeerrMediaType.movie ? 'movie' : 'tv';
+    final url = SeerrHelpers.buildWebUrl(
+      ref.read(userProvider)?.seerrCredentials,
+      '$mediaType/${model.tmdbId}',
+    );
+    if (url != null) {
+      await launchUrl(context, url);
     }
+  }
+
+  bool _canSubmitEffective(SeerrRequestModel requestState) {
+    if (requestState.hasRequestPermission != true) return false;
+    if (requestState.isQuotaRestricted) return false;
+    if (requestState.isTv) {
+      return requestState.selectedSeasonNumbers?.isNotEmpty ?? false;
+    }
+
+    final targetIs4k = requestState.selectedRadarrServer?.is4k ?? requestState.use4k;
+    final requests = requestState.poster?.mediaInfo?.requests ?? const <SeerrMediaRequest>[];
+    if (requests.isEmpty) return true;
+
+    final currentUserId = requestState.currentUser?.id;
+    final hasMatchingActiveRequest = requests.any((SeerrMediaRequest request) {
+      final status = SeerrRequestStatus.fromRaw(request.status);
+      if (status == SeerrRequestStatus.declined || status == SeerrRequestStatus.failed) {
+        return false;
+      }
+      if ((request.is4k ?? false) != targetIs4k) return false;
+      if (currentUserId == null) return true;
+      return request.requestedBy?.id == currentUserId;
+    });
+    return !hasMatchingActiveRequest;
   }
 
   @override
@@ -92,6 +120,15 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
 
     final currentUser = requestState.currentUser;
     final canShowAdvancedConfiguration = currentUser?.canManageRequests ?? false;
+    final canRequest4k = currentUser != null &&
+        (currentUser.hasPermission(SeerrPermission.request4k) ||
+            (requestState.isTv
+                ? currentUser.hasPermission(SeerrPermission.request4kTv)
+                : currentUser.hasPermission(SeerrPermission.request4kMovie)));
+    final hasNon4kServer = requestState.availableServers.any((SeerrServer server) => server.is4k != true);
+    final show4kToggle = requestState.has4k && canRequest4k && hasNon4kServer;
+    final is4kEnabled = requestState.use4k || (requestState.activeServer?.is4k ?? false);
+    final canSubmit = _canSubmitEffective(requestState);
 
     return PullToRefresh(
       onRefresh: () => notifier.initialize(widget.requestModel),
@@ -291,6 +328,24 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
                         ),
                       ],
                     ),
+                    if (show4kToggle) ...[
+                      const Divider(),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                          borderRadius: FladderTheme.smallShape.borderRadius,
+                        ),
+                        child: SwitchListTile(
+                          value: is4kEnabled,
+                          onChanged: (bool enabled) => notifier.toggle4k(enabled),
+                          secondary: const Icon(IconsaxPlusBold.video_square),
+                          title: const Text('Request in 4K'),
+                          subtitle: requestState.activeServer != null
+                              ? Text(requestState.serverLabel(requestState.activeServer))
+                              : null,
+                        ),
+                      ),
+                    ],
                     if (model.type == SeerrMediaType.tvshow && seasons.isNotEmpty) ...[
                       const Divider(),
                       SeerrSeasonsSection(
@@ -321,12 +376,13 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
               ),
             ],
             FilledButtonAwait(
-              onPressed: requestState.canSubmitRequest
+              onPressed: canSubmit
                   ? () async {
                       await FladderSnack.showResponse(
                         notifier.submitRequest(),
                         successTitle: context.localized.requestedSuccessForItem(model.title),
                       );
+                      await ref.read(seerrDashboardSummaryProvider.notifier).refresh();
                       if (context.mounted) {
                         Navigator.of(context).pop();
                       }
@@ -337,7 +393,7 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
                 spacing: 8,
                 children: [
                   const Icon(IconsaxPlusBold.send_2),
-                  Text(context.localized.submitRequest),
+                  Text(is4kEnabled ? '${context.localized.submitRequest} (4K)' : context.localized.submitRequest),
                 ],
               ),
             ),

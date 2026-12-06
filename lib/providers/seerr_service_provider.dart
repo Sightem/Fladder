@@ -12,6 +12,7 @@ import 'package:fladder/providers/connectivity_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/seerr/seerr_chopper_service.dart';
 import 'package:fladder/seerr/seerr_models.dart';
+import 'package:fladder/util/seerr_helpers.dart';
 
 const tmbdUrl = 'https://image.tmdb.org/t/p/original';
 const kBrowserManagedCookie = '__browser_managed__';
@@ -31,7 +32,7 @@ class SeerrService {
 
     final avatar = user.avatar;
     if (avatar != null && avatar.isNotEmpty) {
-      final serverUrl = ref.read(userProvider)?.seerrCredentials?.serverUrl;
+      final serverUrl = SeerrHelpers.effectiveServerUrl(ref.read(userProvider)?.seerrCredentials);
       final resolvedAvatar = resolveServerUrl(path: avatar, serverUrl: serverUrl);
 
       if (resolvedAvatar != avatar) {
@@ -110,7 +111,7 @@ class SeerrService {
   Future<List<SeerrUserModel>> users({int? take, int? skip, String sort = 'displayname'}) async {
     final response = await _api.getUsers(take: take, skip: skip, sort: sort);
     final results = response.body?.results ?? [];
-    final serverUrl = ref.read(userProvider)?.seerrCredentials?.serverUrl;
+    final serverUrl = SeerrHelpers.effectiveServerUrl(ref.read(userProvider)?.seerrCredentials);
 
     return results.map((user) {
       final avatar = user.avatar;
@@ -213,9 +214,10 @@ class SeerrService {
     SeerrMediaType? mediaType,
   }) async {
     final isOffline = ref.read(offlineStateProvider);
-    if (isOffline) return null;
-    if (tvdbId != null) {
-      if (tmdbId == null) return null;
+    if (isOffline || tmdbId == null) return null;
+
+    final isTv = mediaType == SeerrMediaType.tvshow || (mediaType == null && tvdbId != null);
+    if (isTv) {
       final tvResponse = await tvDetails(tvId: tmdbId, language: language);
       if (!tvResponse.isSuccessful || tvResponse.body == null) return null;
       final details = tvResponse.body!;
@@ -239,58 +241,28 @@ class SeerrService {
         mediaInfo: details.mediaInfo,
         releaseYear: releaseYear,
       );
-    }
-
-    if (tmdbId != null) {
-      if (mediaType == SeerrMediaType.tvshow) {
-        final tvResponse = await tvDetails(tvId: tmdbId, language: language);
-        if (!tvResponse.isSuccessful || tvResponse.body == null) return null;
-        final details = tvResponse.body!;
-        final seasonStatusMap = _seasonStatusMap(details.mediaInfo?.seasons);
-        String? releaseYear;
-        final firstAirDate = details.firstAirDate;
-        if (firstAirDate != null && firstAirDate.isNotEmpty) {
-          releaseYear = firstAirDate.split('-').first;
-        }
-        return _posterFromDetails(
-          type: SeerrMediaType.tvshow,
-          tmdbId: details.id?.toInt() ?? 0,
-          jellyfinItemId: details.mediaInfo?.primaryJellyfinMediaId,
-          title: details.name ?? '',
-          overview: details.overview ?? '',
-          posterUrl: details.posterUrl,
-          backdropUrl: details.backdropUrl,
-          mediaStatus: details.mediaInfo?.mediaStatus,
-          seasons: details.seasons,
-          seasonStatuses: seasonStatusMap.isEmpty ? null : seasonStatusMap,
-          mediaInfo: details.mediaInfo,
-          releaseYear: releaseYear,
-        );
-      } else {
-        final movieResponse = await movieDetails(tmdbId: tmdbId, language: language);
-        if (!movieResponse.isSuccessful || movieResponse.body == null) return null;
-        final details = movieResponse.body!;
-        String? releaseYear;
-        final releaseDate = details.releaseDate;
-        if (releaseDate != null && releaseDate.isNotEmpty) {
-          releaseYear = releaseDate.split('-').first;
-        }
-        return _posterFromDetails(
-          type: SeerrMediaType.movie,
-          tmdbId: details.id?.toInt() ?? 0,
-          jellyfinItemId: details.mediaInfo?.primaryJellyfinMediaId,
-          title: details.title ?? '',
-          overview: details.overview ?? '',
-          posterUrl: details.posterUrl,
-          backdropUrl: details.backdropUrl,
-          mediaStatus: details.mediaInfo?.mediaStatus,
-          mediaInfo: details.mediaInfo,
-          releaseYear: releaseYear,
-        );
+    } else {
+      final movieResponse = await movieDetails(tmdbId: tmdbId, language: language);
+      if (!movieResponse.isSuccessful || movieResponse.body == null) return null;
+      final details = movieResponse.body!;
+      String? releaseYear;
+      final releaseDate = details.releaseDate;
+      if (releaseDate != null && releaseDate.isNotEmpty) {
+        releaseYear = releaseDate.split('-').first;
       }
+      return _posterFromDetails(
+        type: SeerrMediaType.movie,
+        tmdbId: details.id?.toInt() ?? 0,
+        jellyfinItemId: details.mediaInfo?.primaryJellyfinMediaId,
+        title: details.title ?? '',
+        overview: details.overview ?? '',
+        posterUrl: details.posterUrl,
+        backdropUrl: details.backdropUrl,
+        mediaStatus: details.mediaInfo?.mediaStatus,
+        mediaInfo: details.mediaInfo,
+        releaseYear: releaseYear,
+      );
     }
-
-    return null;
   }
 
   Future<Response<SeerrMovieDetails>> movieDetails({required int tmdbId, String? language}) {
@@ -753,6 +725,10 @@ class SeerrService {
     if (setCookie == null || setCookie.isEmpty) {
       return kIsWeb ? kBrowserManagedCookie : null;
     }
-    return setCookie.split(';').first.trim();
+    final extracted = SeerrHelpers.extractSessionCookie(setCookie);
+    if (extracted != null && extracted.isNotEmpty) {
+      return extracted;
+    }
+    return kIsWeb ? kBrowserManagedCookie : null;
   }
 }

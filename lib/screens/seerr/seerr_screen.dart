@@ -16,6 +16,7 @@ import 'package:fladder/screens/seerr/widgets/seerr_poster_row.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_request_banner_row.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_request_popup.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_requests_sheet.dart';
+import 'package:fladder/screens/settings/widgets/seerr_connection_dialog.dart';
 import 'package:fladder/screens/shared/nested_scaffold.dart';
 import 'package:fladder/screens/shared/nested_sliver_appbar.dart';
 import 'package:fladder/seerr/seerr_models.dart';
@@ -70,6 +71,7 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
     final backgroundImages = [
       ...dashboardState.recentlyAdded,
       ...dashboardState.recentRequests,
+      ...summaryState.watchlist,
       ...dashboardState.trending,
       ...dashboardState.popularMovies,
       ...dashboardState.popularSeries,
@@ -163,6 +165,16 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
                               }
                             },
                           ),
+                        ActionChip(
+                          avatar: const Icon(IconsaxPlusLinear.setting_2, size: 18),
+                          label: Text(seerrUser?.label ?? context.localized.seerr),
+                          onPressed: () async {
+                            await showSeerrConnectionDialog(context);
+                            if (mounted) {
+                              await _refreshAll();
+                            }
+                          },
+                        ),
                       ],
                     ),
                   ),
@@ -183,6 +195,14 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
                     posters: dashboardState.recentRequests,
                     contentPadding: padding,
                     onRequestAddTap: (poster) => openRequest(context, poster),
+                  ),
+                ),
+              if (summaryState.watchlist.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: SeerrPosterRow(
+                    label: 'Watchlist',
+                    posters: summaryState.watchlist,
+                    contentPadding: padding,
                   ),
                 ),
               if (dashboardState.trending.isNotEmpty)

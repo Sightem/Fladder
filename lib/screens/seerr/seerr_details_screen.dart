@@ -20,6 +20,7 @@ import 'package:fladder/screens/seerr/widgets/seerr_report_issue_dialog.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_request_popup.dart';
 import 'package:fladder/screens/seerr/widgets/seerr_requests_sheet.dart';
 import 'package:fladder/screens/shared/detail_scaffold.dart';
+import 'package:fladder/screens/shared/fladder_notification_overlay.dart';
 import 'package:fladder/screens/shared/media/expanding_text.dart';
 import 'package:fladder/screens/shared/media/external_urls.dart';
 import 'package:fladder/screens/shared/media/people_row.dart';
@@ -84,19 +85,52 @@ class SeerrDetailsScreen extends ConsumerWidget {
     final canViewIssues = canCreateIssues || (state.currentUser?.hasPermission(SeerrPermission.viewIssues) ?? false);
     final canReportIssue = seerrMediaId != null && canCreateIssues;
     final canBrowseItemIssues = seerrMediaId != null && canViewIssues;
-    final hasCenterButtons = hasVisibleRequests || state.hasTrailerAction || canReportIssue || canBrowseItemIssues;
+    final summaryState = ref.watch(seerrDashboardSummaryProvider);
+    final isInWatchlist = currentPoster != null &&
+        summaryState.watchlist.any(
+          (SeerrDashboardPosterModel item) => item.tmdbId == currentPoster.tmdbId && item.type == currentPoster.type,
+        );
+    final canUseWatchlist =
+        currentPoster != null && (state.currentUser?.hasPermission(SeerrPermission.watchlistView) ?? true);
+    final hasCenterButtons = hasVisibleRequests ||
+        state.hasTrailerAction ||
+        canReportIssue ||
+        canBrowseItemIssues ||
+        canUseWatchlist ||
+        (canManageRequest && currentPoster?.mediaInfo != null);
 
-    final canRequestMore = hasKnownStatus
-        ? switch (currentPoster?.type) {
-            SeerrMediaType.movie => false,
-            SeerrMediaType.tvshow => true,
-            _ => false,
-          }
-        : true;
+    final canRequest4kMovie = state.currentUser != null &&
+        (state.currentUser!.hasPermission(SeerrPermission.request4k) ||
+            state.currentUser!.hasPermission(SeerrPermission.request4kMovie));
+    final hasActiveStandardMovieRequest = requests.any(
+          (SeerrMediaRequest r) =>
+              !(r.is4k ?? false) &&
+              r.requestStatus != SeerrRequestStatus.declined &&
+              r.requestStatus != SeerrRequestStatus.failed,
+        ) ||
+        (currentPoster?.mediaStatus == SeerrMediaStatus.available ||
+            currentPoster?.mediaStatus == SeerrMediaStatus.processing ||
+            currentPoster?.mediaStatus == SeerrMediaStatus.pending ||
+            currentPoster?.mediaStatus == SeerrMediaStatus.partiallyAvailable);
+    final hasActive4kMovieRequest = requests.any(
+      (SeerrMediaRequest r) =>
+          (r.is4k ?? false) &&
+          r.requestStatus != SeerrRequestStatus.declined &&
+          r.requestStatus != SeerrRequestStatus.failed,
+    );
 
-    final mainButtonLabel = currentPoster?.type == SeerrMediaType.movie
-        ? context.localized.request
-        : (canRequestMore ? context.localized.requestMore : context.localized.request);
+    final canRequestMore = switch (currentPoster?.type) {
+      SeerrMediaType.movie => !hasActiveStandardMovieRequest || (canRequest4kMovie && !hasActive4kMovieRequest),
+      SeerrMediaType.tvshow => true,
+      _ => !hasKnownStatus,
+    };
+
+    final mainButtonLabel = switch (currentPoster?.type) {
+      SeerrMediaType.movie => (hasActiveStandardMovieRequest && canRequest4kMovie && !hasActive4kMovieRequest)
+          ? 'Request 4K'
+          : context.localized.request,
+      _ => canRequestMore ? context.localized.requestMore : context.localized.request,
+    };
 
     return DetailScaffold(
       label: currentPoster?.title ?? context.localized.request,
@@ -443,7 +477,54 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                     ),
                                   ),
                                 ),
-                              if (hasVisibleRequests && currentPoster.mediaInfo != null)
+                              if (canUseWatchlist)
+                                FocusButton(
+                                  autoFocus: false,
+                                  onTap: () async {
+                                    try {
+                                      final added = await ref
+                                          .read(seerrDashboardSummaryProvider.notifier)
+                                          .toggleWatchlist(currentPoster);
+                                      if (!context.mounted) return;
+                                      FladderSnack.show(
+                                        added ? 'Added to Seerr watchlist' : 'Removed from Seerr watchlist',
+                                        context: context,
+                                      );
+                                    } catch (e) {
+                                      if (!context.mounted) return;
+                                      FladderSnack.show('Watchlist unavailable: $e', context: context);
+                                    }
+                                  },
+                                  borderRadius: radius,
+                                  onFocusChanged: (value) {
+                                    if (value) {
+                                      context.ensureVisible(
+                                        alignment: 1.0,
+                                      );
+                                    }
+                                  },
+                                  child: Tooltip(
+                                    message: isInWatchlist ? 'Remove from watchlist' : 'Add to watchlist',
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: isInWatchlist
+                                            ? theme.colorScheme.primaryContainer
+                                            : theme.colorScheme.tertiaryContainer,
+                                        borderRadius: radius,
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(10.0),
+                                        child: Icon(
+                                          isInWatchlist ? IconsaxPlusBold.bookmark : IconsaxPlusLinear.bookmark,
+                                          color: isInWatchlist
+                                              ? theme.colorScheme.onPrimaryContainer
+                                              : theme.colorScheme.onTertiaryContainer,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if ((hasVisibleRequests || canManageRequest) && currentPoster.mediaInfo != null)
                                 FocusButton(
                                   autoFocus: false,
                                   onTap: () async {

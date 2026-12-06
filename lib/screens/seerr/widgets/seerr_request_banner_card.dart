@@ -83,7 +83,8 @@ class SeerrRequestBannerCard extends ConsumerWidget {
         ),
     ];
 
-    final requestedByUser = poster.requestedBy as SeerrUserModel?;
+    final requestedByUser =
+        poster.requestedBy is SeerrUserModel ? poster.requestedBy as SeerrUserModel : null;
     final seasonsList = poster.requestedSeasons ?? [];
 
     final overlayColor = Theme.of(context).colorScheme.surfaceDim;
