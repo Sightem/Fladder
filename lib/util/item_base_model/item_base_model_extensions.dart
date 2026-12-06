@@ -40,6 +40,7 @@ import 'package:fladder/seerr/seerr_models.dart';
 import 'package:fladder/src/wallpaper_api.g.dart';
 import 'package:fladder/util/clipboard_helper.dart';
 import 'package:fladder/util/custom_cache_manager.dart';
+import 'package:fladder/util/external_player_launcher.dart';
 import 'package:fladder/util/file_downloader.dart';
 import 'package:fladder/util/item_base_model/play_item_helpers.dart';
 import 'package:fladder/util/localization_helper.dart';
@@ -110,6 +111,7 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
 
 enum ItemActions {
   play,
+  openInExternalPlayer,
   showLyrics,
   addToQueue,
   instantMix,
@@ -207,6 +209,15 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             icon: const Icon(IconsaxPlusLinear.play),
             label: Text(playButtonLabel(context.localized)),
           ),
+      if (!exclude.contains(ItemActions.openInExternalPlayer) &&
+          (this is MovieModel || this is EpisodeModel) &&
+          playAble &&
+          resolveDirectStreamUrl(ref, this) != null)
+        ItemActionButton(
+          action: () => showExternalPlayerPicker(context, ref, this),
+          icon: const Icon(IconsaxPlusLinear.export_1),
+          label: const Text('Open in external player'),
+        ),
       if (!exclude.contains(ItemActions.addToQueue))
         if (this is AudioModel || this is AlbumModel || this is ArtistModel)
           ItemActionButton(

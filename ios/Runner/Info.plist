@@ -75,6 +75,14 @@
 			<string>fetch</string>
 		</array>
 
+		<key>LSApplicationQueriesSchemes</key>
+		<array>
+			<string>infuse</string>
+			<string>vlc-x-callback</string>
+			<string>outplayer</string>
+			<string>senplayer</string>
+		</array>
+
 		<!-- URL scheme for deep linking (example: fladder://details?id=xyz) -->
 		<key>FlutterDeepLinkingEnabled</key>
 		<false/>
