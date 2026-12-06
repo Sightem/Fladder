@@ -345,7 +345,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       searchTerm: searchString,
       genres: state.filters.genres.included,
       tags: state.filters.tags.included,
-      recursive: searchString?.isNotEmpty == true ? true : recursive ?? state.filters.recursive,
+      recursive: recursive ?? state.filters.recursive,
       officialRatings: state.filters.officialRatings.included,
       years: state.filters.years.included,
       isMissing: false,
@@ -431,7 +431,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
 
   void setFavourites(bool? value) => state = state.copyWith(filters: state.filters.copyWith(favourites: value));
   void toggleRecursive() =>
-      state = state.copyWith(filters: state.filters.copyWith(recursive: state.filters.recursive == false));
+      state = state.copyWith(filters: state.filters.copyWith(recursive: state.filters.recursive != true));
   void toggleType(FladderItemType type) =>
       state = state.copyWith(filters: state.filters.copyWith(types: state.filters.types.toggleKey(type)));
   void toggleView(ViewModel view) => state = state.copyWith(views: state.views.toggleKey(view));
@@ -756,7 +756,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   }
 
   PhotoQueueSource? createPhotoQueueSource({required bool shuffle}) {
-    final recursive = state.filters.searchQuery.isNotEmpty ? true : state.filters.recursive;
+    final recursive = state.filters.recursive;
 
     if (state.folderOverwrite.isNotEmpty) {
       return _buildPhotoQueueSource(

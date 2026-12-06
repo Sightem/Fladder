@@ -106,15 +106,16 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
           context.refreshData();
         },
       ),
-      ExpressiveButton(
-        isSelected: recursive == true,
-        icon: recursive == true ? const Icon(IconsaxPlusBold.tick_circle) : null,
-        label: Text(context.localized.recursive),
-        onPressed: () {
-          libraryProvider.toggleRecursive();
-          context.refreshData();
-        },
-      ),
+      if (librarySearchResults.folderOverwrite.isNotEmpty || librarySearchResults.views.hasEnabled)
+        ExpressiveButton(
+          isSelected: recursive == true,
+          icon: recursive == true ? const Icon(IconsaxPlusBold.tick_circle) : null,
+          label: Text(context.localized.recursive),
+          onPressed: () {
+            libraryProvider.toggleRecursive();
+            context.refreshData();
+          },
+        ),
       if (librarySearchResults.filters.genres.isNotEmpty)
         CategoryChip<String>(
           label: Text(context.localized.genre(librarySearchResults.filters.genres.length)),
