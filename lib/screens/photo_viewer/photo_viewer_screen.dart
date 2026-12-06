@@ -198,7 +198,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
               )
             : Image(
                 fit: BoxFit.contain,
-                image: photoImageProvider(photo.thumbnail?.primary?.path),
+                image: photo.thumbnail?.primary?.imageProvider ?? photoImageProvider(photo.thumbnail?.primary?.path),
               ),
         _ => PhotoViewerPage(photo: photo, page: page),
       },
@@ -391,9 +391,15 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
   void cacheNeighbors(int index, int range) {
     final fullRange = AdaptiveLayout.of(context).isDesktop && !ref.read(lowResourceModeProvider) ? 2 : 0;
     for (var i = math.max(0, index - range); i <= math.min(photos.length - 1, index + range); i++) {
-      precacheImage(photoImageProvider(photos[i].thumbnail?.primary?.path), context);
+      final thumbnail = photos[i].thumbnail?.primary;
+      if (thumbnail != null) {
+        precacheImage(thumbnail.imageProvider, context);
+      }
       if ((i - index).abs() <= fullRange) {
-        precacheImage(photoImageProvider(photos[i].images?.primary?.path), context);
+        final fullSize = photos[i].images?.primary;
+        if (fullSize != null) {
+          precacheImage(fullSize.imageProvider, context);
+        }
       }
     }
   }

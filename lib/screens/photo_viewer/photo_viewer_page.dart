@@ -47,7 +47,10 @@ class _PhotoViewerPageState extends State<PhotoViewerPage> {
     },
   );
 
-  ImageProvider get _image => photoImageProvider(widget.photo.images?.primary?.path);
+  ImageProvider get _image =>
+      widget.photo.images?.primary?.imageProvider ??
+      widget.photo.thumbnail?.primary?.imageProvider ??
+      photoImageProvider(widget.photo.images?.primary?.path);
 
   @override
   void didChangeDependencies() {
@@ -89,7 +92,7 @@ class _PhotoViewerPageState extends State<PhotoViewerPage> {
   Widget build(BuildContext context) {
     final thumbnail = Image(
       key: const ValueKey(false),
-      image: photoImageProvider(widget.photo.thumbnail?.primary?.path),
+      image: widget.photo.thumbnail?.primary?.imageProvider ?? photoImageProvider(widget.photo.thumbnail?.primary?.path),
       fit: BoxFit.contain,
       gaplessPlayback: true,
       errorBuilder: (_, _, _) => const SizedBox.shrink(),
