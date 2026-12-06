@@ -71,7 +71,7 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
             seerrUser.hasPermission(SeerrPermission.manageIssues));
 
     List<ItemAction> extraActions(BuildContext actionContext) {
-      if (!canReportIssue || details == null) return const <ItemAction>[];
+      if (!canReportIssue) return const <ItemAction>[];
       final target = details;
       return <ItemAction>[
         ItemActionButton(

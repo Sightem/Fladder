@@ -203,7 +203,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       final preferredSub = canSwitchTracksInline ? seriesPref?.matchSubtitle(model.subStreams ?? const []) : null;
 
       if (preferredAudio != null) {
-        final updated = await newPlaybackModel?.setAudio(preferredAudio, state);
+        final updated = await newPlaybackModel.setAudio(preferredAudio, state);
         if (updated != null) {
           newPlaybackModel = updated;
           ref.read(playBackModel.notifier).update((_) => newPlaybackModel);
@@ -213,7 +213,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       }
 
       if (preferredSub != null) {
-        final updated = await newPlaybackModel?.setSubtitle(preferredSub, state);
+        final updated = await newPlaybackModel.setSubtitle(preferredSub, state);
         if (updated != null) {
           newPlaybackModel = updated;
           ref.read(playBackModel.notifier).update((_) => newPlaybackModel);
