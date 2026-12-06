@@ -59,6 +59,7 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(() {
+      ref.read(videoPlayerLockedProvider.notifier).state = false;
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.fullScreen));
       final orientations = ref.read(videoPlayerSettingsProvider.select((value) => value.allowedOrientations));
       SystemChrome.setPreferredOrientations(
@@ -121,9 +122,14 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
             color: Colors.black,
             child: GestureDetector(
               onScaleUpdate: (details) {
+                if (ref.read(videoPlayerLockedProvider)) return;
                 lastScale = details.scale;
               },
               onScaleEnd: (details) {
+                if (ref.read(videoPlayerLockedProvider)) {
+                  lastScale = 0.0;
+                  return;
+                }
                 if (lastScale < 1.0) {
                   ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(false, context: context);
                 } else if (lastScale > 1.0) {

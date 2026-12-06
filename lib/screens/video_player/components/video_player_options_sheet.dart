@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:fladder/models/item_base_model.dart';
+import 'package:fladder/models/items/chapters_model.dart';
 import 'package:fladder/models/items/episode_model.dart';
 import 'package:fladder/models/playback/direct_playback_model.dart';
 import 'package:fladder/models/playback/offline_playback_model.dart';
@@ -19,6 +20,7 @@ import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/collections/add_to_collection.dart';
 import 'package:fladder/screens/metadata/info_screen.dart';
 import 'package:fladder/screens/playlists/add_to_playlists.dart';
+import 'package:fladder/screens/video_player/components/video_player_chapters.dart';
 import 'package:fladder/screens/video_player/components/video_player_quality_controls.dart';
 import 'package:fladder/screens/video_player/components/video_player_queue.dart';
 import 'package:fladder/screens/video_player/components/video_subtitle_controls.dart';
@@ -65,6 +67,7 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
     final videoSettings = ref.watch(videoPlayerSettingsProvider);
     final currentMediaStreams = ref.watch(playBackModel.select((value) => value?.mediaStreams));
     final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
+    final chapters = ref.watch(playBackModel.select((value) => value?.chapters)) ?? [];
 
     Widget mainPage() {
       return ListView(
@@ -144,6 +147,34 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
             content: Text(currentMediaStreams?.currentAudioStream?.label(context) ?? context.localized.off),
             onTap: currentMediaStreams?.audioStreams.isNotEmpty == true ? () => showAudioSelection(context) : null,
           ),
+          if (chapters.isNotEmpty)
+            SpacedListTile(
+              title: Text(context.localized.chapter(chapters.length)),
+              content: Text(
+                chapters
+                        .getChapterFromDuration(ref.watch(mediaPlaybackProvider.select((value) => value.position)))
+                        ?.name ??
+                    "${chapters.length}",
+              ),
+              onTap: () {
+                Navigator.of(context).pop();
+                showPlayerChapterDialogue(
+                  context,
+                  chapters: chapters,
+                  currentPosition: ref.read(mediaPlaybackProvider).position,
+                  onChapterTapped: (chapter) => ref.read(videoPlayerProvider).seek(chapter.startPosition),
+                );
+              },
+            ),
+          if (!AdaptiveLayout.of(context).isDesktop)
+            SpacedListTile(
+              title: const Text("Lock controls"),
+              content: const Icon(IconsaxPlusLinear.lock_1, size: 20),
+              onTap: () {
+                Navigator.of(context).pop();
+                ref.read(videoPlayerLockedProvider.notifier).state = true;
+              },
+            ),
           ListTile(
             title: Row(
               mainAxisSize: MainAxisSize.min,

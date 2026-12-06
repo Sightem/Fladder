@@ -66,6 +66,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     () => mounted ? toggleOverlay(value: false) : null,
   );
 
+  late final RestartableTimer _unlockHintTimer = RestartableTimer(
+    const Duration(seconds: 3),
+    () {
+      if (mounted) setState(() => _showUnlockHint = false);
+    },
+  );
+  bool _showUnlockHint = false;
+
   double? previousVolume;
 
   final fadeDuration = const Duration(milliseconds: 350);
@@ -96,12 +104,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   void initState() {
     super.initState();
     timer.reset();
+    _unlockHintTimer.cancel();
     _lastSelectedSubtitleIndex = null;
   }
 
   @override
   void dispose() {
     timer.cancel();
+    _unlockHintTimer.cancel();
     _deactivateSpeedBoost();
     super.dispose();
   }
@@ -123,16 +133,31 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     final subtitleWidget = player.subtitleWidget(showOverlay && !widget.nextUpVisible, controlsKey: _bottomControlsKey);
     final isDesktop = AdaptiveLayout.of(context).isDesktop || kIsWeb;
     final speedBoostEnabled = ref.watch(videoPlayerSettingsProvider.select((value) => value.enableSpeedBoost));
+    final isLocked = ref.watch(videoPlayerLockedProvider);
+
+    ref.listen<bool>(videoPlayerLockedProvider, (previous, next) {
+      if (previous == next) return;
+      if (next) {
+        _deactivateSpeedBoost();
+        toggleOverlay(value: false);
+        setState(() => _showUnlockHint = true);
+        _unlockHintTimer.reset();
+      } else {
+        _unlockHintTimer.cancel();
+        setState(() => _showUnlockHint = false);
+        toggleOverlay(value: true);
+      }
+    });
 
     return MediaQuery(
       data: _stableMediaQuery(context),
       child: Listener(
-        onPointerSignal: setVolume,
+        onPointerSignal: isLocked ? null : setVolume,
         child: InputHandler(
           autoFocus: true,
           keyMap: ref.watch(videoPlayerSettingsProvider.select((value) => value.currentShortcuts)),
-          keyMapResult: _onKey,
-          onKeyEvent: isDesktop && speedBoostEnabled
+          keyMapResult: isLocked ? (_) => false : _onKey,
+          onKeyEvent: !isLocked && isDesktop && speedBoostEnabled
               ? (node, event) {
                   if (event.logicalKey == LogicalKeyboardKey.space) {
                     return _handleSpacebarEvent(event);
@@ -144,16 +169,63 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
             canPop: false,
             onPopInvokedWithResult: (didPop, result) {
               if (!didPop) {
+                if (ref.read(videoPlayerLockedProvider)) {
+                  setState(() => _showUnlockHint = true);
+                  _unlockHintTimer.reset();
+                  return;
+                }
                 closePlayer();
               }
             },
             child: MouseRegion(
-              cursor: showOverlay ? SystemMouseCursors.basic : SystemMouseCursors.none,
-              onExit: (event) => toggleOverlay(value: false),
-              onEnter: (event) => toggleOverlay(value: true),
-              onHover: AdaptiveLayout.of(context).isDesktop || kIsWeb ? (event) => toggleOverlay(value: true) : null,
+              cursor: showOverlay || (isLocked && _showUnlockHint) ? SystemMouseCursors.basic : SystemMouseCursors.none,
+              onExit: isLocked ? null : (event) => toggleOverlay(value: false),
+              onEnter: isLocked ? null : (event) => toggleOverlay(value: true),
+              onHover: !isLocked && (AdaptiveLayout.of(context).isDesktop || kIsWeb)
+                  ? (event) => toggleOverlay(value: true)
+                  : null,
               child: Stack(
                 children: [
+                  if (isLocked) ...[
+                    Positioned.fill(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          setState(() => _showUnlockHint = !_showUnlockHint);
+                          if (_showUnlockHint) {
+                            _unlockHintTimer.reset();
+                          } else {
+                            _unlockHintTimer.cancel();
+                          }
+                        },
+                      ),
+                    ),
+                    SafeArea(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 32),
+                          child: IgnorePointer(
+                            ignoring: !_showUnlockHint,
+                            child: AnimatedOpacity(
+                              duration: const Duration(milliseconds: 200),
+                              opacity: _showUnlockHint ? 1 : 0,
+                              child: FilledButton.tonalIcon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: Colors.black.withValues(alpha: 0.72),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                                ),
+                                onPressed: () => ref.read(videoPlayerLockedProvider.notifier).state = false,
+                                icon: const Icon(IconsaxPlusBold.lock_1, size: 20),
+                                label: const Text("Tap to unlock"),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ] else
                   Positioned.fill(
                     child: IgnorePointer(
                       ignoring: widget.nextUpVisible,
@@ -379,12 +451,24 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                         ),
                       ),
                     if (initInputDevice == InputDevice.touch)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Tooltip(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Tooltip(
+                            message: "Lock controls",
+                            child: IconButton(
+                              onPressed: () => ref.read(videoPlayerLockedProvider.notifier).state = true,
+                              icon: const Icon(IconsaxPlusLinear.lock_1),
+                            ),
+                          ),
+                          Tooltip(
                             message: context.localized.stop,
                             child: IconButton(
-                                onPressed: () => closePlayer(), icon: const Icon(IconsaxPlusLinear.close_square))),
+                              onPressed: () => closePlayer(),
+                              icon: const Icon(IconsaxPlusLinear.close_square),
+                            ),
+                          ),
+                        ],
                       ),
                   ],
                 ),
@@ -921,6 +1005,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     ));
 
     timer.cancel();
+    _unlockHintTimer.cancel();
+    ref.read(videoPlayerLockedProvider.notifier).state = false;
   }
 
   Future<void> disableFullScreen() async {
