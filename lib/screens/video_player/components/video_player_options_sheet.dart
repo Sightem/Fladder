@@ -15,6 +15,7 @@ import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/playback/transcode_playback_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
+import 'package:fladder/providers/sleep_timer_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/collections/add_to_collection.dart';
@@ -23,6 +24,7 @@ import 'package:fladder/screens/playlists/add_to_playlists.dart';
 import 'package:fladder/screens/video_player/components/video_player_chapters.dart';
 import 'package:fladder/screens/video_player/components/video_player_quality_controls.dart';
 import 'package:fladder/screens/video_player/components/video_player_queue.dart';
+import 'package:fladder/screens/video_player/components/video_player_sleep_timer_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_subtitle_controls.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/device_orientation_extension.dart';
@@ -68,6 +70,7 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
     final currentMediaStreams = ref.watch(playBackModel.select((value) => value?.mediaStreams));
     final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
     final chapters = ref.watch(playBackModel.select((value) => value?.chapters)) ?? [];
+    final sleepTimer = ref.watch(sleepTimerProvider);
 
     Widget mainPage() {
       return ListView(
@@ -166,6 +169,14 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
                 );
               },
             ),
+          SpacedListTile(
+            title: const Text("Sleep timer"),
+            content: Text(sleepTimer.fullLabel),
+            onTap: () {
+              Navigator.of(context).pop();
+              showSleepTimerDialog(context);
+            },
+          ),
           if (!AdaptiveLayout.of(context).isDesktop)
             SpacedListTile(
               title: const Text("Lock controls"),

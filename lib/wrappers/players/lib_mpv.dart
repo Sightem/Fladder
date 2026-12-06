@@ -58,6 +58,7 @@ class LibMPV extends BasePlayer {
   StreamSubscription<Duration>? _loadDurationSub;
   final List<StreamSubscription> _playerStreamSubs = [];
   double _preferredVolume = 100;
+  double _fadeMultiplier = 1.0;
   int _crossfadeGeneration = 0;
   Timer? _fadeTimer;
   Duration get playPauseFadeDuration => const Duration(milliseconds: 175);
@@ -345,6 +346,7 @@ class LibMPV extends BasePlayer {
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
     _fadeTimer?.cancel();
     _fadeTimer = null;
+    _fadeMultiplier = 1.0;
     _cancelPendingLoad();
     final generation = _loadGeneration;
     final loadCompleter = Completer<void>();
@@ -593,6 +595,7 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> play() async {
     _musicPaused = false;
+    _fadeMultiplier = 1.0;
     setState(lastState.update(playing: true));
     unawaited(_audioSession?.setActive(true));
     _startPlaybackFade(true);
@@ -689,6 +692,7 @@ class LibMPV extends BasePlayer {
   Future<void> stop() async {
     _fadeTimer?.cancel();
     _fadeTimer = null;
+    _fadeMultiplier = 1.0;
     _cancelPendingLoad();
     unawaited(_audioSession?.setActive(false));
     return _player?.stop();
@@ -764,7 +768,13 @@ class LibMPV extends BasePlayer {
   Future<void> setVolume(double volume) async {
     _fadeTimer?.cancel();
     _preferredVolume = volume.clamp(0.0, 100.0);
-    await _player?.setVolume(_preferredVolume);
+    await _player?.setVolume(_preferredVolume * _fadeMultiplier);
+  }
+
+  @override
+  Future<void> setTemporaryFadeMultiplier(double multiplier) async {
+    _fadeMultiplier = multiplier.clamp(0.0, 1.0);
+    await _player?.setVolume(_preferredVolume * _fadeMultiplier);
   }
 
   @override

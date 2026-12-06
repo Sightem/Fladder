@@ -22,6 +22,7 @@ import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/pip_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
+import 'package:fladder/providers/sleep_timer_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/shared/default_title_bar.dart';
@@ -33,6 +34,7 @@ import 'package:fladder/screens/video_player/components/video_player_options_she
 import 'package:fladder/screens/video_player/components/video_player_quality_controls.dart';
 import 'package:fladder/screens/video_player/components/video_player_screenshot_indicator.dart';
 import 'package:fladder/screens/video_player/components/video_player_seek_indicator.dart';
+import 'package:fladder/screens/video_player/components/video_player_sleep_timer_dialog.dart';
 import 'package:fladder/screens/video_player/components/video_player_speed_indicator.dart';
 import 'package:fladder/screens/video_player/components/video_player_subtitle_offset_indicator.dart';
 import 'package:fladder/screens/video_player/components/video_player_volume_indicator.dart';
@@ -452,6 +454,23 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                           ],
                         ),
                       ),
+                    Consumer(
+                      builder: (context, ref, _) {
+                        final sleepTimer = ref.watch(sleepTimerProvider);
+                        if (!sleepTimer.isActive) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: ActionChip(
+                            avatar: const Icon(IconsaxPlusLinear.timer_1, size: 16),
+                            label: Text(sleepTimer.shortLabel),
+                            onPressed: () {
+                              resetTimer();
+                              showSleepTimerDialog(context);
+                            },
+                          ),
+                        );
+                      },
+                    ),
                     if (initInputDevice == InputDevice.touch)
                       Row(
                         mainAxisSize: MainAxisSize.min,

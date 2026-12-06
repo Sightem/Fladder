@@ -29,6 +29,7 @@ import 'package:fladder/providers/low_resource_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/subtitle_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
+import 'package:fladder/providers/sleep_timer_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/providers/window_title_provider.dart';
 import 'package:fladder/src/video_player_helper.g.dart' hide PlaybackState;
@@ -331,7 +332,10 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     final completedEdge = value.completed && !_lastCompleted;
     _lastCompleted = value.completed;
     if (completedEdge) {
-      if (_isAudioQueueMode) {
+      if (ref.read(sleepTimerProvider).mode == SleepTimerMode.endOfItem) {
+        ref.read(sleepTimerProvider.notifier).cancel();
+        unawaited(pause());
+      } else if (_isAudioQueueMode) {
         _onAudioTrackCompleted();
       } else {
         unawaited(loadNextVideo());
@@ -546,6 +550,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     }
 
     if (!keepMediaSession) {
+      ref.read(sleepTimerProvider.notifier).cancel();
       smtc?.setPlaybackStatus(PlaybackStatus.stopped);
       smtc?.clearMetadata();
       smtc?.disableSmtc();
@@ -675,6 +680,9 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   Future<void> shiftSubtitleOffset(Duration offset) async => _player?.shiftSubtitleOffset(offset);
 
   Future<void> setForceInternalSubtitles(bool force) async => _player?.setForceInternalSubtitles(force);
+
+  Future<void> setTemporaryFadeMultiplier(double multiplier) async =>
+      _player?.setTemporaryFadeMultiplier(multiplier);
 
   Future<void> setVolume(double volume) async {
     //Do not set volume on Android/iOS since we use the system volume for that.

@@ -13,6 +13,7 @@ import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/pip_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
+import 'package:fladder/providers/sleep_timer_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/screens/shared/animated_fade_size.dart';
@@ -74,7 +75,8 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
 
   void determineShow(MediaPlaybackModel model) {
     final isInPip = ref.read(pipStateProvider).asData?.value ?? false;
-    if (model.state != VideoPlayerState.fullScreen || isInPip) {
+    final stopAtEndOfItem = ref.read(sleepTimerProvider).mode == SleepTimerMode.endOfItem;
+    if (model.state != VideoPlayerState.fullScreen || isInPip || stopAtEndOfItem) {
       if (show || showOverwrite) {
         setState(() {
           showOverwrite = false;

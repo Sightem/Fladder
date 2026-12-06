@@ -42,6 +42,7 @@ abstract class BasePlayer {
   Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel);
   Future<void> shiftSubtitleOffset(Duration offset) async {}
   Future<void> setForceInternalSubtitles(bool force) async {}
+  Future<void> setTemporaryFadeMultiplier(double multiplier) async {}
   void applySubtitleSettings(SubtitleSettingsModel settings) {}
 
   Uri? isValidUrl(String input) {
