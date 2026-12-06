@@ -283,6 +283,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> with DashboardFiltersMi
     final nextResponse = await api.showsNextUpGet(
       nextUpDateCutoff: DateTime.now().subtract(
           ref.read(clientSettingsProvider.select((value) => value.nextUpDateCutoff ?? const Duration(days: 28)))),
+      enableResumable: true,
       fields: _fieldsToFetch,
       enableImageTypes: _imagesToFetch,
       imageTypeLimit: 1,
