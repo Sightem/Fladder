@@ -36,6 +36,11 @@ class _PipLifecycleControllerState extends ConsumerState<PipLifecycleController>
 
   @override
   void dispose() {
+    if (!kIsWeb && Platform.isIOS) {
+      try {
+        ref.read(videoPlayerProvider).setForceInternalSubtitles(false);
+      } catch (_) {}
+    }
     _pipManager?.setControlCallbacks();
     _pipManager = null;
     super.dispose();
@@ -163,6 +168,17 @@ class _PipLifecycleControllerState extends ConsumerState<PipLifecycleController>
         _syncPlaybackState(ref.read(mediaPlaybackProvider), isAudioPlayback: isAudioPlayback);
       },
     );
+    if (!kIsWeb && Platform.isIOS) {
+      ref.listen<AsyncValue<bool>>(
+        pipStateProvider,
+        (previous, next) {
+          final prevInPip = previous?.asData?.value ?? false;
+          final nextInPip = next.asData?.value ?? false;
+          if (prevInPip == nextInPip) return;
+          ref.read(videoPlayerProvider).setForceInternalSubtitles(nextInPip);
+        },
+      );
+    }
 
     final inPip = ref.watch(pipStateProvider).asData?.value ?? false;
     final state = ref.watch(mediaPlaybackProvider.select((v) => v.state));

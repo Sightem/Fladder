@@ -29,6 +29,8 @@ class LibMPV extends BasePlayer {
   mpv.Player? _player;
   VideoController? _controller;
   Duration _subtitleOffset = Duration.zero;
+  bool _forceInternalSubtitles = false;
+  String _currentSubCodec = '';
   final ValueNotifier<bool> _internalSubtitleRenderer = ValueNotifier(false);
 
   final StreamController<PlayerState> _stateController = StreamController.broadcast();
@@ -119,8 +121,9 @@ class LibMPV extends BasePlayer {
       final nativePlayer = player.platform as dynamic;
       await nativePlayer.observeProperty('sid', (String _) async {
         final String codec = await nativePlayer.getProperty('current-tracks/sub/codec');
-        _internalSubtitleRenderer.value = _needsInternalRenderer(codec);
-        if (settings.useLibass) {
+        _currentSubCodec = codec;
+        _internalSubtitleRenderer.value = _forceInternalSubtitles || _needsInternalRenderer(codec);
+        if (settings.useLibass || _forceInternalSubtitles) {
           await nativePlayer.setProperty('sub-visibility', _internalSubtitleRenderer.value ? 'yes' : 'no');
         }
       });
@@ -719,6 +722,22 @@ class LibMPV extends BasePlayer {
   static bool _needsInternalRenderer(String codec) {
     final value = codec.toLowerCase();
     return const ['ass', 'ssa', 'pgs', 'dvd', 'vobsub', 'dvb', 'xsub'].any(value.contains);
+  }
+
+  @override
+  Future<void> setForceInternalSubtitles(bool force) async {
+    if (_forceInternalSubtitles == force) return;
+    _forceInternalSubtitles = force;
+    _internalSubtitleRenderer.value = _forceInternalSubtitles || _needsInternalRenderer(_currentSubCodec);
+    final platform = _player?.platform;
+    if (platform is mpv.NativePlayer) {
+      try {
+        await (platform as dynamic).setProperty(
+          'sub-visibility',
+          _internalSubtitleRenderer.value ? 'yes' : 'no',
+        );
+      } catch (_) {}
+    }
   }
 
   @override

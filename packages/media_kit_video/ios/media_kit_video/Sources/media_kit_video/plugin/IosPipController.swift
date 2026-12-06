@@ -194,6 +194,7 @@ private final class IosPipControllerImpl: NSObject,
   private var lastAspectWidth: Double = 16.0
   private var lastAspectHeight: Double = 9.0
   private var restoreUserInterfaceTriggered: Bool = false
+  private var stoppedProgrammatically: Bool = false
 
   private let frameQueue = DispatchQueue(
     label: "com.alexmercerind.media_kit_video.pip.frames",
@@ -244,10 +245,44 @@ private final class IosPipControllerImpl: NSObject,
   init(channel: FlutterMethodChannel) {
     self.channel = channel
     super.init()
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleDisplayLayerRecoveryNotification),
+      name: UIApplication.didBecomeActiveNotification,
+      object: nil
+    )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleDisplayLayerRecoveryNotification),
+      name: .AVSampleBufferDisplayLayerFailedToDecode,
+      object: nil
+    )
   }
 
   deinit {
+    NotificationCenter.default.removeObserver(self)
     cancelPendingStart(result: false)
+  }
+
+  @objc private func handleDisplayLayerRecoveryNotification() {
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, let displayLayer = self.pipView?.displayLayer else { return }
+      if displayLayer.status == .failed {
+        let source = self.frameSource
+        self.frameQueue.async { [weak self] in
+          guard let self = self else { return }
+          displayLayer.flush()
+          self.hasEnqueuedFrame = false
+          if let buf = source?.pipRequestCurrentPixelBuffer() {
+            let width = CVPixelBufferGetWidth(buf)
+            let height = CVPixelBufferGetHeight(buf)
+            if width > 0, height > 0, let dst = self.copyToPooledPixelBuffer(buf, width: width, height: height) {
+              self.enqueueCopiedPixelBuffer(dst, width: width, height: height, to: displayLayer)
+            }
+          }
+        }
+      }
+    }
   }
 
   func isSupported() -> Bool {
@@ -463,6 +498,7 @@ private final class IosPipControllerImpl: NSObject,
   func stop() {
     cancelPendingStart(result: false)
     if let controller = pipController, controller.isPictureInPictureActive {
+      stoppedProgrammatically = true
       controller.stopPictureInPicture()
     } else if !isArmed {
       teardownControllerAndView()
@@ -485,19 +521,26 @@ private final class IosPipControllerImpl: NSObject,
     self.durationSeconds = max(0.0, durationSeconds)
     self.playbackRate = rate > 0 ? rate : 1.0
 
+    var jumped = false
     if let displayLayer = pipView?.displayLayer {
       configureTimebase(for: displayLayer)
       if let tb = displayLayer.controlTimebase {
         let currentTbTime = CMTimeGetSeconds(CMTimebaseGetTime(tb))
         let drift = abs(currentTbTime - self.positionSeconds)
-        if stateChanged || !currentTbTime.isFinite || drift > 0.35 {
+        jumped = !currentTbTime.isFinite || drift > 0.35
+        if stateChanged || jumped {
           CMTimebaseSetTime(tb, time: CMTime(seconds: self.positionSeconds, preferredTimescale: 600))
         }
         CMTimebaseSetRate(tb, rate: playing ? self.playbackRate : 0.0)
       }
+      if jumped && isActive {
+        frameQueue.async {
+          displayLayer.flush()
+        }
+      }
     }
 
-    if stateChanged {
+    if stateChanged || jumped {
       pipController?.invalidatePlaybackState()
     }
   }
@@ -743,6 +786,7 @@ private final class IosPipControllerImpl: NSObject,
   ) {
     setActive(true)
     restoreUserInterfaceTriggered = false
+    stoppedProgrammatically = false
     configureAudioSessionForPlayback()
     frameSource?.pipWillStart()
   }
@@ -774,9 +818,13 @@ private final class IosPipControllerImpl: NSObject,
   func pictureInPictureControllerDidStopPictureInPicture(
     _ pictureInPictureController: AVPictureInPictureController
   ) {
-    let closedInBackground = !restoreUserInterfaceTriggered && UIApplication.shared.applicationState != .active
+    let closedInBackground =
+      !restoreUserInterfaceTriggered
+      && !stoppedProgrammatically
+      && UIApplication.shared.applicationState != .active
     setActive(false)
     restoreUserInterfaceTriggered = false
+    stoppedProgrammatically = false
     frameSource?.pipDidStop()
     notifyStateChanged("stopped", error: nil)
 
@@ -857,8 +905,13 @@ private final class IosPipControllerImpl: NSObject,
         target = max(0.0, target)
       }
       positionSeconds = target
-      if let tb = pipView?.displayLayer.controlTimebase {
-        CMTimebaseSetTime(tb, time: CMTime(seconds: target, preferredTimescale: 600))
+      if let displayLayer = pipView?.displayLayer {
+        if let tb = displayLayer.controlTimebase {
+          CMTimebaseSetTime(tb, time: CMTime(seconds: target, preferredTimescale: 600))
+        }
+        frameQueue.async {
+          displayLayer.flush()
+        }
       }
       pictureInPictureController.invalidatePlaybackState()
       DispatchQueue.main.async { [weak self] in

@@ -259,9 +259,10 @@ public class VideoOutput: NSObject {
     @objc private func handleDidEnterBackground() {
       worker.enqueueSync {
         self.isAppBackgrounded = true
-        if self.isPipActive {
+        if self.isPipActive || (self.pipManager?.isArmed == true) {
           self.switchToSoftwareIfNeeded()
-        } else {
+        }
+        if !self.isPipActive {
           self.isBackgroundSuspended = true
           if let hw = self.texture?.currentChild as? TextureHW {
             hw.finishGL()
@@ -317,7 +318,7 @@ public class VideoOutput: NSObject {
 
     // Must run on `worker` thread.
     private func switchToHardwareIfNeeded() {
-      guard !disposed, let safeTexture = texture else { return }
+      guard !disposed, !isAppBackgrounded, let safeTexture = texture else { return }
       guard enableHardwareAcceleration && !VideoOutput.isSimulator else { return }
       guard usingSoftwareFallback else { return }
 
