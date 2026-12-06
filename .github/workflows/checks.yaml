@@ -47,3 +47,35 @@ jobs:
 
       - name: Run Flutter tests
         run: flutter test test/player_touch_test.dart test/pip_manager_test.dart test/sync_provider_test.dart test/media_segments_model_test.dart test/connectivity_mapping_test.dart test/item_base_model_extensions_test.dart test/continue_row_merge_test.dart test/people_extension_test.dart test/audio_enhancement_test.dart test/smart_rewind_test.dart test/series_track_memory_test.dart test/video_bookmarks_test.dart test/smart_sync_settings_test.dart test/network_settings_test.dart test/theme_song_provider_test.dart test/external_player_launcher_test.dart test/seerr_extended_test.dart
+
+  testflight:
+    name: Upload internal iOS build
+    needs: linting
+    if: github.repository == 'Sightem/Fladder' && github.ref == 'refs/heads/develop' && github.event_name != 'pull_request' && vars.ENABLE_INTERNAL_TESTFLIGHT == 'true'
+    runs-on: macos-latest
+    environment: testflight
+    permissions:
+      contents: read
+    concurrency:
+      group: internal-testflight
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Read pinned Flutter version
+        run: echo "FLUTTER_VERSION=$(jq -r .flutter .fvmrc)" >> "$GITHUB_ENV"
+      - uses: subosito/flutter-action@e938fdf56512cc96ef2f93601a5a40bde3801046 # v2.19.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - name: Sign and upload to internal TestFlight
+        env:
+          DISTRIBUTION_P12: ${{ secrets.DISTRIBUTION_P12 }}
+          DISTRIBUTION_PASSWORD: ${{ secrets.DISTRIBUTION_PASSWORD }}
+          DISTRIBUTION_PROFILE: ${{ secrets.DISTRIBUTION_PROFILE }}
+          ASC_API_PRIVATE_KEY: ${{ secrets.ASC_API_PRIVATE_KEY }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+        run: bash .github/scripts/internal-testflight.sh
