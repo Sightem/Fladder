@@ -46,4 +46,4 @@ jobs:
         run: flutter analyze --fatal-infos
 
       - name: Run Flutter tests
-        run: flutter test test/pip_manager_test.dart
+        run: flutter test test/pip_manager_test.dart test/sync_provider_test.dart test/media_segments_model_test.dart test/connectivity_mapping_test.dart
