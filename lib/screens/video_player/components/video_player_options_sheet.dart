@@ -38,6 +38,7 @@ import 'package:fladder/screens/video_player/components/video_player_sync_dialog
 import 'package:fladder/screens/video_player/components/video_subtitle_controls.dart';
 import 'package:fladder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:fladder/util/device_orientation_extension.dart';
+import 'package:fladder/util/external_player_launcher.dart';
 import 'package:fladder/util/list_padding.dart';
 import 'package:fladder/util/localization_helper.dart';
 import 'package:fladder/util/map_bool_helper.dart';
@@ -274,6 +275,17 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
               ref.read(statsOverlayVisibleProvider.notifier).state = value == true;
             },
           ),
+          if (currentItem != null && resolveDirectStreamUrl(ref, currentItem) != null)
+            SpacedListTile(
+              title: const Text("Open in external player"),
+              content: const Icon(IconsaxPlusLinear.export_1, size: 20),
+              onTap: () async {
+                await ref.read(videoPlayerProvider).pause();
+                if (context.mounted) {
+                  await showExternalPlayerPicker(context, ref, currentItem);
+                }
+              },
+            ),
           if (!AdaptiveLayout.of(context).isDesktop)
             SpacedListTile(
               title: const Text("Lock controls"),

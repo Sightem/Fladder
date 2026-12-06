@@ -7,6 +7,7 @@ import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
 import 'package:fladder/models/seerr/seerr_extended_models.dart';
 import 'package:fladder/models/seerr_credentials_model.dart';
 import 'package:fladder/seerr/seerr_models.dart';
+import 'package:fladder/util/network_http_config.dart';
 import 'package:fladder/util/seerr_helpers.dart';
 import 'package:fladder/util/seerr_http_client.dart'
     if (dart.library.js_interop) 'package:fladder/util/seerr_http_client_web.dart';
@@ -53,16 +54,18 @@ class SeerrExtendedApi {
     if (serverUrl.isEmpty) {
       throw const SeerrApiException('Seerr server not configured');
     }
+    NetworkHttpConfig.registerServerUrl(serverUrl);
     return SeerrHelpers.buildApiUri(serverUrl, path, queryParameters);
   }
 
   Map<String, String> _headers({bool hasBody = false}) {
     final credentials = _readCredentials();
-    return <String, String>{
+    final baseHeaders = <String, String>{
       'Accept': 'application/json',
       if (hasBody) 'Content-Type': 'application/json',
       ...SeerrHelpers.buildAuthHeaders(credentials),
     };
+    return NetworkHttpConfig.mergeHeaders(NetworkHttpConfig.customHeaders, baseHeaders);
   }
 
   Future<dynamic> _sendJson(
