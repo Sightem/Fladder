@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/items/episode_model.dart';
 import 'package:fladder/models/items/images_models.dart';
+import 'package:fladder/models/items/media_streams_model.dart';
 import 'package:fladder/models/items/movie_model.dart';
 import 'package:fladder/models/items/series_model.dart';
 import 'package:fladder/models/seerr/seerr_dashboard_model.dart';
@@ -1087,7 +1088,7 @@ class _DetailMetadataRow extends StatelessWidget {
   final String? year;
   final String? parentalRating;
   final String? extraText;
-  final dynamic mediaStreams;
+  final MediaStreamsModel? mediaStreams;
 
   const _DetailMetadataRow({
     this.year,
@@ -1108,17 +1109,13 @@ class _DetailMetadataRow extends StatelessWidget {
     if (extraText != null && extraText!.isNotEmpty) {
       badges.add(Text(extraText!, style: AppleHig.metaStyle(size: 13)));
     }
-    if (mediaStreams != null) {
-      final video = mediaStreams.videoStreams?.firstOrNull;
-      final audio = mediaStreams.audioStreams?.firstOrNull;
-      final height = video?.height as int?;
-      if (height != null) {
-        badges.add(_MetaOutlinePill(label: height >= 2000 ? '4K' : height >= 1000 ? '1080p' : '${height}p'));
-      }
-      final channels = audio?.channels as int?;
-      if (channels != null && channels >= 6) {
-        badges.add(_MetaOutlinePill(label: channels >= 8 ? '7.1' : '5.1'));
-      }
+    final height = mediaStreams?.videoStreams.firstOrNull?.height;
+    if (height != null && height > 0) {
+      badges.add(_MetaOutlinePill(label: height >= 2000 ? '4K' : height >= 1000 ? '1080p' : '${height}p'));
+    }
+    final channels = mediaStreams?.audioStreams.firstOrNull?.channels;
+    if (channels != null && channels >= 6) {
+      badges.add(_MetaOutlinePill(label: channels >= 8 ? '7.1' : '5.1'));
     }
 
     return Wrap(

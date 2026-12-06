@@ -144,9 +144,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
                 isHomeScreen
             ? widget.destinations.elementAtOrNull(currentIndex)?.floatingActionButton?.normal
             : null,
-        drawer: drawer != null && AdaptiveLayout.viewSizeOf(scaffoldContext) != ViewSize.phone
-            ? DrawerBackGesture(child: drawer)
-            : null,
+        drawer: drawer != null ? DrawerBackGesture(child: drawer) : null,
         bottomNavigationBar: AdaptiveLayout.viewSizeOf(scaffoldContext) == ViewSize.television
             ? SizedBox(height: calculatedBottomViewPadding)
             : AnimatedVisibility(
@@ -248,7 +246,9 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
                     currentLocation: currentLocation,
                     drawerKey: _key,
                   ),
-                  if (drawer != null && AdaptiveLayout.inputDeviceOf(scaffoldContext) == InputDevice.touch)
+                  if (drawer != null &&
+                      AdaptiveLayout.viewSizeOf(scaffoldContext) != ViewSize.phone &&
+                      AdaptiveLayout.inputDeviceOf(scaffoldContext) == InputDevice.touch)
                     const DrawerEdgeBlocker(),
                 ],
               )

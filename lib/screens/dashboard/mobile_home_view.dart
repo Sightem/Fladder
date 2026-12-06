@@ -68,6 +68,14 @@ class _MobileHomeViewState extends ConsumerState<MobileHomeView> {
   Color? _ambientTint;
   String? _lastTintImageKey;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onRefresh();
+    });
+  }
+
   void _updateAmbientTint(ImageData? imageData) {
     final key = imageData?.key;
     if (key == _lastTintImageKey) return;
@@ -139,7 +147,7 @@ class _MobileHomeViewState extends ConsumerState<MobileHomeView> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
                   itemCount: views.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
+                  itemBuilder: (_, index) {
                     final view = views[index];
                     return Material(
                       color: FladderPalette.surface2,
@@ -256,6 +264,83 @@ class _MobileHomeViewState extends ConsumerState<MobileHomeView> {
       HomeNextUp.cont || HomeNextUp.separate => filteredResume,
     };
 
+    final sections = <Widget>[
+      if (heroItem != null)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+            child: _FeaturedHeroCard(
+              item: heroItem,
+              onChanged: widget.onRefresh,
+            ),
+          ),
+        ),
+      if (continueItems.isNotEmpty)
+        SliverToBoxAdapter(
+          child: _ContinueWatchingSection(
+            title: userName.isNotEmpty
+                ? 'Continue Watching for $userName'
+                : context.localized.dashboardContinueWatching,
+            items: continueItems,
+            onRefresh: widget.onRefresh,
+          ),
+        ),
+      if (widget.homeSettings.nextUp == HomeNextUp.separate && filteredNextUp.isNotEmpty)
+        SliverToBoxAdapter(
+          child: _PosterShelfSection(
+            title: context.localized.nextUp,
+            items: filteredNextUp,
+            showProgress: false,
+          ),
+        ),
+      if (_filter == _HomeCategoryFilter.all && widget.dashboardData.activePrograms.isNotEmpty)
+        SliverToBoxAdapter(
+          child: _PosterShelfSection(
+            title: context.localized.activeTvChannels,
+            items: widget.dashboardData.activePrograms,
+            onHeaderTap: () => LiveTvRoute().navigate(context),
+          ),
+        ),
+      for (final view in filteredViews)
+        SliverToBoxAdapter(
+          child: _PosterShelfSection(
+            title: context.localized.dashboardRecentlyAdded(view.name),
+            items: view.recentlyAdded,
+            onHeaderTap: () {
+              context.router.push(
+                LibrarySearchRoute(
+                  parentId: [view.id],
+                  types: switch (view.collectionType) {
+                    CollectionType.tvshows => {FladderItemType.episode: true},
+                    _ => {},
+                  },
+                  sortingOptions: switch (view.collectionType) {
+                    CollectionType.books ||
+                    CollectionType.boxsets ||
+                    CollectionType.folders ||
+                    CollectionType.music =>
+                      SortingOptions.dateLastContentAdded,
+                    _ => SortingOptions.dateAdded,
+                  },
+                  sortOrder: SortingOrder.descending,
+                  recursive: true,
+                ),
+              );
+            },
+          ),
+        ),
+      if (_filter == _HomeCategoryFilter.all)
+        for (final dashboardFilter in widget.dashboardData.dashboardFilters)
+          if (dashboardFilter.items.isNotEmpty)
+            SliverToBoxAdapter(
+              child: _PosterShelfSection(
+                title: dashboardFilter.filter.name,
+                items: dashboardFilter.items,
+                onHeaderTap: () => dashboardFilter.filter.navigateTo(context),
+              ),
+            ),
+    ];
+
     return Container(
       color: FladderPalette.canvas,
       child: Stack(
@@ -287,25 +372,20 @@ class _MobileHomeViewState extends ConsumerState<MobileHomeView> {
             controller: controller,
             physics: AppleHig.scrollPhysics(context),
             slivers: [
-              SliverToBoxAdapter(child: SizedBox(height: topInset + 6)),
               if (AppleHig.isApplePlatform(context))
                 CupertinoSliverRefreshControl(
                   onRefresh: widget.onRefresh,
                 ),
+              SliverToBoxAdapter(child: SizedBox(height: topInset + 6)),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 12, 10),
                   child: Row(
                     children: [
-                      const Text(
-                        'F',
-                        style: TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w900,
-                          color: FladderPalette.accent,
-                          height: 1,
-                          letterSpacing: -0.5,
-                        ),
+                      FladderCircularIconButton(
+                        icon: LucideIcons.menu,
+                        tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
+                        onTap: Scaffold.of(context).openDrawer,
                       ),
                       const SizedBox(width: 8),
                       Text(
@@ -383,80 +463,23 @@ class _MobileHomeViewState extends ConsumerState<MobileHomeView> {
                   ),
                 ),
               ),
-              if (heroItem != null)
+              ...sections,
+              if (sections.isEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
-                    child: _FeaturedHeroCard(
-                      item: heroItem,
-                      onChanged: widget.onRefresh,
+                    padding: const EdgeInsets.symmetric(vertical: 48),
+                    child: Center(
+                      child: widget.dashboardData.loading
+                          ? const FladderAdaptiveSpinner()
+                          : Column(
+                              children: [
+                                Text(context.localized.noItemsToShow),
+                                TextButton(onPressed: widget.onRefresh, child: Text(context.localized.refresh)),
+                              ],
+                            ),
                     ),
                   ),
                 ),
-              if (continueItems.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: _ContinueWatchingSection(
-                    title: userName.isNotEmpty
-                        ? 'Continue Watching for $userName'
-                        : context.localized.dashboardContinueWatching,
-                    items: continueItems,
-                    onRefresh: widget.onRefresh,
-                  ),
-                ),
-              if (widget.homeSettings.nextUp == HomeNextUp.separate && filteredNextUp.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: _PosterShelfSection(
-                    title: context.localized.nextUp,
-                    items: filteredNextUp,
-                    showProgress: false,
-                  ),
-                ),
-              if (_filter == _HomeCategoryFilter.all && widget.dashboardData.activePrograms.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: _PosterShelfSection(
-                    title: context.localized.activeTvChannels,
-                    items: widget.dashboardData.activePrograms,
-                    onHeaderTap: () => LiveTvRoute().navigate(context),
-                  ),
-                ),
-              for (final view in filteredViews)
-                SliverToBoxAdapter(
-                  child: _PosterShelfSection(
-                    title: context.localized.dashboardRecentlyAdded(view.name),
-                    items: view.recentlyAdded,
-                    onHeaderTap: () {
-                      context.router.push(
-                        LibrarySearchRoute(
-                          parentId: [view.id],
-                          types: switch (view.collectionType) {
-                            CollectionType.tvshows => {FladderItemType.episode: true},
-                            _ => {},
-                          },
-                          sortingOptions: switch (view.collectionType) {
-                            CollectionType.books ||
-                            CollectionType.boxsets ||
-                            CollectionType.folders ||
-                            CollectionType.music =>
-                              SortingOptions.dateLastContentAdded,
-                            _ => SortingOptions.dateAdded,
-                          },
-                          sortOrder: SortingOrder.descending,
-                          recursive: true,
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              if (_filter == _HomeCategoryFilter.all)
-                for (final dashboardFilter in widget.dashboardData.dashboardFilters)
-                  if (dashboardFilter.items.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: _PosterShelfSection(
-                        title: dashboardFilter.filter.name,
-                        items: dashboardFilter.items,
-                        onHeaderTap: () => dashboardFilter.filter.navigateTo(context),
-                      ),
-                    ),
               SliverToBoxAdapter(child: SizedBox(height: bottomInset + 108)),
             ],
           ),
