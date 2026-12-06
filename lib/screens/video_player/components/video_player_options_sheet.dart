@@ -291,12 +291,12 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
       children: [
         navTitle(currentItem?.title, currentItem?.subTextShort(context.localized)),
         if (currentItem != null) ...{
-          if (currentItem.type == FladderItemType.episode)
+          if (currentItem is EpisodeModel)
             ListTile(
               onTap: () {
                 Navigator.of(context).pop();
                 widget.minimizePlayer();
-                (this as EpisodeModel).parentBaseModel.navigateTo(context);
+                currentItem.parentBaseModel.navigateTo(context);
               },
               title: Text(context.localized.openShow),
             ),
