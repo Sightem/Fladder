@@ -125,13 +125,15 @@ class LibMPV extends BasePlayer {
   }
 
   Future<mpv.Player> _createPlayer() async {
+    final configuredBufferMb = _settings.bufferSize > 0 ? _settings.bufferSize : 32;
+    final effectiveBufferMb = _lowResourceMode ? math.min(configuredBufferMb, 64) : configuredBufferMb;
     final player = mpv.Player(
       configuration: mpv.PlayerConfiguration(
         title: "nl.jknaapen.fladder",
         libassAndroidFont: libassFallbackFont,
         libassAndroidFontName: libassFallbackFontName,
         libass: !kIsWeb && _settings.useLibass,
-        bufferSize: _settings.bufferSize * 1024 * 1024,
+        bufferSize: effectiveBufferMb * 1024 * 1024,
         iosManageAudioSession: false,
       ),
     );
@@ -140,7 +142,6 @@ class LibMPV extends BasePlayer {
       await native.setProperty('force-seekable', 'yes');
       await native.setProperty('gapless-audio', 'yes');
       await native.setProperty('cache', 'yes');
-      await native.setProperty('demuxer-max-bytes', _lowResourceMode ? '64M' : '150M');
       await native.setProperty('network-timeout', '60');
       await native.setProperty('stream-buffer-size', '4M');
       await native.setProperty('prefetch-playlist', 'yes');
