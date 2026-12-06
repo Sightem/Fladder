@@ -32,6 +32,7 @@ class LibMPV extends BasePlayer {
   Duration _subtitleOffset = Duration.zero;
   Duration _audioDelay = Duration.zero;
   bool _forceInternalSubtitles = false;
+  bool _secondarySubActive = false;
   String _currentSubCodec = '';
   final ValueNotifier<bool> _internalSubtitleRenderer = ValueNotifier(false);
 
@@ -127,10 +128,7 @@ class LibMPV extends BasePlayer {
       await nativePlayer.observeProperty('sid', (String _) async {
         final String codec = await nativePlayer.getProperty('current-tracks/sub/codec');
         _currentSubCodec = codec;
-        _internalSubtitleRenderer.value = _forceInternalSubtitles || _needsInternalRenderer(codec);
-        if (settings.useLibass || _forceInternalSubtitles) {
-          await nativePlayer.setProperty('sub-visibility', _internalSubtitleRenderer.value ? 'yes' : 'no');
-        }
+        await _syncSubtitleRendererVisibility();
       });
 
       await setupAudioSession();
@@ -368,6 +366,9 @@ class LibMPV extends BasePlayer {
     }
     if (_audioDelay != Duration.zero) {
       await setAudioDelay(Duration.zero);
+    }
+    if (_secondarySubActive) {
+      await _clearSecondarySubtitle();
     }
 
     await _player?.setVolume(_preferredVolume);
@@ -795,6 +796,9 @@ class LibMPV extends BasePlayer {
     if (_audioDelay != Duration.zero) {
       unawaited(setAudioDelay(Duration.zero));
     }
+    if (_secondarySubActive) {
+      unawaited(_clearSecondarySubtitle());
+    }
     unawaited(_audioSession?.setActive(false));
     return _player?.stop();
   }
@@ -840,13 +844,12 @@ class LibMPV extends BasePlayer {
     return const ['ass', 'ssa', 'pgs', 'dvd', 'vobsub', 'dvb', 'xsub'].any(value.contains);
   }
 
-  @override
-  Future<void> setForceInternalSubtitles(bool force) async {
-    if (_forceInternalSubtitles == force) return;
-    _forceInternalSubtitles = force;
-    _internalSubtitleRenderer.value = _forceInternalSubtitles || _needsInternalRenderer(_currentSubCodec);
+  Future<void> _syncSubtitleRendererVisibility() async {
+    _internalSubtitleRenderer.value =
+        _forceInternalSubtitles || _secondarySubActive || _needsInternalRenderer(_currentSubCodec);
     final platform = _player?.platform;
-    if (platform is mpv.NativePlayer) {
+    if (platform is! mpv.NativePlayer) return;
+    if (_settings.useLibass || _forceInternalSubtitles || _secondarySubActive) {
       try {
         await (platform as dynamic).setProperty(
           'sub-visibility',
@@ -854,6 +857,63 @@ class LibMPV extends BasePlayer {
         );
       } catch (_) {}
     }
+  }
+
+  Future<void> _clearSecondarySubtitle() async {
+    _secondarySubActive = false;
+    final platform = _player?.platform;
+    if (platform is mpv.NativePlayer) {
+      try {
+        await (platform as dynamic).setProperty('secondary-sid', 'no');
+      } catch (_) {}
+    }
+    await _syncSubtitleRendererVisibility();
+  }
+
+  @override
+  Future<void> setSecondarySubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
+    final platform = _player?.platform;
+    if (_player == null || platform is! mpv.NativePlayer) return;
+    final native = platform as dynamic;
+
+    if (model == null || model.index == SubStreamModel.no().index) {
+      await _clearSecondarySubtitle();
+      return;
+    }
+
+    String? targetSid;
+    if (model.isExternal && model.url != null) {
+      final beforeIds = subTracks.map((t) => t.id).toSet();
+      try {
+        await native.command(['sub-add', model.url!, 'auto']);
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      } catch (_) {}
+      final added = subTracks.where((t) => !beforeIds.contains(t.id)).lastOrNull;
+      targetSid = added?.id;
+    } else {
+      final index =
+          playbackModel.subStreams?.skip(1).toList().indexWhere((element) => element.id == model.id) ?? -1;
+      if (index >= 0) {
+        await _awaitTrack(index, (tracks) => tracks.subtitle.length);
+        targetSid = subTracks.skip(2).toList().elementAtOrNull(index)?.id;
+      }
+    }
+
+    if (targetSid == null || targetSid.isEmpty) return;
+
+    try {
+      await native.setProperty('secondary-sub-visibility', 'yes');
+      await native.setProperty('secondary-sid', targetSid);
+      _secondarySubActive = true;
+      await _syncSubtitleRendererVisibility();
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setForceInternalSubtitles(bool force) async {
+    if (_forceInternalSubtitles == force) return;
+    _forceInternalSubtitles = force;
+    await _syncSubtitleRendererVisibility();
   }
 
   @override

@@ -160,6 +160,12 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
             content: Text(currentMediaStreams?.currentSubStream?.label(context) ?? context.localized.off),
             onTap: currentMediaStreams?.subStreams.isNotEmpty == true ? () => showSubSelection(context) : null,
           ),
+          if (isLibMpv && currentMediaStreams?.subStreams.isNotEmpty == true)
+            SpacedListTile(
+              title: const Text("Secondary subtitle"),
+              content: Text(ref.watch(secondarySubtitleProvider)?.label(context) ?? context.localized.off),
+              onTap: () => showSecondarySubSelection(context),
+            ),
           SpacedListTile(
             title: Text(context.localized.audio(1)),
             content: Text(currentMediaStreams?.currentAudioStream?.label(context) ?? context.localized.off),
@@ -483,6 +489,46 @@ class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
       ],
     );
   }
+}
+
+Future<void> showSecondarySubSelection(BuildContext context) {
+  return showDialog<void>(
+    context: context,
+    builder: (context) {
+      return Consumer(
+        builder: (context, ref, child) {
+          final playbackModel = ref.watch(playBackModel);
+          final player = ref.watch(videoPlayerProvider);
+          final selectedSecondary = ref.watch(secondarySubtitleProvider);
+          final selectedIndex = selectedSecondary?.index ?? -1;
+          return SimpleDialog(
+            contentPadding: const EdgeInsets.only(top: 8, bottom: 24),
+            title: const Text('Secondary subtitle (top)'),
+            children: playbackModel?.subStreams?.map(
+              (subModel) {
+                final isSelected = selectedIndex == subModel.index;
+                return ListTile(
+                  title: Text(subModel.label(context)),
+                  tileColor: isSelected ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.3) : null,
+                  subtitle: subModel.language.isNotEmpty
+                      ? Opacity(opacity: 0.6, child: Text(subModel.language.capitalize()))
+                      : null,
+                  onTap: () async {
+                    final picked = subModel.index == -1 ? null : subModel;
+                    ref.read(secondarySubtitleProvider.notifier).state = picked;
+                    await player.setSecondarySubtitleTrack(picked, playbackModel);
+                    if (context.mounted) {
+                      Navigator.of(context).pop();
+                    }
+                  },
+                );
+              },
+            ).toList(),
+          );
+        },
+      );
+    },
+  );
 }
 
 Future<void> showSubSelection(BuildContext context) {

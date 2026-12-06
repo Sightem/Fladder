@@ -679,6 +679,9 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async =>
       await _player?.setSubtitleTrack(model, playbackModel) ?? -1;
 
+  Future<void> setSecondarySubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async =>
+      _player?.setSecondarySubtitleTrack(model, playbackModel);
+
   Future<void> shiftSubtitleOffset(Duration offset) async => _player?.shiftSubtitleOffset(offset);
 
   Future<void> setSubtitleOffset(Duration offset) async => _player?.setSubtitleOffset(offset);

@@ -40,6 +40,7 @@ abstract class BasePlayer {
   Stream<int> get playlistIndexStream => const Stream<int>.empty();
   Future<Uint8List?> takeScreenshot();
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel);
+  Future<void> setSecondarySubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {}
   Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel);
   Future<void> shiftSubtitleOffset(Duration offset) async {}
   Future<void> setSubtitleOffset(Duration offset) async {}

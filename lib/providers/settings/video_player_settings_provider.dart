@@ -10,6 +10,7 @@ import 'package:fladder/util/screen_brightness_helper.dart';
 import 'package:volume_controller/volume_controller.dart';
 
 import 'package:fladder/models/items/chapters_model.dart';
+import 'package:fladder/models/items/media_streams_model.dart';
 import 'package:fladder/models/settings/key_combinations.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/providers/shared_provider.dart';
@@ -31,6 +32,8 @@ final videoPlayerLockedProvider = StateProvider<bool>((ref) => false);
 final statsOverlayVisibleProvider = StateProvider<bool>((ref) => false);
 
 final playerOrientationOverrideProvider = StateProvider<Orientation?>((ref) => null);
+
+final secondarySubtitleProvider = StateProvider<SubStreamModel?>((ref) => null);
 
 class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSettingsModel> {
   VideoPlayerSettingsProviderNotifier(this.ref) : super(_sanitizeCrossfade(VideoPlayerSettingsModel()));
